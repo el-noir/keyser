@@ -49,7 +49,8 @@ export const readTool: Tool = {
     const shown = String(input.path);
     const text = await loadText(abs(ctx.cwd, shown), shown);
     if (text === "") return "(empty file)";
-    const lines = text.split("\n");
+    // Windows line endings are hidden from the model; edit puts them back.
+    const lines = text.split(/\r?\n/);
     if (lines[lines.length - 1] === "") lines.pop();
     const offset = Math.max(1, Number(input.offset ?? 1));
     const limit = Math.min(MAX_READ_LINES, Math.max(1, Number(input.limit ?? MAX_READ_LINES)));
@@ -78,8 +79,11 @@ export const writeTool: Tool = {
   },
   async run(input, ctx) {
     const path = abs(ctx.cwd, String(input.path));
-    const content = String(input.content);
+    let content = String(input.content);
     guardWrite(ctx, path, String(input.path));
+    // Replacing a file that has Windows line endings keeps them, so the diff shows only what changed.
+    const before = content.includes("\r") ? "" : await readFile(path, "utf8").catch(() => "");
+    if (before.includes("\r\n")) content = content.replaceAll("\n", "\r\n");
     ctx.checkpoint?.(path);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content);
@@ -119,12 +123,17 @@ export const editTool: Tool = {
   async run(input, ctx) {
     const shown = String(input.path);
     const path = abs(ctx.cwd, shown);
-    const old = String(input.old);
-    const next = String(input.new);
+    let old = String(input.old);
+    let next = String(input.new);
     if (old === "") throw new ToolError("`old` is empty. Use write to create a file.");
     if (old === next) throw new ToolError("`old` and `new` are the same; nothing to change.");
     guardWrite(ctx, path, shown);
     const text = await loadText(path, shown);
+    // A file with Windows line endings keeps them: read shows it without \r, so the model's text has none.
+    if (text.includes("\r\n") && !old.includes("\r")) {
+      old = old.replaceAll("\n", "\r\n");
+      next = next.replace(/\r?\n/g, "\r\n");
+    }
     const count = text.split(old).length - 1;
     if (count === 0) throw new ToolError(`\`old\` was not found in ${shown}.${nearMissHint(text, old)}`);
     if (count > 1 && input.all !== true) {

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { exec } from "../src/tools/bash.ts";
+import { shellTool } from "../src/tools/bash.ts";
+import { detectShell, shellArgv } from "../src/shell.ts";
 import { ALL_TOOLS, executeCalls, toolsFor, validateInput, type Tool, type ToolContext } from "../src/tools/index.ts";
 import { capOutput } from "../src/tools/output.ts";
-import { searchCommand } from "../src/tools/search.ts";
+import { scan } from "../src/tools/search.ts";
 import { profile, tmp } from "./helpers.ts";
 
 function setup(over = {}) {
@@ -76,6 +77,23 @@ describe("write and edit", () => {
   });
 });
 
+describe("Windows line endings", () => {
+  test("read hides them and edit keeps them", async () => {
+    const { cwd, call } = setup();
+    writeFileSync(join(cwd, "w.txt"), "one\r\ntwo\r\nthree\r\n");
+    expect((await call("read", { path: "w.txt" })).output).toBe("one\ntwo\nthree");
+    const r = await call("edit", { path: "w.txt", old: "one\ntwo", new: "1\n2\nextra" });
+    expect(r.isError).toBe(false);
+    expect(readFileSync(join(cwd, "w.txt"), "utf8")).toBe("1\r\n2\r\nextra\r\nthree\r\n");
+    await call("edit", { path: "w.txt", old: "three", new: "3\n4" });
+    expect(readFileSync(join(cwd, "w.txt"), "utf8")).toBe("1\r\n2\r\nextra\r\n3\r\n4\r\n");
+    await call("write", { path: "w.txt", content: "a\nb\n" });
+    expect(readFileSync(join(cwd, "w.txt"), "utf8")).toBe("a\r\nb\r\n");
+    await call("write", { path: "new.txt", content: "a\nb\n" });
+    expect(readFileSync(join(cwd, "new.txt"), "utf8")).toBe("a\nb\n");
+  });
+});
+
 describe("search", () => {
   const tree = () => {
     const s = setup();
@@ -101,12 +119,15 @@ describe("search", () => {
     expect((await call("search", {})).isError).toBe(true);
   });
 
-  test("the grep and find fallback gives the same answers", async () => {
-    const { cwd, ctx } = tree();
-    const run = async (input: Parameters<typeof searchCommand>[0]) =>
-      (await exec(searchCommand(input, false), { cwd, timeoutMs: 10_000, cap: 10_000, spillDir: ctx.spillDir })).output.trim().split("\n").sort();
-    expect(await run({ pattern: "needle\\s*=", path: cwd, mode: "content" })).toEqual([`${cwd}/src/a.ts:1:const needle = 1;`, `${cwd}/src/b.py:1:needle = 3`]);
-    expect(await run({ path: cwd, glob: "*.ts", mode: "files" })).toEqual([`${cwd}/src/a.ts`]);
+  test("the built-in scan gives the same answers without ripgrep", async () => {
+    const { cwd } = tree();
+    const root = cwd.replaceAll("\\", "/");
+    expect(await scan({ pattern: "needle\\s*=", path: cwd, mode: "content" })).toEqual([`${root}/src/a.ts:1:const needle = 1;`, `${root}/src/b.py:1:needle = 3`]);
+    expect(await scan({ pattern: "needle", path: join(cwd, "src"), glob: "*.py", mode: "content" })).toEqual([`${root}/src/b.py:1:needle = 3`]);
+    expect(await scan({ path: cwd, glob: "*.ts", mode: "files" })).toEqual([`${root}/src/a.ts`]);
+    expect(await scan({ path: cwd, glob: "src/*.py", mode: "files" })).toEqual([`${root}/src/b.py`]);
+    expect(await scan({ pattern: "other", path: join(cwd, "src/a.ts"), mode: "content" })).toEqual([`${root}/src/a.ts:2:const other = 2;`]);
+    await expect(scan({ pattern: "(", path: cwd, mode: "content" })).rejects.toThrow("Invalid regular expression");
   });
 });
 
@@ -202,5 +223,66 @@ describe("registry", () => {
     expect(out.endsWith("row 499")).toBe(true);
     expect(out).toContain("characters omitted");
     expect(capOutput("short", 400, dir, "x")).toBe("short");
+  });
+});
+
+describe("shell choice", () => {
+  const files = (...present: string[]) => (p: string) => present.includes(p);
+  const env = { ProgramFiles: "C:\\Program Files", PATH: "C:\\Windows\\System32;D:\\tools\\Git\\cmd;C:\\pw" };
+
+  test("bash everywhere but Windows", () => {
+    expect(detectShell("linux", {})).toEqual({ kind: "bash", path: "bash" });
+    expect(shellArgv({ kind: "bash", path: "bash" }, "ls")).toEqual(["bash", "-c", "ls"]);
+  });
+
+  test("Windows prefers Git Bash, never the WSL launcher, and falls back to PowerShell", () => {
+    const standard = "C:\\Program Files\\Git\\bin\\bash.exe";
+    expect(detectShell("win32", env, files(standard))).toEqual({ kind: "bash", path: standard });
+    const besideGit = "D:\\tools\\Git\\bin\\bash.exe";
+    expect(detectShell("win32", env, files("D:\\tools\\Git\\cmd\\git.exe", besideGit))).toEqual({ kind: "bash", path: besideGit });
+    expect(detectShell("win32", env, files("C:\\Windows\\System32\\bash.exe"))).toEqual({ kind: "powershell", path: "powershell.exe" });
+    expect(detectShell("win32", env, files("C:\\pw\\pwsh.exe"))).toEqual({ kind: "powershell", path: "C:\\pw\\pwsh.exe" });
+    expect(detectShell("win32", { ...env, AH_SHELL: "powershell" }, files(standard)).kind).toBe("powershell");
+    expect(detectShell("win32", { ...env, AH_SHELL: "E:\\msys\\bash.exe" }, files())).toEqual({ kind: "bash", path: "E:\\msys\\bash.exe" });
+  });
+
+  test("PowerShell commands report failure and the tool says which shell it is", () => {
+    const argv = shellArgv({ kind: "powershell", path: "pwsh.exe" }, "npm test");
+    expect(argv.slice(0, -1)).toEqual(["pwsh.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]);
+    expect(argv.at(-1)).toContain("npm test\nif (-not $?)");
+    expect(shellTool({ kind: "powershell", path: "pwsh.exe" }).spec.description).toContain("write PowerShell, not bash");
+    expect(shellTool({ kind: "bash", path: "bash" }).spec.name).toBe("bash");
+  });
+});
+
+// Runs on real Windows only: the GitHub Actions Windows job.
+describe.skipIf(process.platform !== "win32")("PowerShell on Windows", () => {
+  const ps = () => {
+    const s = setup();
+    const tool = shellTool(detectShell("win32", { ...process.env, AH_SHELL: "powershell" }));
+    const call = async (input: Record<string, unknown>) => (await executeCalls([{ id: "1", name: "bash", input }], [tool], s.ctx))[0]!;
+    return { ...s, call };
+  };
+
+  test("runs commands in the working directory and reports exit codes", async () => {
+    const { cwd, call } = ps();
+    expect((await call({ command: "Write-Output hello; Set-Content -Path made.txt -Value x" })).output).toBe("hello");
+    expect(existsSync(join(cwd, "made.txt"))).toBe(true);
+    const bad = await call({ command: "cmd /c exit 3" });
+    expect(bad.isError).toBe(true);
+    expect(bad.output).toContain("[exit code 3]");
+    expect((await call({ command: "Get-Item no-such-file-zzz" })).isError).toBe(true);
+    // Quotes, several lines and non-ASCII text reach PowerShell as written.
+    expect((await call({ command: 'Write-Output "two words" \'single\'\n$x = "caf\u00e9"\nWrite-Output "$x|done"' })).output).toBe("two words\nsingle\ncaf\u00e9|done");
+  });
+
+  test("kills a command at its timeout, children included", async () => {
+    const { cwd, call } = ps();
+    const started = Date.now();
+    const r = await call({ command: "Write-Output started; cmd /c \"ping -n 30 127.0.0.1 >NUL & echo x > survived\"", timeout_sec: 2 });
+    expect(Date.now() - started).toBeLessThan(15000);
+    expect(r.output).toContain("Timed out after 2s");
+    await Bun.sleep(1500);
+    expect(existsSync(join(cwd, "survived"))).toBe(false);
   });
 });

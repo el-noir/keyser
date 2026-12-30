@@ -1,33 +1,78 @@
-// search: file contents by regex, or file names by glob. Uses ripgrep when installed, grep and find otherwise.
-import { exec } from "./bash.ts";
+// search: file contents by regex, or file names by glob. Uses ripgrep when installed, and a built-in scan otherwise,
+// so it needs no Unix tools and works the same on Windows.
+import { readdir, readFile, stat } from "node:fs/promises";
+import { basename, join, relative, sep } from "node:path";
+import { execArgv } from "./bash.ts";
 import { abs } from "./files.ts";
 import { ToolError, type Tool } from "./types.ts";
 
 const MAX_RESULTS = 200;
-const SKIP_DIRS = [".git", "node_modules", ".venv", "__pycache__", "target", "dist"];
+const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "__pycache__", "target", "dist"]);
+const MAX_SCAN_BYTES = 2 * 1024 * 1024;
 
-const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+export interface SearchInput {
+  pattern?: string;
+  /** Absolute path of the file or directory to search. */
+  path: string;
+  glob?: string;
+  mode: "content" | "files";
+}
+
+const slashes = (p: string) => (sep === "/" ? p : p.replaceAll(sep, "/"));
 
 let hasRg: Promise<boolean> | undefined;
-function ripgrepAvailable(ctx: { cwd: string; spillDir: string }): Promise<boolean> {
-  hasRg ??= exec("command -v rg", { cwd: ctx.cwd, timeoutMs: 5000, cap: 1000, spillDir: ctx.spillDir }).then((r) => r.exitCode === 0, () => false);
+function ripgrepAvailable(cwd: string): Promise<boolean> {
+  hasRg ??= execArgv(["rg", "--version"], { cwd, timeoutMs: 5000, cap: 1000 }).then((r) => r.exitCode === 0, () => false);
   return hasRg;
 }
 
-/** Builds the shell command. Exported so both backends can be tested on any machine. */
-export function searchCommand(input: { pattern?: string; path: string; glob?: string; mode: "content" | "files" }, rg: boolean): string {
-  const path = q(input.path);
-  if (input.mode === "files") {
-    if (rg) return `rg --files --hidden -g '!.git' ${input.glob ? `-g ${q(input.glob)}` : ""} -- ${path} | sort`;
-    const prune = SKIP_DIRS.map((d) => `-name ${q(d)}`).join(" -o ");
-    const name = input.glob ? `-name ${q(input.glob.split("/").pop() ?? "*")}` : "";
-    return `find ${path} \\( ${prune} \\) -prune -o -type f ${name} -print | sort`;
+/** The ripgrep command line. No shell is involved, so nothing needs quoting. */
+export function ripgrepArgv(input: SearchInput): string[] {
+  const common = ["--hidden", "-g", "!.git", "--path-separator", "/", ...(input.glob ? ["-g", input.glob] : [])];
+  if (input.mode === "files") return ["rg", "--files", ...common, "--", input.path];
+  return ["rg", "-n", "--no-heading", "--max-columns", "300", "--max-columns-preview", ...common, "-e", input.pattern ?? "", "--", input.path];
+}
+
+/** The built-in scan: the same answers as ripgrep for ordinary patterns, without ignore-file support. */
+export async function scan(input: SearchInput, signal?: AbortSignal): Promise<string[]> {
+  let regex: RegExp | undefined;
+  if (input.mode === "content") {
+    try {
+      regex = new RegExp(input.pattern ?? "");
+    } catch (err) {
+      throw new ToolError(`Invalid regular expression: ${(err as Error).message}`);
+    }
   }
-  const pattern = q(input.pattern ?? "");
-  if (rg) return `rg -n --no-heading --hidden -g '!.git' --max-columns 300 --max-columns-preview ${input.glob ? `-g ${q(input.glob)}` : ""} -e ${pattern} -- ${path}`;
-  const excludes = SKIP_DIRS.map((d) => `--exclude-dir=${q(d)}`).join(" ");
-  const include = input.glob ? `--include=${q(input.glob.split("/").pop() ?? "*")}` : "";
-  return `grep -rnIE ${excludes} ${include} -e ${pattern} -- ${path} | cut -c1-400`;
+  const glob = input.glob ? new Bun.Glob(input.glob) : undefined;
+  const wanted = (file: string) => !glob || glob.match(input.glob!.includes("/") ? slashes(relative(input.path, file)) : basename(file));
+  const out: string[] = [];
+  const visit = async (file: string): Promise<void> => {
+    if (!wanted(file)) return;
+    if (!regex) return void out.push(slashes(file));
+    if ((await stat(file)).size > MAX_SCAN_BYTES) return;
+    const buf = await readFile(file);
+    if (buf.subarray(0, 8192).includes(0)) return;
+    const lines = buf.toString("utf8").split(/\r?\n/);
+    for (let i = 0; i < lines.length && out.length <= MAX_RESULTS; i++) {
+      if (regex.test(lines[i]!)) out.push(`${slashes(file)}:${i + 1}:${lines[i]!.slice(0, 300)}`);
+    }
+  };
+  const walk = async (dir: string): Promise<void> => {
+    const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const entry of entries) {
+      if (out.length > MAX_RESULTS || signal?.aborted) return;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name)) await walk(full).catch(() => {});
+      } else if (entry.isFile()) {
+        await visit(full).catch(() => {});
+      }
+    }
+  };
+  const info = await stat(input.path).catch(() => undefined);
+  if (!info) throw new ToolError(`Path not found: ${input.path}`);
+  await (info.isDirectory() ? walk(input.path) : visit(input.path));
+  return out;
 }
 
 export const searchTool: Tool = {
@@ -51,20 +96,22 @@ export const searchTool: Tool = {
     const mode = input.mode === "files" ? "files" : "content";
     if (input.mode !== undefined && input.mode !== "files" && input.mode !== "content") throw new ToolError('mode must be "content" or "files".');
     if (mode === "content" && !input.pattern) throw new ToolError("pattern is required in content mode.");
-    const rg = await ripgrepAvailable(ctx);
-    const command = searchCommand(
-      { pattern: input.pattern as string | undefined, path: abs(ctx.cwd, String(input.path ?? ".")), glob: input.glob as string | undefined, mode },
-      rg,
-    );
-    // The pipe to head bounds the work on huge trees; pipefail is off, so grep's "no match" status is read from the output.
-    const r = await exec(`${command} 2>&1 | head -n ${MAX_RESULTS + 1}`, { cwd: ctx.cwd, timeoutMs: 60_000, cap: 1_000_000, spillDir: ctx.spillDir, signal: ctx.signal });
-    if (r.timedOut) throw new ToolError("Search timed out after 60s. Narrow the path or glob.");
-    const prefix = abs(ctx.cwd, ".") + "/";
-    const lines = r.output.split("\n").filter(Boolean).map((l) => (l.startsWith(prefix) ? l.slice(prefix.length) : l));
+    const request: SearchInput = { pattern: input.pattern as string | undefined, path: abs(ctx.cwd, String(input.path ?? ".")), glob: input.glob as string | undefined, mode };
+    let lines: string[];
+    if (await ripgrepAvailable(ctx.cwd)) {
+      const r = await execArgv(ripgrepArgv(request), { cwd: ctx.cwd, timeoutMs: 60_000, cap: 400_000, signal: ctx.signal });
+      if (r.timedOut) throw new ToolError("Search timed out after 60s. Narrow the path or glob.");
+      lines = r.output.split(/\r?\n/).filter(Boolean);
+      // ripgrep exits 1 for "no match" and 2 for a real error such as a bad pattern.
+      if (r.exitCode === 2 && lines.length > 0 && lines.every((l) => !/^.+:\d+:/.test(l))) throw new ToolError(lines.slice(0, 5).join("\n"));
+      if (mode === "files") lines.sort();
+    } else {
+      lines = await scan(request, ctx.signal);
+    }
+    const prefix = slashes(abs(ctx.cwd, ".")) + "/";
+    lines = lines.map((l) => (l.startsWith(prefix) ? l.slice(prefix.length) : l));
     if (lines.length === 0) return mode === "files" ? "No files found." : "No matches.";
-    if (lines.length === 1 && /^(rg|grep|find): /.test(lines[0]!)) throw new ToolError(lines[0]!);
-    const shown = lines.slice(0, MAX_RESULTS);
     const more = lines.length > MAX_RESULTS ? `\n[More than ${MAX_RESULTS} results. Narrow the pattern, path or glob.]` : "";
-    return shown.join("\n") + more;
+    return lines.slice(0, MAX_RESULTS).join("\n") + more;
   },
 };

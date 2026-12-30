@@ -1,12 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { data, tmp } from "../../core/test/helpers.ts";
+import { ahArgv, childEnv, data, tmp } from "../../core/test/helpers.ts";
 import { moveOldHome } from "../src/config/home.ts";
 import { loadSettings, saveUserSetting } from "../src/config/settings.ts";
 import { listSessions, saveSession, sessionsDir } from "../src/session/store.ts";
 
-const AH = join(import.meta.dir, "..", "bin", "ah");
+const AH = ahArgv(join(import.meta.dir, "..", "bin"));
 
 /** A stand-in provider: lists two models and answers every chat request with the same words. */
 function lab(models = ["model-a", "model-b"]) {
@@ -30,7 +30,7 @@ let server: ReturnType<typeof lab> | undefined;
 afterEach(() => { server?.stop(); server = undefined; });
 
 async function ah(args: string[], cwd: string, home: string, input?: string) {
-  const proc = Bun.spawn([AH, ...args], { cwd, stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH!, HOME: home, AH_HOME: home } });
+  const proc = Bun.spawn([...AH, ...args], { cwd, stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { AH_HOME: home }) });
   if (input !== undefined && typeof proc.stdin !== "number") {
     proc.stdin!.write(input);
     proc.stdin!.end();

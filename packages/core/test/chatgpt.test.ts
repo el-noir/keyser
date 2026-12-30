@@ -95,7 +95,7 @@ describe("sign in with ChatGPT", () => {
     expect(session.clientId).toBe("oaiapp_issued1");
     expect(session.tokens).toMatchObject({ access: "at-1", refresh: "rt-1", sub: "user-123", email: "dev@example.com" });
     expect(planUsageGranted(session)).toBe(true);
-    expect(statSync(join(fake.home, "chatgpt.json")).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(join(fake.home, "chatgpt.json")).mode & 0o777).toBe(0o600);
 
     const q = fake.log.authorize[0]!;
     expect(q.get("client_id")).toBe("dynamic_agent_client");

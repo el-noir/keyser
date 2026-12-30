@@ -1,0 +1,4 @@
+# Shell scripts must keep LF on Windows checkouts, or bash cannot run them. Batch files need CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf

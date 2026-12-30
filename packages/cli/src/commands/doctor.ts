@@ -4,6 +4,7 @@ import { loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
 import { projectInstructions } from "@agent-harness/core/prompt.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
 import { createSandbox } from "@agent-harness/core/sandbox.ts";
+import { defaultShell } from "@agent-harness/core/shell.ts";
 import { loadSettings } from "../config/settings.ts";
 import { listModels } from "../models.ts";
 import { UsageError } from "../usage.ts";
@@ -75,7 +76,12 @@ export async function doctor(args: string[], version: string): Promise<number> {
   }
 
   const sandbox = createSandbox({ mode: "auto", cwd, allowNet: false, extraWritable: [] });
-  if (sandbox.backend === "none") note("no command sandbox works here (bubblewrap on Linux, sandbox-exec on macOS). File writes are still limited to the project folder; commands are not. Inside a container this is expected.");
+  if (process.platform === "win32") {
+    const shell = defaultShell();
+    if (shell.kind === "bash") ok(`commands run in Git Bash (${shell.path})`);
+    else note(`commands run in PowerShell (${shell.path}). Models write bash more reliably: install Git for Windows (https://git-scm.com/download/win) and ah will use its bash.`);
+    note("Windows has no command sandbox yet. File writes are still limited to the project folder; commands are not.");
+  } else if (sandbox.backend === "none") note("no command sandbox works here (bubblewrap on Linux, sandbox-exec on macOS). File writes are still limited to the project folder; commands are not. Inside a container this is expected.");
   else ok(`command sandbox: ${sandbox.backend}`);
 
   const instructions = [...projectInstructions(cwd, home).matchAll(/<project-instructions file="([^"]+)">/g)].map((m) => m[1]);

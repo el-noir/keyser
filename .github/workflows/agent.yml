@@ -25,3 +25,31 @@ jobs:
           git ls-files package.json bun.lock packages scripts | tar -cf - -T - | tar -xf - -C "$RUNNER_TEMP/agent"
           bash "$RUNNER_TEMP/agent/scripts/install-from-source.sh"
           "$RUNNER_TEMP/agent/packages/cli/bin/ah" --version
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - name: Type check, tests and line budget
+        run: bun run check
+      - name: Source install works on a clean copy, with Windows PowerShell 5.1 and no Bun on PATH
+        shell: powershell
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "agent"
+          git ls-files package.json bun.lock packages scripts | ForEach-Object {
+            $to = Join-Path $dest $_
+            New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null
+            Copy-Item $_ $to
+          }
+          $env:Path = ($env:Path.Split(";") | Where-Object { $_ -and $_ -notmatch "bun" }) -join ";"
+          powershell -ExecutionPolicy Bypass -File "$dest\scripts\install.ps1" -NoPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = cmd /c "`"$dest\packages\cli\bin\ah.cmd`" --version"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "ah $version"
+          cmd /c "`"$dest\packages\cli\bin\ah.cmd`" doctor --offline"
+          exit 0

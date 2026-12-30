@@ -64,7 +64,7 @@ test("users can add providers, and a saved key is used only when the environment
 
   expect(resolveCredentials("mylab", target.entry, env).source).toBe("missing");
   const path = saveKey("mylab", "saved-key", env);
-  expect(statSync(path).mode & 0o777).toBe(0o600);
+  if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
   expect(resolveCredentials("mylab", target.entry, env)).toEqual({ apiKey: "saved-key", baseUrl: "http://gpu-box:8000/v1", source: "saved" });
   expect(resolveCredentials("mylab", target.entry, { ...env, MYLAB_KEY: "env-key" }).apiKey).toBe("env-key");
   expect(resolveCredentials("ollama", providers.ollama!, env)).toEqual({ baseUrl: "http://localhost:11434/v1", source: "not needed" });

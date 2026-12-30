@@ -40,7 +40,7 @@ describe("checkpoints", () => {
     const first = t.agent.undo()!;
     expect(first.deleted).toEqual([join(t.cwd, "new/b.txt")]);
     expect(t.read("a.txt")).toBe("one\ntwo\n");
-    expect(statSync(join(t.cwd, "a.txt")).mode & 0o777).toBe(0o640);
+    if (process.platform !== "win32") expect(statSync(join(t.cwd, "a.txt")).mode & 0o777).toBe(0o640);
     expect(existsSync(join(t.cwd, "new/b.txt"))).toBe(false);
     expect(t.agent.undo()).toBeUndefined();
     expect(t.checkpoints.list()).toEqual([]);

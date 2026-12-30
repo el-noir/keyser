@@ -15,7 +15,7 @@ function setup(opts: { backend?: "bwrap" | "seatbelt" | "none"; allowNet?: boole
   const outside = join(homedir(), `.ah-sandbox-test-${process.pid}-${Math.random().toString(36).slice(2)}`);
   const sandbox = createSandbox({ mode: "auto", cwd, backend: opts.backend ?? "none", allowNet: opts.allowNet });
   // Temp is writable by design, so the test narrows the roots to the working directory alone.
-  sandbox.writable = sandbox.writable.filter((r) => r.endsWith("/work"));
+  sandbox.writable = sandbox.writable.filter((r) => /[\\/]work$/.test(r));
   const p = profile();
   const call = async (name: string, input: Record<string, unknown>) =>
     (await executeCalls([{ id: "1", name, input }], toolsFor(p), { cwd, profile: p, spillDir: join(cwd, ".spill"), sandbox }))[0]!;
@@ -68,9 +68,9 @@ describe("command wrapping", () => {
     const mac = wrapCommand({ ...sandbox, backend: "seatbelt" }, "echo hi");
     expect(mac[0]).toBe("sandbox-exec");
     expect(mac[2]).toContain("(deny file-write*)");
-    expect(mac[2]).toContain(`(subpath "${sandbox.writable[0]}")`);
+    expect(mac[2]).toContain(`(subpath "${sandbox.writable[0]!.replaceAll("\\", "\\\\")}")`);
     expect(mac[2]).toContain("(deny network*)");
-    expect(cwd.endsWith("/work")).toBe(true);
+    expect(cwd).toMatch(/[\\/]work$/);
   });
 
   test("--sandbox on fails clearly when nothing can enforce it", () => {
