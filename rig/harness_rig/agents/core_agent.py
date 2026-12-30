@@ -123,6 +123,10 @@ class CoreAgent(BaseInstalledAgent):
         )
         if self._max_turns:
             command += f" --max-turns {int(self._max_turns)}"
+        # The task container is already the isolation, and the core's own sandbox
+        # would stop tasks that must write outside the working directory. Older
+        # cores do not know the flag, so pass it only when `ah run --help` lists it.
+        command += f' $({REMOTE_CORE}/bin/ah run --help 2>&1 | grep -q -- "--sandbox" && echo "--sandbox off")'
         command += f" > {shlex.quote(trace_dir)}/stdout.log 2> {shlex.quote(trace_dir)}/stderr.log"
         try:
             await self.exec_as_agent(environment, command=command, env=forwarded_env())
