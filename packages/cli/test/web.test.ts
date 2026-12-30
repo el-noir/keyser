@@ -130,8 +130,12 @@ test.skipIf(!BROWSER.length)("ah run opens a local page in the browser, and sees
   site = Bun.serve({ port: 0, fetch: () => new Response("<title>App</title><div id=root></div><script>document.getElementById('root').innerHTML = '<h1>Rendered by script</h1><button>Go</button>'</script>", { headers: { "content-type": "text/html" } }) });
   const url = `http://localhost:${site.port}/`;
   server = sseServer([call("c1", "browser", { action: "open", url }), say("It renders.")]);
+  // Chrome on Windows does not come up in the cut-down environment these tests give `ah`, so there it keeps the
+  // machine's own and only ah's folder moves.
+  const machine = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
+  const env = process.platform === "win32" ? { ...machine, AH_HOME: join(cwd, "home") } : {};
   // Even with the web off, the app on this machine can be opened.
-  const r = await ah(["run", "-p", "check the app", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd);
+  const r = await ah(["run", "-p", "check the app", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd, env);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("It renders.\n");
   const result = (server.bodies[1]!.messages as { role: string; content: string }[]).find((m) => m.role === "tool")!.content;
