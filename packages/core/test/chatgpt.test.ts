@@ -50,7 +50,7 @@ function fakeOpenAi(opts: { scope?: string; badSignature?: boolean; wrongState?:
         if (f.get("grant_type") === "authorization_code") {
           const p = pending.get(f.get("code")!);
           const challenge = createHash("sha256").update(f.get("code_verifier") ?? "").digest("base64url");
-          if (!p || p.challenge !== challenge || p.clientId !== f.get("client_id") || p.redirect !== f.get("redirect_uri")) return json({ error: "invalid_grant" }, 400);
+          if (!p || p.challenge !== challenge || p.clientId !== f.get("client_id") || p.redirect !== f.get("redirect_uri")) return json({ error: "invalid_grant", error_description: "PKCE verification failed." }, 400);
           return json({ access_token: "at-1", refresh_token: refresh, id_token: idToken(p.clientId, p.nonce, self), token_type: "Bearer", expires_in: 3600, scope });
         }
         if (refreshError) return json({ error: refreshError }, 400);
@@ -89,6 +89,30 @@ const expire = (env: { AH_HOME: string }) => {
 };
 
 describe("sign in with ChatGPT", () => {
+  test("a rejected code says what OpenAI said, and the retry reuses the issued registration", async () => {
+    fake = fakeOpenAi();
+    // An address that lost part of its challenge on the way to the browser, as a hand copy can.
+    const cut = (u: string) => fake!.open(u.replace(/code_challenge=[^&]{6}/, "code_challenge=broken"));
+    const attempt = login({ env: fake.env, open: cut });
+    await expect(attempt).rejects.toThrow("OpenAI rejected the sign-in (invalid_grant). OpenAI said: PKCE verification failed. The sign-in address may have been cut");
+    expect(loadSession(fake.env)).toMatchObject({ clientId: "oaiapp_issued1" });
+    expect(loadSession(fake.env).tokens).toBeUndefined();
+
+    const session = await login({ env: fake.env, open: fake.open });
+    expect(fake.log.authorize[1]!.get("client_id")).toBe("oaiapp_issued1");
+    expect(fake.log.authorize[1]!.has("agent_name_hint")).toBe(false);
+    expect(session.tokens?.access).toBe("at-1");
+  });
+
+  test("a stray request to the callback address does not end the wait", async () => {
+    fake = fakeOpenAi();
+    const session = await login({
+      env: fake.env,
+      open: (u) => void fetch(new URL(u).searchParams.get("redirect_uri")!).then((r) => r.text()).then(() => fake!.open(u)),
+    });
+    expect(session.tokens?.access).toBe("at-1");
+  });
+
   test("first sign-in registers a client, verifies the ID token and saves a private session file", async () => {
     fake = fakeOpenAi();
     const session = await login({ env: fake.env, open: fake.open });

@@ -42,14 +42,22 @@ export async function accounts(command: "providers" | "login" | "logout", name: 
   return saveKeyFromInput(name);
 }
 
+/**
+ * The command that opens an address in the default browser. On Windows, `explorer` opens a folder window for an
+ * address with a query string, and `cmd /c start` cuts it at the first `&`; the URL handler takes it whole.
+ */
+export function browserCommand(url: string, platform: string = process.platform): string[] {
+  if (platform === "win32") return ["rundll32", "url.dll,FileProtocolHandler", url];
+  return [platform === "darwin" ? "open" : "xdg-open", url];
+}
+
 /** Opens the browser for a ChatGPT sign-in and waits for it to finish. Returns the exit code. */
 export async function signInWithChatgpt(): Promise<number> {
   const session = await login({
     open: (url) => {
       process.stderr.write(`Open this address in your browser to sign in with ChatGPT:\n\n${url}\n\nWaiting for the sign-in to finish...\n`);
-      const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
       try {
-        Bun.spawn([opener, url], { stdout: "ignore", stderr: "ignore" }).unref();
+        Bun.spawn(browserCommand(url), { stdout: "ignore", stderr: "ignore" }).unref();
       } catch {
         // No browser opener here. The address above still works.
       }

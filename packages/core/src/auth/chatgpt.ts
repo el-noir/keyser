@@ -64,6 +64,13 @@ const errorCode = (body: Record<string, unknown>) => {
   return typeof e === "string" ? e : e && typeof e === "object" ? String((e as { code?: unknown }).code ?? "") : "";
 };
 
+/** OpenAI's own words about a failure, for the user to read. Short, and never a code or token: those are not in error bodies. */
+const errorDetail = (body: Record<string, unknown>) => {
+  const e = body.error;
+  const text = body.error_description ?? (e && typeof e === "object" ? (e as { message?: unknown }).message : undefined);
+  return typeof text === "string" && text.trim() ? ` OpenAI said: ${text.trim().replace(/\s+/g, " ").slice(0, 300)}` : "";
+};
+
 async function discovery(env: Env): Promise<{ issuer: string; jwks_uri: string; revocation_endpoint?: string }> {
   const res = await fetch(`${issuer(env)}/.well-known/openid-configuration`);
   if (!res.ok) throw new Error(`Could not read OpenAI's sign-in configuration (HTTP ${res.status}).`);
@@ -117,7 +124,8 @@ export async function login(opts: LoginOptions): Promise<Session> {
   const callback = new Promise<URLSearchParams>((resolve) => (settle = resolve));
   const handler = (req: Request) => {
     const url = new URL(req.url);
-    if (url.pathname !== CALLBACK_PATH) return new Response("Not found", { status: 404 });
+    // Only a real answer ends the wait: a stray request to the address must not.
+    if (url.pathname !== CALLBACK_PATH || !(url.searchParams.has("code") || url.searchParams.has("error"))) return new Response("Not found", { status: 404 });
     settle(url.searchParams);
     return new Response("Signed in. You can close this tab and return to the terminal.", { headers: { "content-type": "text/plain" } });
   };
@@ -152,13 +160,22 @@ export async function login(opts: LoginOptions): Promise<Session> {
     if (result.get("state") !== state) throw new Error("The sign-in response did not match this attempt. Nothing was saved.");
     if (result.get("error")) throw new Error(result.get("error") === "access_denied" ? "Sign-in was declined." : `Sign-in failed: ${result.get("error_description") ?? result.get("error")}`);
     const code = result.get("code");
-    const clientId = session.clientId ?? result.get("client_id");
+    const returned = result.get("client_id");
+    if (session.clientId && returned && returned !== session.clientId) throw new Error("The sign-in response named a different app registration. Nothing was saved.");
+    const clientId = session.clientId ?? returned;
     if (!code || !clientId || clientId === REGISTER_CLIENT) throw new Error("The sign-in response was incomplete.");
+    // The issued id is kept from this moment, so a failed exchange is retried with it instead of registering again.
+    if (!session.clientId) saveSession({ hostId: session.hostId, clientId }, env);
 
     const { status, body } = await postForm(`${issuer(env)}/api/accounts/oauth/token`, {
       grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: redirectUri, resource: RESOURCE,
     });
-    if (status !== 200) throw new Error(`OpenAI rejected the sign-in (${errorCode(body) || `HTTP ${status}`}). Try again.`);
+    if (status !== 200) {
+      const code = errorCode(body) || `HTTP ${status}`;
+      // The usual cause of invalid_grant is an address that lost characters when it was copied into the browser.
+      const hint = code === "invalid_grant" ? " The sign-in address may have been cut or changed when it was copied, or the code was already used. Run the login again and open the address exactly as shown." : " Try again.";
+      throw new Error(`OpenAI rejected the sign-in (${code}).${errorDetail(body)}${hint}`);
+    }
     const identity = await verifyIdToken(String(body.id_token), clientId, nonce, env);
     const next: Session = { hostId: session.hostId, clientId, tokens: tokensFrom(body, identity, undefined) };
     saveSession(next, env);
@@ -226,7 +243,7 @@ export async function accessToken(env: Env = process.env): Promise<string> {
         throw new Error(`The ChatGPT sign-in has ended (${code}). ${signIn}`);
       }
       // Anything else may be temporary, so the credentials are kept.
-      throw new Error(`Could not refresh the ChatGPT sign-in (${code || `HTTP ${status}`}).`);
+      throw new Error(`Could not refresh the ChatGPT sign-in (${code || `HTTP ${status}`}).${errorDetail(body)}`);
     }
     const next = tokensFrom(body, { sub: tokens.sub, ...(tokens.email ? { email: tokens.email } : {}) }, tokens);
     saveSession({ ...session, tokens: next }, env);
