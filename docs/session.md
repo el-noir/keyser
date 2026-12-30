@@ -131,3 +131,18 @@ that model's default and tells you.
 
 With Claude Code doing the work, the level is passed to it as `claude --effort`.
 
+## Movement
+
+While the agent works, the session shows it without taking space from the conversation:
+
+- The working line names what is happening, with the step number and the time so far. Its spinner is blue while
+  the model thinks, yellow while a command or tool runs, and magenta while your check command runs.
+- Under it, the proof meter lights as evidence is seen: `failed first` when a command fails before any change,
+  `changed` when a file is written, and `passes after` when a command passes after the change. If a command fails
+  after the change, the last stage says so in red. It is built from what the tools returned, like the receipt.
+- A light travels along the edge of the typing box. When the task ends the edge fades from green, or from red if
+  it ended in an error.
+
+`keyser config set animations off`, the Animations row in `/settings`, or the `NO_MOTION` environment variable keeps
+everything still: the proof meter and the working line stay, without the movement. Movement is also off in CI and
+when output is not a terminal. In the classic Windows console the spinner uses shapes every font has.

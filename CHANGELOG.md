@@ -6,6 +6,10 @@
   attempt with the strongest proof.
 - A budget for each task: `keyser config set budget`, `--budget` and `/budget`. The agent is told to wrap up
   near the limit and is stopped at it.
+- The session moves, and the movement tells you something: a proof meter lights as a test fails first, the code
+  changes and the test passes; the working line shows the phase, step and time; a light travels along the typing
+  box while the agent works and fades green or red when it ends; the receipt stamps in. `animations` set to `off`,
+  or `NO_MOTION`, keeps everything still.
 
 ## 0.2.0
 
