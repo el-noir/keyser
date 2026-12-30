@@ -47,8 +47,9 @@ function saveSession(session: Session, env: Env): void {
 
 const b64url = (buf: Buffer | Uint8Array) => Buffer.from(buf).toString("base64url");
 
-async function postForm(url: string, fields: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams(fields) });
+async function postForm(url: string, fields: Record<string, string>): Promise<{ status: number; body: Record<string, unknown>; requestId: string }> {
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams(fields).toString() });
+  const requestId = res.headers.get("x-request-id") ?? res.headers.get("cf-ray") ?? "";
   const text = await res.text();
   let body: Record<string, unknown> = {};
   try {
@@ -56,7 +57,20 @@ async function postForm(url: string, fields: Record<string, string>): Promise<{ 
   } catch {
     body = { error_description: text.slice(0, 500) };
   }
-  return { status: res.status, body };
+  return { status: res.status, body, requestId };
+}
+
+/** Field names with their lengths, and the values of the few fields that are not secret. For --debug output. */
+const SHOWN = ["grant_type", "redirect_uri", "resource", "scope", "response_type", "code_challenge_method", "agent_name_hint", "error", "error_description", "token_type", "expires_in"];
+function redact(fields: Iterable<[string, unknown]>): string {
+  return [...fields]
+    .map(([k, v]) => {
+      const text = typeof v === "string" ? v : JSON.stringify(v) ?? "";
+      if (SHOWN.includes(k)) return `${k}=${text.slice(0, 200)}`;
+      if (k === "client_id") return `client_id=${text === REGISTER_CLIENT ? text : `${text.slice(0, 7)}...(${text.length} chars)`}`;
+      return `${k}=(${text.length} chars, hidden)`;
+    })
+    .join(", ");
 }
 
 const errorCode = (body: Record<string, unknown>) => {
@@ -106,26 +120,53 @@ export async function verifyIdToken(idToken: string, clientId: string, nonce: st
 
 export interface LoginOptions {
   env?: Env;
-  /** Shows the URL to the user. The default prints it; the CLI also tries to open a browser. */
-  open: (url: string) => void;
+  /**
+   * Shows the URL to the user and opens a browser. `attempt` is 2 when OpenAI refused the first code of a new
+   * registration and the sign-in is repeated once with the registration it issued.
+   */
+  open: (url: string, attempt: number) => void;
+  /** Receives lines that describe each step with every code, token and verifier hidden. */
+  debug?: (line: string) => void;
   timeoutMs?: number;
+}
+
+/** Thrown when the token endpoint refuses a code, so the caller can tell that apart from every other failure. */
+class ExchangeRejected extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message);
+  }
 }
 
 export async function login(opts: LoginOptions): Promise<Session> {
   const env = opts.env ?? process.env;
-  const session = loadSession(env);
+  const first = loadSession(env);
   // The host id is saved before the first sign-in, so every later attempt presents the same one.
-  saveSession(session, env);
+  saveSession(first, env);
+  try {
+    return await authorize(opts, env, first, 1);
+  } catch (err) {
+    // OpenAI's flow: when the code of a new registration is refused, authorize again with the client id it issued.
+    const issued = loadSession(env).clientId;
+    if (!(err instanceof ExchangeRejected) || err.code !== "invalid_grant" || first.clientId || !issued) throw err;
+    opts.debug?.("first exchange refused with invalid_grant; repeating once with the issued client id");
+    return authorize(opts, env, loadSession(env), 2);
+  }
+}
+
+async function authorize(opts: LoginOptions, env: Env, session: Session, attempt: number): Promise<Session> {
+  const debug = opts.debug ?? (() => {});
   const verifier = b64url(randomBytes(32));
   const state = b64url(randomBytes(16));
   const nonce = b64url(randomBytes(16));
 
+  let hits = 0;
   let settle: (v: URLSearchParams) => void = () => {};
   const callback = new Promise<URLSearchParams>((resolve) => (settle = resolve));
   const handler = (req: Request) => {
     const url = new URL(req.url);
     // Only a real answer ends the wait: a stray request to the address must not.
     if (url.pathname !== CALLBACK_PATH || !(url.searchParams.has("code") || url.searchParams.has("error"))) return new Response("Not found", { status: 404 });
+    debug(`callback request ${++hits}: ${redact(url.searchParams)}`);
     settle(url.searchParams);
     return new Response("Signed in. You can close this tab and return to the terminal.", { headers: { "content-type": "text/plain" } });
   };
@@ -138,6 +179,7 @@ export async function login(opts: LoginOptions): Promise<Session> {
   }
   const redirectUri = `http://127.0.0.1:${server.port}${CALLBACK_PATH}`;
   try {
+    const challenge = b64url(createHash("sha256").update(verifier).digest());
     const params = new URLSearchParams({
       client_id: session.clientId ?? REGISTER_CLIENT,
       ext_agent_host_id: session.hostId,
@@ -148,11 +190,12 @@ export async function login(opts: LoginOptions): Promise<Session> {
       state,
       nonce,
       code_challenge_method: "S256",
-      code_challenge: b64url(createHash("sha256").update(verifier).digest()),
+      code_challenge: challenge,
     });
     if (!session.clientId) params.set("agent_name_hint", APP_NAME);
     else if (session.tokens?.idToken) params.set("id_token_hint", session.tokens.idToken);
-    opts.open(`${issuer(env)}/api/accounts/authorize?${params}`);
+    debug(`attempt ${attempt}, authorize: ${redact(params)}`);
+    opts.open(`${issuer(env)}/api/accounts/authorize?${params}`, attempt);
 
     const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Sign-in timed out waiting for the browser.")), opts.timeoutMs ?? 5 * 60_000).unref());
     const result = await Promise.race([callback, timeout]);
@@ -167,14 +210,15 @@ export async function login(opts: LoginOptions): Promise<Session> {
     // The issued id is kept from this moment, so a failed exchange is retried with it instead of registering again.
     if (!session.clientId) saveSession({ hostId: session.hostId, clientId }, env);
 
-    const { status, body } = await postForm(`${issuer(env)}/api/accounts/oauth/token`, {
-      grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: redirectUri, resource: RESOURCE,
-    });
+    const fields = { grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: redirectUri, resource: RESOURCE };
+    debug(`token request: ${redact(Object.entries(fields))}; verifier matches the challenge sent: ${b64url(createHash("sha256").update(fields.code_verifier).digest()) === challenge}`);
+    const { status, body, requestId } = await postForm(`${issuer(env)}/api/accounts/oauth/token`, fields);
+    debug(`token response: HTTP ${status}${requestId ? `, request id ${requestId}` : ""}: ${redact(Object.entries(body))}`);
     if (status !== 200) {
-      const code = errorCode(body) || `HTTP ${status}`;
-      // The usual cause of invalid_grant is an address that lost characters when it was copied into the browser.
-      const hint = code === "invalid_grant" ? " The sign-in address may have been cut or changed when it was copied, or the code was already used. Run the login again and open the address exactly as shown." : " Try again.";
-      throw new Error(`OpenAI rejected the sign-in (${code}).${errorDetail(body)}${hint}`);
+      const error = errorCode(body) || `HTTP ${status}`;
+      // Only what OpenAI sent is reported. It often sends a bare code, and then that is said.
+      const said = errorDetail(body) || " OpenAI gave no explanation with it.";
+      throw new ExchangeRejected(`OpenAI rejected the sign-in (${error}).${said}${requestId ? ` Request id: ${requestId}.` : ""}`, error);
     }
     const identity = await verifyIdToken(String(body.id_token), clientId, nonce, env);
     const next: Session = { hostId: session.hostId, clientId, tokens: tokensFrom(body, identity, undefined) };

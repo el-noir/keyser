@@ -110,16 +110,26 @@ export async function signInWithClaudeCode(quiet = false): Promise<number> {
 
 /** Opens the browser for a ChatGPT sign-in and waits for it to finish. Returns the exit code. */
 export async function signInWithChatgpt(): Promise<number> {
-  const session = await login({
-    open: (url) => {
-      process.stderr.write(`Open this address in your browser to sign in with ChatGPT:\n\n${url}\n\nWaiting for the sign-in to finish...\n`);
-      try {
-        Bun.spawn(browserCommand(url), { stdout: "ignore", stderr: "ignore" }).unref();
-      } catch {
-        // No browser opener here. The address above still works.
-      }
-    },
-  });
+  // `--debug` (or AH_DEBUG=1) prints each step of the sign-in with every code and token hidden, to send when it fails.
+  const debug = process.argv.includes("--debug") || Boolean(process.env.AH_DEBUG?.trim());
+  let session;
+  try {
+    session = await login({
+      ...(debug ? { debug: (line: string) => note(`[debug] ${line}`) } : {}),
+      open: (url, attempt) => {
+        if (attempt > 1) note("\nOpenAI refused the first code of the new registration, which its sign-in flow allows for. Confirming once more with the registration it issued.");
+        note(`Open this address in your browser to sign in with ChatGPT:\n\n${url}\n\nWaiting for the sign-in to finish...`);
+        try {
+          Bun.spawn(browserCommand(url), { stdout: "ignore", stderr: "ignore" }).unref();
+        } catch {
+          // No browser opener here. The address above still works.
+        }
+      },
+    });
+  } catch (err) {
+    if (debug || !(err instanceof Error) || !err.message.startsWith("OpenAI rejected")) throw err;
+    throw new Error(`${err.message}\nTo see what was sent and returned, with codes and tokens hidden, run: ah login chatgpt --debug`);
+  }
   const who = session.tokens?.email ? ` as ${session.tokens.email}` : "";
   if (!planUsageGranted(session)) {
     process.stderr.write(`Signed in${who}, but plan usage was not approved, so model calls cannot be paid from the plan. Run the login again and allow it, or use an API key.\n`);
