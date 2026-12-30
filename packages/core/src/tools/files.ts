@@ -80,6 +80,7 @@ export const writeTool: Tool = {
     const path = abs(ctx.cwd, String(input.path));
     const content = String(input.content);
     guardWrite(ctx, path, String(input.path));
+    ctx.checkpoint?.(path);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content);
     return `Wrote ${input.path} (${content.split("\n").length} lines).`;
@@ -131,6 +132,7 @@ export const editTool: Tool = {
     }
     // Function form so `$` sequences in the replacement are taken literally.
     const updated = input.all === true ? text.split(old).join(next) : text.replace(old, () => next);
+    ctx.checkpoint?.(path);
     await writeFile(path, updated);
     const line = text.slice(0, text.indexOf(old)).split("\n").length;
     return `Edited ${shown}: ${count} replacement${count > 1 ? "s" : ""}, first at line ${line}.`;
