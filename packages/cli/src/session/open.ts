@@ -76,6 +76,8 @@ export interface SessionUi {
   onGate?: (verdict: GateVerdict | "checking") => void;
   /** Called when the earlier conversation is being summarised to make room, and again with how that went. */
   onCompact?: (result: CompactResult | "working") => void;
+  /** Something the user should know while the agent works, such as a task nearing its budget. One line. */
+  onNotice?: (text: string) => void;
   /** Asked before a call that changes something. Absent means every call runs. */
   approve?: (call: ToolCall) => Promise<true | string>;
   /** Puts the agent's question to the user. Resolves with the answer, or undefined when they close it. */
@@ -128,6 +130,10 @@ export interface Session {
   endLine: () => void;
   /** The security engagement this session is held to, when the folder has one. */
   scope: { name: string; locked: boolean; lines: () => string[]; findings: () => string[] } | undefined;
+  /** What one task may cost, and whether this model has a known price to hold it to. */
+  budget: () => { usd: number | undefined; priced: boolean };
+  /** Sets or lifts the limit for the tasks that follow in this session. */
+  setBudget: (usd: number | undefined) => void;
   /** Turns test-first proof on or off for the runs that follow. A no-op where another program does the work. */
   failFirst: (on: boolean) => void;
   /** The proof receipt of the run that just ended: what changed and what shows it works. Undefined when nothing changed. */
@@ -171,6 +177,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       "trace-dir": { type: "string" },
       "max-turns": { type: "string" },
       "max-cost": { type: "string" },
+      budget: { type: "string" },
       cwd: { type: "string" },
       profile: { type: "string" },
       "base-url": { type: "string" },
@@ -214,7 +221,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const web = !values["no-web"] && settings.values.web !== "off";
   // The model gets a way to ask the user only where the full interface will be there to show the question.
   const canAsk = Boolean(opts.interactive) && !values.plain && !values.quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
-  const numberFlag = (name: "max-turns" | "max-cost") => {
+  const numberFlag = (name: "max-turns" | "max-cost" | "budget") => {
     if (values[name] === undefined) return undefined;
     const n = Number(values[name]);
     if (!Number.isFinite(n) || n <= 0) throw new UsageError(`--${name} must be a positive number.`);
@@ -222,6 +229,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   };
   const maxTurns = numberFlag("max-turns");
   const maxCostUsd = numberFlag("max-cost");
+  // What one task may cost. The flag wins over the saved setting.
+  let budget = numberFlag("budget") ?? (settings.values.budget ? Number(settings.values.budget) : undefined);
+  const money = (usd: number) => `$${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}`;
   const newTraceDir = () => join(homeDir(), "traces", new Date().toISOString().replace(/[:.]/g, "-"));
   const firstTraceDir = resolve(values["trace-dir"] ?? newTraceDir());
 
@@ -285,6 +295,10 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       err(`${midLine ? "\n" : ""}  ~ ${compactLine(result)}\n`);
       midLine = false;
     },
+    onNotice: (text) => {
+      err(`${midLine ? "\n" : ""}  ! ${text}\n`);
+      midLine = false;
+    },
     onGate: (verdict) => {
       // Only a line that was written ends the reply's last line; a silent step must leave it open for the next writer.
       const line = verdict === "checking" ? (check ? `> check: ${check}` : "") : verdict.pass ? "" : `  ! ${gateLine(verdict)}`;
@@ -310,6 +324,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // One gate object per agent, always there, so test-first proof can be switched on for a single run.
   let gate: CompletionGate | undefined;
   let failFirst = values["fail-first"] && !values["no-gate"];
+  let priced = false;
   // Folder snapshots, one store per conversation. A model change keeps the store, so the undo history survives it.
   const stores = new Map<string, SnapshotStore | undefined>();
   let store: SnapshotStore | undefined;
@@ -464,7 +479,13 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         },
         gate: agentGate,
         onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict),
+        onBudget: ({ kind, spentUsd, budgetUsd }) =>
+          ui.onNotice?.(kind === "warning"
+            ? `This task has used ${money(spentUsd)} of its ${money(budgetUsd)} budget. The agent was told to wrap up.`
+            : `Stopped at the budget: this task used ${money(spentUsd)} of ${money(budgetUsd)}. The files are as the agent left them. Send "continue" to give it the same again.`),
       });
+      agent.budgetUsd = budget;
+      priced = Boolean(target.profile.price);
       gate = agentGate;
       store = snapshots;
       return { agent: agent as SessionAgent, sandbox, ownRules: undefined as string | undefined, effort: effort ?? efforts.default, efforts };
@@ -490,6 +511,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     else if (!scopeLocked) err(`keyser: commands are not sandboxed in this session, so they are only pointed at the scope proxy and a program can ignore it. The browser is held to the targets. With the sandbox on, on Linux with bubblewrap or on macOS, commands are locked too.\n`);
   }
   if (effortNote) err(`keyser: ${effortNote}\n`);
+  // A limit that cannot be kept is said out loud, so nobody relies on it.
+  if (budget !== undefined && !(priced && !first.ownRules)) err(`keyser: the budget of ${money(budget)} a task cannot be kept here: the price of ${firstModel} is not known. Use --max-turns to limit the work instead.\n`);
 
   const session: Session = {
     id,
@@ -526,6 +549,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     endLine: () => {
       if (midLine) err("\n");
       midLine = false;
+    },
+    budget: () => ({ usd: budget, priced: priced && !session.ownRules }),
+    setBudget: (usd) => {
+      budget = usd;
+      if ("budgetUsd" in session.agent) (session.agent as unknown as Agent).budgetUsd = usd;
     },
     failFirst: (on) => {
       failFirst = on && !values["no-gate"];

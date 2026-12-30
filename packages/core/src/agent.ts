@@ -33,6 +33,8 @@ export interface AgentOptions {
   /** Most model calls in one run. */
   maxTurns?: number;
   maxCostUsd?: number;
+  /** Told when a task passes four fifths of its budget, and when it is stopped at it. */
+  onBudget?: (event: { kind: "warning" | "stopped"; spentUsd: number; budgetUsd: number }) => void;
   signal?: AbortSignal;
   onText?: (delta: string) => void;
   onToolCall?: (name: string, input: Record<string, unknown>) => void;
@@ -73,6 +75,7 @@ const CUT_OFF_TEXT = "Your reply was cut off at the output limit. Continue exact
 const CUT_OFF_CALL = "This call was not run: your reply hit the output limit before the turn was complete. Send the call again. If the input was large, split the work into smaller calls.";
 /** Cut-off turns in a row before the run gives up, so a model that cannot fit its answer does not loop forever. */
 const MAX_CUT_OFFS = 3;
+const BUDGET_NOTE = "This task has used four fifths of the budget the user set for it, and it will be stopped when the budget is reached. Wrap up now: finish the change you are in the middle of, leave the files in a working state, run the check that shows it works if one fits, and then reply with what is done and what is left. Do not start anything new.";
 
 export class Agent {
   /** The conversation. Entries are only ever appended. */
@@ -99,6 +102,9 @@ export class Agent {
   }
 
   /** Queue a message for the model. It is delivered before the next model call, without interrupting a running tool. */
+  /** The most one task may cost, in US dollars. The session can change it between tasks. Has no effect for a model with no known price. */
+  budgetUsd: number | undefined;
+
   steer(text: string): void {
     this.steering.push(text);
   }
@@ -205,6 +211,8 @@ export class Agent {
     const maxTurns = opts.maxTurns ?? 200;
     let turnsThisRun = 0;
     let cutOffs = 0;
+    const costAtStart = this.cost() ?? 0;
+    let warned = false;
     let lastText = "";
 
     const end = (status: RunStatus, error?: string): RunResult => {
@@ -235,7 +243,26 @@ export class Agent {
         if (opts.signal?.aborted) return end("aborted");
         if (turnsThisRun >= maxTurns) return end("max_turns");
         const cost = this.cost();
-        if (opts.maxCostUsd !== undefined && cost !== undefined && cost >= opts.maxCostUsd) return end("max_cost");
+        if (opts.maxCostUsd !== undefined && cost !== undefined && cost >= opts.maxCostUsd) {
+          opts.onBudget?.({ kind: "stopped", spentUsd: cost, budgetUsd: opts.maxCostUsd });
+          return end("max_cost");
+        }
+        // The budget is for this task alone. Near it the model is told to wrap up, so the stop does not land mid-change.
+        const budget = this.budgetUsd;
+        const spent = cost === undefined ? undefined : cost - costAtStart;
+        if (budget !== undefined && spent !== undefined) {
+          if (spent >= budget) {
+            trace.event("budget", { kind: "stopped", spent_usd: spent, budget_usd: budget });
+            opts.onBudget?.({ kind: "stopped", spentUsd: spent, budgetUsd: budget });
+            return end("max_cost");
+          }
+          if (!warned && spent >= budget * 0.8) {
+            warned = true;
+            this.steer(BUDGET_NOTE);
+            trace.event("budget", { kind: "warning", spent_usd: spent, budget_usd: budget });
+            opts.onBudget?.({ kind: "warning", spentUsd: spent, budgetUsd: budget });
+          }
+        }
         this.drainSteering();
         // One failed attempt is not repeated before every step: the provider's own refusal is the next trigger.
         if (this.nearLimit() && !this.compactFailed) this.compactFailed = !(await this.compact(opts.signal)).done;

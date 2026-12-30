@@ -189,6 +189,31 @@ describe("approval and interrupting", () => {
 });
 
 
+test("a task near its budget is told to wrap up, is stopped at it, and the next task starts from zero", async () => {
+  // Each scripted turn costs a little over $0.0021.
+  const loop = Array.from({ length: 20 }, () => ({ calls: [{ name: "bash", input: { command: "true" } }] }));
+  const seen: string[] = [];
+  const t = make(loop, { price: true });
+  (t.agent as unknown as { opts: { onBudget: (e: { kind: string }) => void } }).opts.onBudget = (e) => seen.push(e.kind);
+  t.agent.budgetUsd = 0.01;
+  const first = await t.agent.run("go");
+  expect(first.status).toBe("max_cost");
+  expect(first.summary.turns).toBe(5);
+  expect(seen).toEqual(["warning", "stopped"]);
+  const notes = t.agent.messages.filter((m) => m.role === "user" && m.text.includes("four fifths of the budget"));
+  expect(notes).toHaveLength(1);
+  expect(t.events().filter((e) => e.type === "budget").map((e) => e.kind)).toEqual(["warning", "stopped"]);
+  // The limit is per task: the second one gets the whole amount again, not what is left of the first.
+  const second = await t.agent.run("continue");
+  expect(second.status).toBe("max_cost");
+  expect(second.summary.turns).toBe(10);
+
+  // Without a known price nothing can be counted, so the limit does not stop the work.
+  const free = make([{ calls: [{ name: "bash", input: { command: "true" } }] }, { text: "done" }]);
+  free.agent.budgetUsd = 0.000001;
+  expect((await free.agent.run("go")).status).toBe("done");
+});
+
 test("a note queued before the next message reaches the model ahead of it", async () => {
   // Sent while a run was being interrupted, or left by an undo: it was said first, so it must be read first.
   const { agent, provider } = make([{ text: "ok" }]);

@@ -192,6 +192,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (!verdict.pass) say(yellow(`↺ ${host.gateLine(verdict)}`));
     working("Thinking");
   };
+  session.ui.onNotice = (text) => {
+    block = undefined;
+    say(yellow(text));
+  };
   session.ui.onCompact = (result) => {
     endBlock();
     if (result === "working") return working("Summarising the conversation to make room");
@@ -355,7 +359,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       spent.set(agent, result.summary);
       if (result.status === "aborted") say(dim("Interrupted. The conversation is kept; type to carry on."));
       else if (result.error) say(red(`${result.status}: ${result.error}`));
-      else if (result.status !== "done") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
+      else if (result.status !== "done" && result.status !== "max_cost") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
       ended = result.error ? "bad" : result.status === "done" ? "ok" : "work";
       if (result.unverified) say(yellow(`⚠ ${host.unverifiedLine(result.unverified)}`));
       showReceipt();
