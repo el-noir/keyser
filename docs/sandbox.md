@@ -14,6 +14,11 @@ Nothing is installed and no administrator rights are needed: a small helper is b
 ships with Windows, and the working directory gets one extra permission entry, for an identity that belongs to no
 account.
 
+**It runs commands in PowerShell.** Git Bash cannot start inside it, which other tools with a Windows sandbox find
+too. So with Git for Windows installed, the default (`--sandbox auto`) keeps your commands in Git Bash with no
+command sandbox, as before, and `keyser config set sandbox on` (or `--sandbox on`) moves them to PowerShell inside
+the sandbox. Without Git Bash, commands already run in PowerShell and the sandbox is used straight away.
+
 **The network is not blocked on Windows.** Closing it for a command takes administrator rights, which `keyser` does
 not ask for. Commands are pointed at a proxy address that does not answer, which a program can ignore. For that
 reason a session on Windows still asks before each command in the default mode, as it did before, and a

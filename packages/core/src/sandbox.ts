@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homeDir } from "./providers/registry.ts";
 import { grantWindows, prepareWindowsSandbox, windowsArgv, type WindowsSandbox } from "./sandbox-windows.ts";
-import { defaultShell, shellArgv, type Shell } from "./shell.ts";
+import { defaultShell, shellArgv, usePowerShell, type Shell } from "./shell.ts";
 
 export type SandboxMode = "auto" | "on" | "off";
 /** "restricted" is Windows: a write-restricted token, which holds writes and cannot close the network. */
@@ -98,6 +98,16 @@ export function createSandbox(opts: SandboxOptions): Sandbox {
   let backend = opts.backend ?? detectBackend();
   let windows: WindowsSandbox | undefined;
   const why: { reason?: string } = {};
+  // Git Bash cannot start with a restricted token: its runtime shares memory between its programs in a way the
+  // token forbids. So the sandbox means PowerShell. Bash is what models write best, so that trade is the user's to
+  // make: with "auto" a Git Bash user keeps bash and no sandbox, and "on" switches commands to PowerShell.
+  if (backend === "restricted" && !opts.backend && defaultShell().kind === "bash") {
+    if (opts.mode === "on") usePowerShell();
+    else {
+      backend = "none";
+      why.reason = "Git Bash cannot run inside the Windows sandbox. To run commands in PowerShell inside it instead: keyser config set sandbox on";
+    }
+  }
   if (backend === "restricted") {
     // Built and tried for real with the shell commands will use: a sandbox that cannot run them is no sandbox.
     // The helper is the same for every settings folder, so it is kept once per user and not rebuilt for each.

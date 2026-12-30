@@ -90,6 +90,9 @@ export const SANDBOX_DIR = join(tmpdir(), "keyser-test-sandbox");
 /** The environment for a child `keyser`: only PATH and a home folder, plus what Windows needs to start any program. */
 export function childEnv(home: string, extra: Record<string, string> = {}): Record<string, string> {
   const keep = ["PATH", "Path", "SystemRoot", "SYSTEMROOT", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
-  const base = Object.fromEntries(keep.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!]));
+  // Windows reads names without regard to case, so a name given in `extra` must not also arrive in another spelling.
+  const given = new Set(Object.keys(extra).map((k) => k.toLowerCase()));
+  const seen = new Set<string>();
+  const base = Object.fromEntries(keep.filter((k) => process.env[k] !== undefined && !given.has(k.toLowerCase()) && !seen.has(k.toLowerCase()) && seen.add(k.toLowerCase())).map((k) => [k, process.env[k]!]));
   return { ...base, HOME: home, USERPROFILE: home, KEYSER_SANDBOX_DIR: SANDBOX_DIR, ...extra };
 }
