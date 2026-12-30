@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.3.0
+
+- No turn limit in a session you are watching; the old limit of 200 model calls a message is gone. Unattended
+  runs (`keyser run`) stop at 1000. The `turns` setting, the Turn limit row in `/settings` and `--max-turns`
+  change it, and `off` means no limit.
+- A run that repeats the same step with the same result is told once and then stopped, so a run without a limit
+  cannot spend without end.
 - Themes: `/theme` and the `theme` setting choose between your terminal's own colours, `night`, `ember`, `ocean`,
   `daylight` and `mono`.
 - Edits are drawn old beside new when the window is wide enough, with the changed part of each line marked. The

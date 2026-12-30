@@ -52,7 +52,7 @@ Options:
   --prompt, -p <text>         The task as text
   --session <id>              Resume the session whose id starts with this
   --trace-dir <dir>           Where summary.json and events.jsonl go (default ~/.keyser/traces/<time>)
-  --max-turns <n>             Most model calls (default 200)
+  --max-turns <n|off>         Most model calls for one message (default: no limit in a session, 1000 for keyser run)
   --budget <usd>              The most one task may cost. The agent is told to wrap up near it, and stopped at it
   --max-cost <usd>            Stop when the known cost of the whole session reaches this
   --cwd <dir>                 Working directory (default: current)
