@@ -1,5 +1,6 @@
 // One tool call in the transcript: what the agent did, the change as a diff for edits, what a command printed, and
 // the first lines of the error when it failed.
+import { pulse } from "./motion.ts";
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import type { ToolResult } from "@agent-harness/core/types.ts";
 import { spread } from "./panel.ts";
@@ -120,7 +121,7 @@ export class ToolCard implements Component {
   render(width: number): string[] {
     const room = Math.max(20, width - 2);
     const body = room - 5;
-    const mark = !this.result ? cyan("○") : this.declined ? dim("⊘") : this.result.isError ? red("●") : green("●");
+    const mark = !this.result ? cyan(pulse()) : this.declined ? dim("⊘") : this.result.isError ? red("●") : green("●");
     const [verb, what] = callParts(this.name, this.input);
     const note = this.declined ? dim("declined") : this.note();
     const head = `${mark} ${bold(verb.padEnd(6))} ${truncateToWidth(what, Math.max(8, room - 12 - note.replace(/\x1b\[[0-9;]*m/g, "").length))}`;

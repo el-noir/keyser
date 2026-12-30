@@ -1,7 +1,7 @@
 // One arrow-key question outside a session, for first-time setup. The list is drawn in place and removed afterwards,
 // leaving a single line that records the answer.
 import { ProcessTerminal, SelectList, Text, TuiMainScreen, matchesKey } from "@earendil-works/pi-tui";
-import { accent, bold, dim, green, selectTheme } from "./theme.ts";
+import { accent, accent2, bold, dim, green, selectTheme } from "./theme.ts";
 
 export interface Choice {
   value: string;
@@ -66,7 +66,7 @@ export function pickOne(step: string, question: string, choices: Choice[]): Prom
 
 /** The few lines above the first setup question. */
 export function setupBanner(): string {
-  return `\n ${accent("▄▀█")} ${accent("█ █")}   ${bold("Welcome to keyser")}\n ${accent("█▀█")} ${accent("█▀█")}   ${dim("Three quick choices and you are working.")}\n\n`;
+  return `\n ${accent("█")}${accent2("▄▀")}   ${bold("Welcome to keyser")}\n ${accent("█")}${accent2("▀▄")}   ${dim("Three quick choices and you are working.")}\n\n`;
 }
 
 /** A finished setup step, in the same shape as an answered question. */

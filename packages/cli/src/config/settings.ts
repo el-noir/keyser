@@ -22,12 +22,14 @@ export interface Settings {
   budget?: string;
   /** Whether language servers may be started for type errors after edits and the lsp tool. Unset means: yes where the sandbox holds them, otherwise after asking. */
   lsp?: "on" | "off";
+  /** Whether the interface moves: the spinner, the light on the working line, the welcome card arriving. On unless set to "off". */
+  animations?: "on" | "off";
 }
 
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "web", "lsp", "budget"] as const;
+export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "web", "lsp", "animations", "budget"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 
@@ -83,6 +85,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "lsp") {
       if (value !== "on" && value !== "off") throw new Error(`${where}: "lsp" must be on or off.`);
       out.lsp = value;
+    } else if (key === "animations") {
+      if (value !== "on" && value !== "off") throw new Error(`${where}: "animations" must be on or off.`);
+      out.animations = value;
     } else {
       throw new Error(`${where}: unknown setting "${key}". Known settings: ${SETTING_KEYS.join(", ")}.`);
     }

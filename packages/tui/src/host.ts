@@ -70,6 +70,8 @@ export interface SessionEntry {
 export interface TuiHost {
   session: HostSession;
   version: string;
+  /** False when the user switched movement off. Unset means on where the terminal can show it. */
+  animations?: boolean;
   /** A message to send as soon as the interface opens. */
   firstTask?: string;
   /** Set when the session continues a saved one. */
