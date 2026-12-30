@@ -44,7 +44,7 @@ export function setCommandEnv(extra: Record<string, string>): void {
 
 /** The program and arguments that run one command line, inside the sandbox when there is one. */
 export function commandArgv(command: string, sandbox?: Sandbox, shell: Shell = defaultShell()): string[] {
-  return sandbox?.enabled && sandbox.backend !== "none" ? wrapCommand(sandbox, command) : shellArgv(shell, command);
+  return sandbox?.enabled && sandbox.backend !== "none" ? wrapCommand(sandbox, command, shell) : shellArgv(shell, command);
 }
 
 /** Runs a shell command. */

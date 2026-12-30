@@ -247,7 +247,7 @@ export async function saveCheckedKey(name: string, entry: ProviderEntry, tries =
 }
 
 /** The provider's own words when it refuses the saved key, or undefined when it accepts it or cannot be asked. */
-async function keyRejected(name: string, entry: ProviderEntry): Promise<string | undefined> {
+export async function keyRejected(name: string, entry: ProviderEntry): Promise<string | undefined> {
   try {
     await listModels(entry, resolveCredentials(name, entry), 10_000);
     return undefined;

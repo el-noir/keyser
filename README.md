@@ -63,9 +63,10 @@ asking about that command again.
 
 ![The permission question](docs/images/permission-question.png)
 
-The first run is three choices with the arrow keys.
+The first run is one screen: pick a provider, paste a key, choose a model, and start on a first task. Every step
+has a way back, and a wrong key or a failed test says what to do next.
 
-![First-time setup](docs/images/setup.png)
+![First-time setup, from the provider to the first finished task](docs/images/onboarding.gif)
 
 The pictures are the program's real output with a stand-in model behind it. Colours follow your terminal's own
 palette. [The session](docs/session.md) describes every key and command.

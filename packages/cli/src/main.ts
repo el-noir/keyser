@@ -11,7 +11,7 @@ import { best } from "./commands/best.ts";
 import { receipt, replay } from "./commands/proof.ts";
 import { evidence, findings, report, scope } from "./commands/scope.ts";
 import { BRIDGE_WORD, runBridge } from "@agent-harness/tools/scope/bridge.ts";
-import { setup } from "./commands/setup.ts";
+import { firstRun, setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
 import { loadSettings } from "./config/settings.ts";
 import { interactive } from "./input.ts";
@@ -118,9 +118,11 @@ async function main(argv: string[]): Promise<number> {
   if (meant) throw new UsageError(`There is no command "${argv[0]}". Did you mean \`keyser ${meant}\`? To send the word to the agent as a message, run: keyser chat ${argv[0]}`);
   // On a first run in a terminal, set up before opening the session.
   if (interactive() && !argv.includes("--model") && !loadSettings(process.cwd()).values.model) {
-    const code = await setup();
-    if (code !== 0) return code;
+    const first = await firstRun();
+    if (first.code !== 0) return first.code;
     process.stderr.write("\n");
+    // The task picked at the end of setup becomes the first message, unless words were already given.
+    if (first.firstTask && !argv.some((arg) => !arg.startsWith("-"))) return chat([...argv, first.firstTask], pkg.version);
   }
   return chat(argv, pkg.version);
 }
