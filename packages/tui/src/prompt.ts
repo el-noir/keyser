@@ -13,7 +13,15 @@ export interface Choice {
 export function pickOne(step: string, question: string, choices: Choice[]): Promise<string | undefined> {
   return new Promise((resolve) => {
     const tui = new TuiMainScreen(new ProcessTerminal());
-    const list = new SelectList(choices, Math.min(12, choices.length), selectTheme, { minPrimaryColumnWidth: 22, maxPrimaryColumnWidth: 48 });
+    const rows = Math.min(12, choices.length);
+    // Typing matches anywhere in a row, so "claude" finds the provider listed as "anthropic (Claude)".
+    const matching = () => choices.filter((c) => `${c.label} ${c.description ?? ""}`.toLowerCase().includes(filter.toLowerCase()));
+    const build = () => {
+      const next = new SelectList(matching(), rows, selectTheme, { minPrimaryColumnWidth: 22, maxPrimaryColumnWidth: 48 });
+      next.onSelect = (item) => done(item);
+      next.onCancel = () => done(undefined);
+      return next;
+    };
     const typed = new Text("", 1, 0);
     let filter = "";
     const hint = () => typed.setText(dim(filter ? `matching "${filter}" · backspace clears` : "↑↓ to move · type to narrow · enter to choose · esc to stop"));
@@ -25,8 +33,7 @@ export function pickOne(step: string, question: string, choices: Choice[]): Prom
       if (choice) process.stderr.write(` ${green("✓")} ${dim(step.padEnd(10))}${bold(choice.label)}\n`);
       resolve(choice?.value);
     };
-    list.onSelect = done;
-    list.onCancel = () => done(undefined);
+    let list = build();
     tui.addInputListener((data) => {
       if (matchesKey(data, "ctrl+c")) {
         done(undefined);
@@ -35,7 +42,13 @@ export function pickOne(step: string, question: string, choices: Choice[]): Prom
       const erase = matchesKey(data, "backspace");
       if (erase || (data.length === 1 && data >= " " && data !== "\x7f")) {
         filter = erase ? filter.slice(0, -1) : filter + data;
-        list.setFilter(filter);
+        const next = build();
+        tui.removeChild(list);
+        tui.removeChild(typed);
+        tui.addChild(next);
+        tui.addChild(typed);
+        tui.setFocus(next);
+        list = next;
         hint();
         tui.requestRender();
         return { consume: true };

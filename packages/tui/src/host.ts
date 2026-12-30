@@ -1,6 +1,7 @@
 // What the terminal interface needs from the program around it. The command line implements this, so the interface
 // knows nothing about settings files, saved sessions or providers.
 import type { Agent } from "@agent-harness/core/agent.ts";
+import type { GateVerdict } from "@agent-harness/core/gate.ts";
 import type { ToolCall, ToolResult } from "@agent-harness/core/types.ts";
 import type { ApprovalMode } from "./approvals.ts";
 
@@ -11,6 +12,8 @@ export interface HostSession {
   cwd: string;
   sandboxNote: string;
   commandsSandboxed: boolean;
+  /** The command that must pass before the agent may call its work done, when one is set. */
+  check: string | undefined;
   approvals: ApprovalMode;
   /** The interface puts its own display and approval hooks here. */
   ui: {
@@ -18,6 +21,7 @@ export interface HostSession {
     onToolCall: (name: string, input: Record<string, unknown>) => void;
     onToolResult: (result: ToolResult) => void;
     approve?: (call: ToolCall) => Promise<true | string>;
+    onGate?: (verdict: GateVerdict | "checking") => void;
   };
   withInstructions: (task: string) => string;
 }
@@ -51,6 +55,9 @@ export interface TuiHost {
   /** Commands the user chose to always allow, as prefixes such as "git status". Kept for later sessions. */
   allowed: () => string[];
   setAllowed: (prefixes: string[]) => void;
+  /** The words for a proof check that sent the agent back, and for a reply that was never verified. */
+  gateLine: (verdict: GateVerdict) => string;
+  unverifiedLine: (reason: NonNullable<GateVerdict["reason"]>) => string;
   /** The task `/init` sends. */
   initPrompt: string;
 }

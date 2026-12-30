@@ -146,6 +146,12 @@ export function runTui(host: TuiHost): Promise<number> {
     working("Thinking");
     tui.requestRender();
   };
+  session.ui.onGate = (verdict) => {
+    block = undefined;
+    if (verdict === "checking") return working(session.check ? `Checking the work: ${session.check}` : "Checking the work");
+    if (!verdict.pass) say(yellow(`↺ ${host.gateLine(verdict)}`));
+    working("Thinking");
+  };
   session.ui.approve = async (call: ToolCall) => {
     if (always.has(call.name) || !needsApproval(mode, call.name, session.commandsSandboxed)) return true;
     if (call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
@@ -215,6 +221,7 @@ export function runTui(host: TuiHost): Promise<number> {
       if (result.status === "aborted") say(dim("Interrupted. The conversation is kept; type to carry on."));
       else if (result.error) say(red(`${result.status}: ${result.error}`));
       else if (result.status !== "done") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
+      if (result.unverified) say(yellow(`⚠ ${host.unverifiedLine(result.unverified)}`));
       host.save(text);
     } catch (e) {
       say(red(e instanceof Error ? e.message : String(e)));

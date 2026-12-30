@@ -66,6 +66,23 @@ cannot add always-allowed commands.
 `ah -p`, `ah run` and the line-by-line session (`--plain`, or when input or output is piped) never ask: they are for
 scripts and rely on the sandbox alone.
 
+## The proof check
+
+An agent that says "done" is not proof that the work is right. Give `ah` a command that proves it, and the agent may
+only finish once that command passes:
+
+```sh
+ah config set check "bun test"     # every session and run from now on
+ah --check "npm test"              # this session only
+```
+
+When the agent stops after changing something, the command runs. If it fails, its output goes back to the agent, which
+keeps working, up to three times. The session shows a line each time that happens. If the check still fails at the end,
+the reply carries an "Unverified" warning.
+
+`--gate` turns on a lighter rule with no command: the agent is sent back once if it changed files and then ran nothing,
+or if its last command failed. `--no-gate` turns the check off for one run. It is off unless you set it.
+
 ## Undo
 
 `/undo` restores the files the agent wrote or edited in its most recent step, and removes files it created there. Run

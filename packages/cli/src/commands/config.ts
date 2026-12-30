@@ -11,7 +11,7 @@ export function config(args: string[]): number {
     const settings = loadSettings(process.cwd());
     for (const k of SETTING_KEYS) {
       const v = settings.values[k];
-      process.stdout.write(`${k.padEnd(9)} ${v === undefined ? "(not set)" : `${v}  (from ${settings.sources[k]})`}\n`);
+      process.stdout.write(`${k.padEnd(10)} ${v === undefined ? "(not set)" : `${v}  (from ${settings.sources[k]})`}\n`);
     }
     process.stdout.write("\nFiles, later ones win:\n");
     for (const file of settings.files) process.stdout.write(`  ${file}${existsSync(file) ? "" : "  (not there)"}\n`);

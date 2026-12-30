@@ -14,6 +14,10 @@ import { providerStatus, saveKeyFromInput, signInWithChatgpt } from "./accounts.
 
 const say = (text: string) => process.stderr.write(text + "\n");
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/;
+/** Providers whose id is not the name people know them by. */
+const NAMES: Record<string, string> = { anthropic: "anthropic (Claude)", chatgpt: "chatgpt (your ChatGPT plan)", openai: "openai (GPT, API key)", gemini: "gemini (Google)" };
+/** Said beside a provider in the list. Anthropic does not let other apps offer a Claude.ai account sign-in, so Claude is by API key. */
+const NOTES: Record<string, string> = { anthropic: "API key from console.anthropic.com; a Claude.ai plan cannot be used from other apps" };
 /** How many models to print before asking the user to type a name. */
 const SHOWN = 30;
 
@@ -61,10 +65,10 @@ export async function setup(): Promise<number> {
   rows.sort((a, b) => Number(b.ready) - Number(a.ready));
   let providerId: string | undefined;
   if (rich) {
-    providerId = await pickOne("Provider", "Which AI provider should ah use?", rows.map((r) => ({ value: r.id, label: r.id, description: r.ready ? `ready · ${r.text}` : r.text })));
+    providerId = await pickOne("Provider", "Which AI provider should ah use?", rows.map((r) => ({ value: r.id, label: NAMES[r.id] ?? r.id, description: `${r.ready ? `ready · ${r.text}` : r.text}${NOTES[r.id] ? ` · ${NOTES[r.id]}` : ""}` })));
   } else {
     say("1. Which provider should ah use?");
-    rows.forEach((r, i) => say(`${String(i + 1).padStart(4)}  ${r.id.padEnd(18)} ${r.text}`));
+    rows.forEach((r, i) => say(`${String(i + 1).padStart(4)}  ${r.id.padEnd(18)} ${r.text}${r.id === "anthropic" ? " · Claude, by API key" : ""}`));
     providerId = await choose(`Provider [1-${rows.length}]: `, rows.map((r) => r.id));
   }
   const row = rows.find((r) => r.id === providerId);
@@ -115,7 +119,7 @@ export async function setup(): Promise<number> {
     else say(`   It answered: ${reply.slice(0, 80) || "(an empty reply)"}`);
   } catch (err) {
     say(`   The test failed: ${err instanceof Error ? err.message : String(err)}`);
-    const keep = await ask("Save this model anyway? [y/N]: ");
+    const keep = rich ? await pickOne("Test", "The test request failed. Save this model anyway?", [{ value: "n", label: "No, save nothing" }, { value: "y", label: "Yes, save it anyway" }]) : await ask("Save this model anyway? [y/N]: ");
     if (!keep || !/^y/i.test(keep)) {
       say("Nothing was saved. Run `ah setup` to try again.");
       return 1;
