@@ -33,7 +33,14 @@ const PIPE_GRACE_MS = 300;
 const WINDOWS = process.platform === "win32";
 
 /** What every command is started with: no pager, no prompts, no colour codes. */
-export const commandEnv = (): Record<string, string | undefined> => ({ ...process.env, CI: "1", TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", DEBIAN_FRONTEND: "noninteractive" });
+export const commandEnv = (): Record<string, string | undefined> => ({ ...process.env, CI: "1", TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", DEBIAN_FRONTEND: "noninteractive", ...extraEnv });
+
+let extraEnv: Record<string, string> = {};
+
+/** Adds variables to every command from now on. A session uses it to point commands at a proxy where no sandbox can force them to. */
+export function setCommandEnv(extra: Record<string, string>): void {
+  extraEnv = extra;
+}
 
 /** The program and arguments that run one command line, inside the sandbox when there is one. */
 export function commandArgv(command: string, sandbox?: Sandbox, shell: Shell = defaultShell()): string[] {

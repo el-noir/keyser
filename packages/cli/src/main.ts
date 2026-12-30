@@ -8,6 +8,7 @@ import { init } from "./commands/init.ts";
 import { mcp, skills } from "./commands/mcp.ts";
 import { run } from "./commands/run.ts";
 import { receipt, replay } from "./commands/proof.ts";
+import { evidence, findings, report, scope } from "./commands/scope.ts";
 import { setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
 import { loadSettings } from "./config/settings.ts";
@@ -15,7 +16,7 @@ import { interactive } from "./input.ts";
 import { USAGE, UsageError } from "./usage.ts";
 import pkg from "../package.json" with { type: "json" };
 
-const COMMANDS = ["fix", "receipt", "replay", "providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
+const COMMANDS = ["fix", "receipt", "replay", "scope", "findings", "report", "evidence", "providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
 
 /** How many single-letter changes turn one word into the other. */
 export function distance(a: string, b: string): number {
@@ -77,6 +78,14 @@ async function main(argv: string[]): Promise<number> {
       return receipt(rest);
     case "replay":
       return replay(rest);
+    case "scope":
+      return scope(rest);
+    case "findings":
+      return findings(rest);
+    case "report":
+      return report(rest, pkg.version);
+    case "evidence":
+      return evidence(rest);
     case "chat":
       return chat(rest, pkg.version);
     case "setup":

@@ -31,6 +31,13 @@ import { UsageError } from "../usage.ts";
 import { listSessions, newSessionId, sessionsDir, type SavedSession } from "./store.ts";
 import { SnapshotStore } from "@agent-harness/tools/snapshots.ts";
 import { buildReceipt, readTrace, saveReceipt, type Receipt } from "../receipt.ts";
+import { EvidenceLog } from "@agent-harness/tools/scope/evidence.ts";
+import { findingTool, loadFindings } from "@agent-harness/tools/scope/findings.ts";
+import { BRIDGE, startScopeProxy } from "@agent-harness/tools/scope/proxy.ts";
+import { describeScope, inScope, loadScope, scopePrompt, targetText } from "@agent-harness/tools/scope/scope.ts";
+import { proxyEnv } from "@agent-harness/core/sandbox.ts";
+import { setCommandEnv } from "@agent-harness/core/tools/bash.ts";
+import { engagementFiles, findingLines } from "../commands/scope.ts";
 import { redoStep, rewindPoints, rewindTo, undoStep, type RewindPoint, type WentBack } from "./history.ts";
 
 /** One line for the user when the proof check sends the agent back to work. */
@@ -118,6 +125,8 @@ export interface Session {
   err: (text: string) => void;
   /** Ends a streamed line that has no newline yet. */
   endLine: () => void;
+  /** The security engagement this session is held to, when the folder has one. */
+  scope: { name: string; locked: boolean; lines: () => string[]; findings: () => string[] } | undefined;
   /** Turns test-first proof on or off for the runs that follow. A no-op where another program does the work. */
   failFirst: (on: boolean) => void;
   /** The proof receipt of the run that just ended: what changed and what shows it works. Undefined when nothing changed. */
@@ -173,6 +182,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       "fail-first": { type: "boolean", default: false },
       "no-gate": { type: "boolean", default: false },
       "no-web": { type: "boolean", default: false },
+      "no-scope": { type: "boolean", default: false },
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
@@ -223,8 +233,17 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const mcp = Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers) : undefined;
   if (mcp) process.on("exit", () => mcp.close());
   const skills = loadSkills(skillDirs(cwd));
+  // A security engagement set for this folder holds the whole session to its targets: commands and the browser
+  // reach the network only through a proxy that lets nothing else out, and what they send is written down.
+  const engagementAt = engagementFiles(cwd);
+  const saved = values["no-scope"] ? undefined : loadScope(engagementAt.scope);
+  const engagement = saved?.active ? saved : undefined;
+  const evidence = engagement ? new EvidenceLog(engagementAt.evidence) : undefined;
+  const scopeProxy = engagement ? await startScopeProxy(() => engagement, evidence) : undefined;
+  if (scopeProxy) process.on("exit", () => scopeProxy.close());
+  let scopeLocked = false;
   // The browser is started only when the agent first uses it. Without one installed the tool is not offered.
-  const browser = findBrowser() ? new BrowserSession() : undefined;
+  const browser = findBrowser() ? new BrowserSession(scopeProxy ? { proxy: `http://127.0.0.1:${scopeProxy.port}` } : {}) : undefined;
   if (browser) process.on("exit", () => browser.kill());
   // Language servers, started the first time a file of their language is edited or asked about.
   let lsp: LspHub | undefined;
@@ -356,13 +375,20 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         extraWritable: [traceDir, ...(values["allow-write"] ?? []).map((d) => resolve(d))],
       });
       const confined = sandbox.enabled && sandbox.backend !== "none";
+      if (scopeProxy) {
+        scopeLocked = confined;
+        // Inside a sandbox the proxy is the only way out. Without one, commands are only pointed at it, which a
+        // program can ignore, so the session says plainly that the lock is not in force for commands.
+        if (confined) sandbox.via = { socket: scopeProxy.socket ?? "", port: scopeProxy.port, helper: [process.execPath, BRIDGE, scopeProxy.socket ?? "", String(scopeProxy.port)] };
+        else setCommandEnv(proxyEnv(scopeProxy.port));
+      }
       // Where nothing holds the server and nobody can be asked, it is used only if the user already said yes.
       const lspUsable = confined || settings.values.lsp === "on" || canAsk || lspTrusted(cwd);
       if (settings.values.lsp !== "off" && lspUsable && target.profile.tools.includes("lsp")) {
         const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
         lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
       }
-      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox));
+      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)) + (engagement ? `\n\n${scopePrompt(engagement, confined)}` : "");
       const shared = {
         web, target, creds, jobs, skills,
         ...(lsp ? { lsp } : {}),
@@ -394,13 +420,16 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         profile: target.profile,
         model,
         system,
-        tools: toolsFor(target.profile, sessionTools({
-          ...shared, helper,
-          ...(mcp ? { mcp } : {}),
-          ...(browser ? { browser } : {}),
-          onTodos: (items) => ui.onTodos?.(items),
-          ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
-        })),
+        tools: [
+          ...toolsFor(target.profile, sessionTools({
+            ...shared, helper,
+            ...(mcp ? { mcp } : {}),
+            ...(browser ? { browser } : {}),
+            onTodos: (items) => ui.onTodos?.(items),
+            ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
+          })),
+          ...(engagement ? [findingTool({ file: engagementAt.findings, scope: () => engagement, ...(evidence ? { log: evidence } : {}), ...(confined ? { sent: () => scopeProxy!.counts().allowed } : {}) })] : []),
+        ],
         cwd,
         spillDir: join(traceDir, "outputs"),
         sandbox: sandbox.enabled ? sandbox : undefined,
@@ -420,7 +449,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
           : checkpointsFor ? { checkpoints: new CheckpointStore(join(homeDir(), "checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
         // The hooks are looked up on each call, so an interface can take them over after the agent exists.
         onText: (delta) => ui.onText(delta),
-        onToolCall: (name, input) => ui.onToolCall(name, input),
+        onToolCall: (name, input) => {
+          // In an engagement, everything the agent does is on the record, not only what reached the network.
+          if (!["read", "search", "todo", "ask", "lsp"].includes(name)) evidence?.add("action", { tool: name, input });
+          ui.onToolCall(name, input);
+        },
         onToolResult: (r) => ui.onToolResult(r),
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
         onCompact: (result) => {
@@ -448,7 +481,14 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // The full interface shows this in its status line instead.
   if (!first.ownRules && sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err("keyser: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
   if (resumed) first.agent.messages.push(...resumed.messages);
-  if (effortNote) err(`keyser: ${effortNote}\n`);
+  if (engagement) {
+    evidence?.add("start", { engagement: engagement.name, targets: engagement.targets.map(targetText), model: firstModel, locked: scopeLocked });
+    const open = inScope(engagement, engagement.targets[0]!.host, engagement.targets[0]!.port ?? 443);
+    if (!open.ok) err(`ah: ${open.why}, so no target can be reached now. See: ah scope\n`);
+    if (first.ownRules) err("ah: the security engagement is NOT in force: another program does the work under its own rules.\n");
+    else if (!scopeLocked) err(`ah: commands are not sandboxed in this session, so they are only pointed at the scope proxy and a program can ignore it. The browser is held to the targets. With the sandbox on, on Linux with bubblewrap or on macOS, commands are locked too.\n`);
+  }
+  if (effortNote) err(`ah: ${effortNote}\n`);
 
   const session: Session = {
     id,
@@ -461,7 +501,16 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     plain: values.plain,
     task: values["prompt-file"] ? readFileSync(values["prompt-file"], "utf8") : (values.prompt ?? (positionals.length ? positionals.join(" ") : undefined)),
     resumed,
-    sandboxNote: !sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : `sandbox on${sandbox.allowNet ? ", network allowed" : ", no network"}`,
+    sandboxNote: (!sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : `sandbox on${sandbox.via ? ", network locked to the engagement's targets" : sandbox.allowNet ? ", network allowed" : ", no network"}`) + (engagement && !sandbox.via ? `, engagement "${engagement.name}" not locked for commands` : ""),
+    scope: engagement && !first.ownRules ? {
+      name: engagement.name,
+      locked: scopeLocked,
+      lines: () => {
+        const counts = scopeProxy!.counts();
+        return [...describeScope(engagement), `lock         ${scopeLocked ? "on: commands and the browser can reach only the targets" : "browser only: commands are not sandboxed here, so they are pointed at the proxy but not held to it"}`, `this session ${counts.allowed} requests let through, ${counts.blocked} refused`, `evidence     ${engagementAt.evidence}`];
+      },
+      findings: () => findingLines(loadFindings(engagementAt.findings)),
+    } : undefined,
     commandsSandboxed: sandbox.enabled && sandbox.backend !== "none",
     check: gateOn ? check : undefined,
     approvals,

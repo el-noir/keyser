@@ -238,6 +238,16 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "scope",
+    description: "Show the security engagement this session is held to, and what was let through or refused",
+    run: (_arg, { host, say }) => say(host.scope ? host.scope.lines().join("\n") : "No security engagement is set for this folder, so this session runs as usual. Outside the session, `scope set` holds sessions here to the systems you have permission to test."),
+  },
+  {
+    name: "findings",
+    description: "List the findings so far: confirmed ones had their proof re-run by the harness",
+    run: (_arg, { host, say }) => say(host.scope ? `${host.scope.findings().join("\n")}\n${dim("Outside the session, `report` writes them up.")}` : "Findings belong to a security engagement, and this folder has none."),
+  },
+  {
     name: "diff",
     description: "Show what has changed in this folder",
     run: async (_arg, { host, say }) => say((await host.diff()) || "No changes."),

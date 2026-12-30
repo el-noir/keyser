@@ -125,6 +125,8 @@ export interface LaunchOptions {
   path?: string;
   headless?: boolean;
   timeoutMs?: number;
+  /** When set, every page load goes through this proxy, this machine's own addresses included. */
+  proxy?: string;
 }
 
 /**
@@ -141,6 +143,7 @@ export async function launchBrowser(opts: LaunchOptions = {}): Promise<RunningBr
     ...(opts.headless === false ? [] : ["--headless=new", "--disable-gpu"]),
     // Chrome refuses to start its own sandbox as root, which is how containers and CI run.
     ...(process.platform === "linux" && (process.getuid?.() === 0 || process.env.CI) ? ["--no-sandbox"] : []),
+    ...(opts.proxy ? [`--proxy-server=${opts.proxy}`, "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
     "about:blank",
   ];
   const child: ChildProcess = spawn(path, args, { stdio: "ignore", windowsHide: true, detached: process.platform !== "win32" });

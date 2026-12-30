@@ -17,6 +17,18 @@ export interface Sandbox {
   allowNet: boolean;
   /** Real paths that may be written. */
   writable: string[];
+  /**
+   * When set, commands have no network of their own and can reach only this proxy, which decides what gets out.
+   * `socket` is the proxy outside; `helper` is the program run inside the sandbox to carry connections to it from
+   * `port` on the loopback. On macOS, where there is no separate network, `port` is the proxy's own.
+   */
+  via?: { socket: string; port: number; helper: string[] };
+}
+
+/** The environment that sends a command's connections to the sandbox's proxy. */
+export function proxyEnv(port: number): Record<string, string> {
+  const url = `http://127.0.0.1:${port}`;
+  return { HTTP_PROXY: url, HTTPS_PROXY: url, ALL_PROXY: url, http_proxy: url, https_proxy: url, all_proxy: url, NO_PROXY: "", no_proxy: "" };
 }
 
 export const NO_SANDBOX: Sandbox = { enabled: false, backend: "none", allowNet: true, writable: [] };
@@ -85,8 +97,16 @@ const seatbeltString = (s: string) => `"${s.replace(/[\\"]/g, "\\$&")}"`;
 
 /** The argv that runs a bash command under the sandbox. */
 export function wrapCommand(sandbox: Sandbox, command: string): string[] {
-  const plain = ["bash", "-c", command];
+  let plain = ["bash", "-c", command];
   if (!sandbox.enabled) return plain;
+  const via = sandbox.via;
+  const env = via ? Object.entries(proxyEnv(via.port)) : [];
+  if (via && sandbox.backend === "bwrap") {
+    // Start the helper, wait until its port answers, run the command, then stop the helper and keep the command's exit code.
+    const quoted = via.helper.map((part) => `'${part.replaceAll("'", `'\\''`)}'`).join(" ");
+    const script = `${quoted} & helper=$!; for i in $(seq 1 100); do (exec 3<>/dev/tcp/127.0.0.1/${via.port}) 2>/dev/null && break; sleep 0.03; done; bash -c "$1"; code=$?; kill $helper 2>/dev/null; exit $code`;
+    plain = ["bash", "-c", script, "bash", command];
+  }
   if (sandbox.backend === "bwrap") {
     return [
       "bwrap",
@@ -95,7 +115,8 @@ export function wrapCommand(sandbox: Sandbox, command: string): string[] {
       "--dev", "/dev",
       "--proc", "/proc",
       ...sandbox.writable.flatMap((root) => ["--bind", root, root]),
-      ...(sandbox.allowNet ? [] : ["--unshare-net"]),
+      ...(sandbox.allowNet && !via ? [] : ["--unshare-net"]),
+      ...env.flatMap(([name, value]) => ["--setenv", name, value]),
       "--die-with-parent",
       "--",
       ...plain,
@@ -107,9 +128,10 @@ export function wrapCommand(sandbox: Sandbox, command: string): string[] {
       "(allow default)",
       "(deny file-write*)",
       `(allow file-write* ${sandbox.writable.map((root) => `(subpath ${seatbeltString(root)})`).join(" ")} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$"))`,
-      ...(sandbox.allowNet ? [] : ["(deny network*)"]),
+      // With a proxy, the only connection allowed out is the one to it.
+      ...(via ? ["(deny network*)", `(allow network-outbound (remote ip "localhost:${via.port}"))`] : sandbox.allowNet ? [] : ["(deny network*)"]),
     ].join("\n");
-    return ["sandbox-exec", "-p", profile, ...plain];
+    return ["sandbox-exec", "-p", profile, ...(via ? ["env", ...env.map(([name, value]) => `${name}=${value}`)] : []), ...plain];
   }
   return plain;
 }
@@ -117,6 +139,6 @@ export function wrapCommand(sandbox: Sandbox, command: string): string[] {
 /** One line for the system prompt, so the model knows the rules instead of discovering them by failing. */
 export function describeSandbox(sandbox: Sandbox): string {
   if (!sandbox.enabled) return "";
-  const net = sandbox.backend === "none" || sandbox.allowNet ? "" : " Commands have no network access.";
+  const net = sandbox.backend === "none" ? "" : sandbox.via ? " Commands reach the network only through the proxy in HTTP_PROXY and HTTPS_PROXY." : sandbox.allowNet ? "" : " Commands have no network access.";
   return `Sandbox: files can only be written inside the working directory and the temp directory.${net} If the task truly needs more, say so in your final reply instead of working around it.`;
 }

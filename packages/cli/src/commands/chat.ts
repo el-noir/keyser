@@ -165,6 +165,7 @@ function full(session: Session, version: string): Promise<number> {
       return back;
     },
     historyNote: session.snapshotNote,
+    ...(session.scope ? { scope: session.scope } : {}),
     failFirst: session.failFirst,
     receipt: () => {
       const receipt = session.receipt();

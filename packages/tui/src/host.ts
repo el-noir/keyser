@@ -118,6 +118,8 @@ export interface TuiHost {
   receipt?: () => { proved: boolean; rows: { label: string; lines: string[] }[]; markdown: string } | undefined;
   /** Writes the session as one web page that plays it back, and returns the file's path. */
   replay?: (path?: string) => string;
+  /** The security engagement the session is held to: its details, and its findings so far. Absent when the folder has none. */
+  scope?: { name: string; locked: boolean; lines: () => string[]; findings: () => string[] };
   /** One line per MCP server: its tool count, or why it could not start. */
   mcpStatus?: () => Promise<string[]>;
   /** The skills the agent can load, as "name: description". */

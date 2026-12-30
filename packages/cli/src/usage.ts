@@ -16,6 +16,14 @@ Proof and history:
   ah receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
   ah replay [-o file.html]    Save the last session here as one web page that plays it back, to share
 
+Security testing, for systems you have permission to test:
+  ah scope                    Show this folder's engagement: the targets, the dates, who gave permission
+  ah scope set --target <host> --authorized-by "<who>"   Hold sessions here to these targets (see: ah scope set)
+  ah scope add|on|off|clear   Add targets, switch the engagement off and on, or remove it
+  ah findings                 List findings: confirmed ones had their proof re-run by ah itself
+  ah report [-f md|html|pdf|sarif]   Write the engagement report
+  ah evidence                 Check the log of everything that was sent, and that nobody changed it
+
 Set up:
   keyser setup                    Pick a provider, sign in, and choose a default model
   keyser login <provider>         Save an API key, or sign in with ChatGPT (keyser login chatgpt)
@@ -55,6 +63,7 @@ Options:
   --gate                      Without a check command: send the agent back if it changed files and proved nothing
   --fail-first                Only accept work once a command failed before the change and passed after it
   --no-gate                   Turn the check off for this run
+  --no-scope                  Ignore this folder's security engagement for this run
   --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto
   --plain                     Line-by-line session without the full-screen interface
