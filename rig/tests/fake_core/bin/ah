@@ -1,0 +1,25 @@
+#!/bin/bash
+# A model-free stand-in that follows rig/CONTRACT.md. It "solves" the smoke task
+# with a fixed edit so the rig's adapter, verifier and report can be tested.
+set -e
+if [ "$1" = "--version" ]; then echo "fake-core 0.0.0"; exit 0; fi
+[ "$1" = "run" ] || { echo "usage: ah run --prompt-file F --model M --trace-dir D" >&2; exit 2; }
+shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --prompt-file) PROMPT="$2"; shift 2 ;;
+    --model) MODEL="$2"; shift 2 ;;
+    --trace-dir) TRACE="$2"; shift 2 ;;
+    --max-turns) shift 2 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+[ -r "$PROMPT" ] && [ -n "$MODEL" ] && [ -n "$TRACE" ] || { echo "missing argument" >&2; exit 2; }
+mkdir -p "$TRACE"
+if [ -f paginate.py ] && [ "$MODEL" != "fake/fails" ]; then
+  sed -i 's|return total_items // page_size + 1|return (total_items + page_size - 1) // page_size|' paginate.py
+fi
+cat > "$TRACE/summary.json" <<JSON
+{"model": "$MODEL", "stop": "done", "turns": 3, "input_tokens": 1200, "output_tokens": 150,
+ "cache_read_tokens": 800, "cache_write_tokens": 400, "cost_usd": null, "duration_ms": 10}
+JSON
