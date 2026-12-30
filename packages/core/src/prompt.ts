@@ -57,7 +57,7 @@ export function projectInstructions(cwd: string, home?: string): string {
     dirs.unshift(dir);
     if (dir === root || dirname(dir) === dir) break;
   }
-  const parts = dirs.filter((dir) => dir !== home).map((dir) => instructionFile(dir, (name) => relative(cwd, join(dir, name))));
+  const parts = dirs.filter((dir) => dir !== home).map((dir) => instructionFile(dir, (name) => relative(cwd, join(dir, name)).replaceAll("\\", "/")));
   if (home) parts.unshift(instructionFile(home, (name) => `~/.ah/${name}`));
   return parts.filter(Boolean).join("\n\n");
 }

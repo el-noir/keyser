@@ -68,7 +68,7 @@ describe("command wrapping", () => {
     const mac = wrapCommand({ ...sandbox, backend: "seatbelt" }, "echo hi");
     expect(mac[0]).toBe("sandbox-exec");
     expect(mac[2]).toContain("(deny file-write*)");
-    expect(mac[2]).toContain(`(subpath "${sandbox.writable[0]}")`);
+    expect(mac[2]).toContain(`(subpath "${sandbox.writable[0]!.replaceAll("\\", "\\\\")}")`);
     expect(mac[2]).toContain("(deny network*)");
     expect(cwd.endsWith("/work")).toBe(true);
   });
