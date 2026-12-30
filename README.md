@@ -1,34 +1,39 @@
-# agent-harness
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/keyser-logo-dark.svg">
+    <img src="docs/images/keyser-logo-light.svg" alt="Keyser, a coding agent for your terminal" width="440">
+  </picture>
+</p>
 
-A small, measured coding agent for the terminal, and the rig that scores it.
+# Keyser
+
+A small, measured coding agent for the terminal, and the rig that scores it. The command is `keyser`.
 
 ## Install
 
 macOS and Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/el-noir/agent-harness/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/el-noir/keyser/main/install.sh | sh
 ```
 
 Windows, in PowerShell (no WSL needed):
 
 ```powershell
-irm https://raw.githubusercontent.com/el-noir/agent-harness/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/el-noir/keyser/main/install.ps1 | iex
 ```
 
-Each one downloads a single program for your system from the [latest release](https://github.com/el-noir/agent-harness/releases/latest),
+Each one downloads a single program for your system from the [latest release](https://github.com/el-noir/keyser/releases/latest),
 checks it against the release's checksums and puts it on your `PATH`. Nothing else is installed. Then:
 
 ```sh
 cd your-project
-ah          # the first run asks for a provider, a key and a default model, then opens a session
+keyser          # the first run asks for a provider, a key and a default model, then opens a session
 ```
 
 The [quickstart](docs/quickstart.md) covers the first run, updating, removing, and installing from source.
 
-## Status
-
-This is an early release. Read [what has and has not been tried](CHANGELOG.md) before you rely on it.
+This is an early release: see the [changelog](CHANGELOG.md).
 
 ## What it looks like
 
@@ -55,7 +60,7 @@ palette. [The session](docs/session.md) describes every key and command.
 | --- | --- |
 | [`packages/core/`](packages/core) | The engine: loop, tools, providers, model profiles, sandbox, trace. No terminal code |
 | [`packages/tools/`](packages/tools) | Tools beyond the engine's five: web search and page reading, questions to the user, task lists, background commands, MCP servers, skills, the browser, language servers and helper agents. Kept out of the engine so its line budget holds |
-| [`packages/cli/`](packages/cli) | The `ah` command, one file per command |
+| [`packages/cli/`](packages/cli) | The `keyser` command, one file per command |
 | [`packages/tui/`](packages/tui) | The full-screen session: transcript, composer, slash commands, approvals |
 | [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md), [the web](docs/web.md), [questions, task lists and background commands](docs/work.md), [MCP servers and skills](docs/mcp.md), [the browser](docs/browser.md), [code checks and helpers](docs/code.md) |
 | [`scripts/`](scripts) | Source install, the release build and the engine's line budget |

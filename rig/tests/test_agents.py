@@ -47,13 +47,13 @@ def test_core_agent_rejects_a_folder_without_install_script(tmp_path):
 
 def test_only_the_agent_parts_are_staged_and_build_output_is_left_out(tmp_path):
     repo = tmp_path / "repo"
-    for path in ("packages/cli/bin/ah", "packages/core/node_modules/x/index.js", "scripts/install-from-source.sh",
+    for path in ("packages/cli/bin/keyser", "packages/core/node_modules/x/index.js", "scripts/install-from-source.sh",
                  "package.json", "rig/secret.txt", ".bun/bin/bun"):
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_text("x")
     staged = core_agent.stage_agent(repo, tmp_path / "staged")
     found = sorted(str(p.relative_to(staged)) for p in staged.rglob("*") if p.is_file())
-    assert found == ["package.json", "packages/cli/bin/ah", "scripts/install-from-source.sh"]
+    assert found == ["package.json", "packages/cli/bin/keyser", "scripts/install-from-source.sh"]
 
 
 def test_omp_usage_sums_assistant_turns_only(tmp_path):

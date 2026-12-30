@@ -16,13 +16,13 @@ from harbor.models.agent.context import AgentContext
 
 REMOTE_ROOT = "/opt/agent-harness"
 REMOTE_INSTALL = f"{REMOTE_ROOT}/scripts/install-from-source.sh"
-REMOTE_AH = f"{REMOTE_ROOT}/packages/cli/bin/ah"
+REMOTE_AH = f"{REMOTE_ROOT}/packages/cli/bin/keyser"
 # What the agent needs from the repository. Everything else (the rig, docs, git history) stays out of the container.
 AGENT_PARTS = ("package.json", "bun.lock", "packages", "scripts")
 # Local build output that must not be copied: the container installs its own.
 SKIPPED = shutil.ignore_patterns("node_modules", ".bun", "__pycache__")
 REMOTE_PROMPT = "/tmp/agent-harness-prompt.md"
-TRACE_SUBDIR = "ah"
+TRACE_SUBDIR = "keyser"
 
 # The only host variables that reach the container. See CONTRACT.md section 3.
 FORWARDED_ENV = (
@@ -148,7 +148,7 @@ class CoreAgent(BaseInstalledAgent):
             command += f" --max-turns {int(self._max_turns)}"
         # The task container is already the isolation, and the core's own sandbox
         # would stop tasks that must write outside the working directory. Older
-        # cores do not know the flag, so pass it only when `ah run --help` lists it.
+        # cores do not know the flag, so pass it only when `keyser run --help` lists it.
         command += f' $({REMOTE_AH} run --help 2>&1 | grep -q -- "--sandbox" && echo "--sandbox off")'
         command += f" > {shlex.quote(trace_dir)}/stdout.log 2> {shlex.quote(trace_dir)}/stderr.log"
         try:

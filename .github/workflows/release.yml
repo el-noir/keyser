@@ -54,30 +54,30 @@ jobs:
       - name: Install with install.sh and run it
         if: runner.os != 'Windows'
         run: |
-          export AH_RELEASE_URL=http://127.0.0.1:18790 AH_INSTALL_DIR="$RUNNER_TEMP/bin" HOME="$RUNNER_TEMP/home"
+          export KEYSER_RELEASE_URL=http://127.0.0.1:18790 KEYSER_INSTALL_DIR="$RUNNER_TEMP/bin" HOME="$RUNNER_TEMP/home"
           mkdir -p "$HOME"
           sh install.sh
-          "$AH_INSTALL_DIR/ah" --version
-          "$AH_INSTALL_DIR/ah" providers
-          "$AH_INSTALL_DIR/ah" doctor --offline || true
+          "$KEYSER_INSTALL_DIR/keyser" --version
+          "$KEYSER_INSTALL_DIR/keyser" providers
+          "$KEYSER_INSTALL_DIR/keyser" doctor --offline || true
       - name: Install on Alpine (the musl build)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" -e AH_RELEASE_URL=http://127.0.0.1:18790 alpine:3 \
-            sh -c 'apk add --no-cache curl libstdc++ libgcc >/dev/null && sh /install.sh && ~/.local/bin/ah --version && ~/.local/bin/ah providers >/dev/null'
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" -e KEYSER_RELEASE_URL=http://127.0.0.1:18790 alpine:3 \
+            sh -c 'apk add --no-cache curl libstdc++ libgcc >/dev/null && sh /install.sh && ~/.local/bin/keyser --version && ~/.local/bin/keyser providers >/dev/null'
       - name: Install with install.ps1 in Windows PowerShell 5.1 and run it
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          $env:AH_RELEASE_URL = "http://127.0.0.1:18790"
-          $env:AH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP "ah-bin"
-          $env:AH_NO_PATH = "1"
-          $env:AH_HOME = Join-Path $env:RUNNER_TEMP "ah-home"
+          $env:KEYSER_RELEASE_URL = "http://127.0.0.1:18790"
+          $env:KEYSER_INSTALL_DIR = Join-Path $env:RUNNER_TEMP "keyser-bin"
+          $env:KEYSER_NO_PATH = "1"
+          $env:KEYSER_HOME = Join-Path $env:RUNNER_TEMP "keyser-home"
           powershell -ExecutionPolicy Bypass -File install.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:AH_INSTALL_DIR\ah.exe" --version
+          & "$env:KEYSER_INSTALL_DIR\keyser.exe" --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:AH_INSTALL_DIR\ah.exe" providers
+          & "$env:KEYSER_INSTALL_DIR\keyser.exe" providers
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Installing again over the top must work too.
           powershell -ExecutionPolicy Bypass -File install.ps1
@@ -101,5 +101,5 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '$1 == "##" { on = ($2 == v) ; next } on' CHANGELOG.md > notes.md
-          test -s notes.md || echo "ah $version" > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "ah $version" --notes-file notes.md
+          test -s notes.md || echo "keyser $version" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "keyser $version" --notes-file notes.md

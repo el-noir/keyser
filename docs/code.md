@@ -2,7 +2,7 @@
 
 ## Type errors right after an edit
 
-When the agent changes a file, `ah` asks the project's language server what is wrong with that file now, and
+When the agent changes a file, `keyser` asks the project's language server what is wrong with that file now, and
 adds any errors to the result of the edit:
 
 ```
@@ -31,7 +31,7 @@ The agent names a symbol by its text, such as `CompletionGate`, not by a column 
 
 ## Which language servers
 
-`ah` uses the language servers already on your computer. It downloads none. It looks in the project's
+`keyser` uses the language servers already on your computer. It downloads none. It looks in the project's
 `node_modules/.bin` first, then on your `PATH`.
 
 | Language | Looked for |
@@ -42,7 +42,7 @@ The agent names a symbol by its text, such as `CompletionGate`, not by a column 
 | Rust | `rust-analyzer` |
 | C, C++ | `clangd` |
 
-The tool is offered only when a server is installed for a language the project uses. `ah doctor` says what it
+The tool is offered only when a server is installed for a language the project uses. `keyser doctor` says what it
 found. A server starts the first time a file of its language is edited or asked about, and stops with the
 session.
 
@@ -52,11 +52,11 @@ A language server loads code from the project, the same as your editor does.
 
 - Where the command sandbox works (Linux with bubblewrap, macOS), the server runs inside it: no network, and
   writes only inside the project.
-- Where there is no sandbox (Windows), `ah` asks once per project before starting one. "Yes, for this project
-  from now on" is remembered in `~/.ah/trusted-lsp.json`.
-- In `ah run`, where nobody can be asked, a server without a sandbox starts only if you set
-  `ah config set lsp on` or already said yes for the project.
-- `ah config set lsp off` turns it all off. A project file can turn it off, never on.
+- Where there is no sandbox (Windows), `keyser` asks once per project before starting one. "Yes, for this project
+  from now on" is remembered in `~/.keyser/trusted-lsp.json`.
+- In `keyser run`, where nobody can be asked, a server without a sandbox starts only if you set
+  `keyser config set lsp on` or already said yes for the project.
+- `keyser config set lsp off` turns it all off. A project file can turn it off, never on.
 
 ## Helper agents
 

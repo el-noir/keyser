@@ -18,7 +18,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) removeDir(d);
 });
 function project(files: Record<string, string>) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "ah-lsp-")));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "keyser-lsp-")));
   dirs.push(dir);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
   const ctx = { cwd: dir, profile: {}, spillDir: join(dir, ".spill") } as unknown as ToolContext;
@@ -69,7 +69,7 @@ describe.each([["reports in its own time", []], ["answers on request", ["--pull"
 
 test("a missing server says how to get one, a server that dies does not break the edit, and a no from the user keeps it off", async () => {
   const p = project({ "a.fk": "BUG\n", "main.go": "package main\n" });
-  const none: ServerSpec = { language: "Fake", ids: { ".fk": "fake" }, commands: [["ah-no-such-language-server"]], install: "install fake-ls" };
+  const none: ServerSpec = { language: "Fake", ids: { ".fk": "fake" }, commands: [["keyser-no-such-language-server"]], install: "install fake-ls" };
   await expect(lspTool(p.hub({ specs: [none] })).run({ action: "diagnostics", path: "a.fk" }, p.ctx)).rejects.toThrow("No Fake language server is installed, so use search and read instead. To get one: install fake-ls");
   expect(p.hub({ specs: [none] }).available()).toEqual([]);
   // Installed and used here counts; installed for a language the project does not use does not.

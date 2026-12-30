@@ -109,7 +109,7 @@ export const COMMANDS: Command[] = [
     run: async (_arg, { host, say }) => {
       say(dim("Checking the servers…"));
       const lines = (await host.mcpStatus?.()) ?? [];
-      say(lines.length ? `${lines.join("\n")}\n${dim("Add or remove servers outside the session with: ah mcp add, ah mcp remove")}` : "No MCP servers are set up. Add one outside the session with: ah mcp add <name> -- <command>");
+      say(lines.length ? `${lines.join("\n")}\n${dim("Add or remove servers outside the session with: keyser mcp add, keyser mcp remove")}` : "No MCP servers are set up. Add one outside the session with: keyser mcp add <name> -- <command>");
     },
   },
   {
@@ -117,7 +117,7 @@ export const COMMANDS: Command[] = [
     description: "List the skills the agent can load",
     run: (_arg, { host, say }) => {
       const skills = host.skills?.() ?? [];
-      say(skills.length ? skills.join("\n") : "No skills yet. Run `ah skills` outside the session to see where to put one.");
+      say(skills.length ? skills.join("\n") : "No skills yet. Run `keyser skills` outside the session to see where to put one.");
     },
   },
   {
@@ -141,7 +141,7 @@ export const COMMANDS: Command[] = [
       const title = await host.resume(id);
       clear();
       setFresh(false);
-      // The same few lines `ah -c` shows, so the user can see where the conversation stood.
+      // The same few lines `keyser -c` shows, so the user can see where the conversation stood.
       say([dim(`Continuing "${title}".`), ...recap()].join("\n"));
     },
   },
@@ -160,7 +160,7 @@ export const COMMANDS: Command[] = [
     name: "undo",
     description: "Put back the files the agent last changed",
     run: (_arg, { host, say }) => {
-      if (host.session.ownRules) return say("Undo is Claude Code's own here: ah made no checkpoints. Use git, or Claude Code's /rewind in its own session.");
+      if (host.session.ownRules) return say("Undo is Claude Code's own here: keyser made no checkpoints. Use git, or Claude Code's /rewind in its own session.");
       const undone = host.session.agent.undo();
       if (!undone) return say("Nothing to undo. Only changes the agent made with its file tools are tracked, not what its commands changed.");
       const cwd = host.session.cwd;

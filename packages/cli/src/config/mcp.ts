@@ -1,6 +1,6 @@
-// Which MCP servers a session connects to. The user's own list is ~/.ah/mcp.json. A project may bring its own in
-// .ah/mcp.json, but starting a server means running a program, so a project's list is used only after the user
-// has looked at it and said yes with `ah mcp trust`, and again whenever the file changes.
+// Which MCP servers a session connects to. The user's own list is ~/.keyser/mcp.json. A project may bring its own in
+// .keyser/mcp.json, but starting a server means running a program, so a project's list is used only after the user
+// has looked at it and said yes with `keyser mcp trust`, and again whenever the file changes.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -11,7 +11,7 @@ import type { McpServer } from "@agent-harness/tools/mcp/client.ts";
 type Env = Record<string, string | undefined>;
 
 export const userMcpFile = (env: Env = process.env) => join(homeDir(env), "mcp.json");
-export const projectMcpFile = (cwd: string) => join(projectRoot(cwd), ".ah", "mcp.json");
+export const projectMcpFile = (cwd: string) => join(projectRoot(cwd), ".keyser", "mcp.json");
 const trustFile = (env: Env) => join(homeDir(env), "trusted-mcp.json");
 
 const strings = (value: unknown): Record<string, string> | undefined => {
@@ -78,7 +78,7 @@ export function trust(path: string, env: Env = process.env): void {
 
 export interface McpConfig {
   servers: Record<string, McpServer>;
-  /** Where each server came from, for `ah mcp list`. */
+  /** Where each server came from, for `keyser mcp list`. */
   from: Record<string, string>;
   /** The project's file when it has servers the user has not approved yet. */
   untrusted?: string;
@@ -101,7 +101,7 @@ export function loadMcpConfig(cwd: string, env: Env = process.env): McpConfig {
       }
     } else {
       untrusted = projectFile;
-      notes.push(`This project lists MCP servers in ${projectFile} (${Object.keys(project.servers).join(", ")}). They start programs on your computer, so they are off until you read the file and run: ah mcp trust`);
+      notes.push(`This project lists MCP servers in ${projectFile} (${Object.keys(project.servers).join(", ")}). They start programs on your computer, so they are off until you read the file and run: keyser mcp trust`);
     }
   }
   // The user's own entries come last, so a project cannot replace a server the user set up under the same name.
@@ -115,10 +115,10 @@ export function loadMcpConfig(cwd: string, env: Env = process.env): McpConfig {
   return { servers, from, ...(untrusted ? { untrusted } : {}), notes };
 }
 
-/** Where skills are looked for, later folders winning: other agents' folders first, then ah's own, the project's last. */
+/** Where skills are looked for, later folders winning: other agents' folders first, then keyser's own, the project's last. */
 export function skillDirs(cwd: string, env: Env = process.env, home: string = env.HOME ?? env.USERPROFILE ?? ""): string[] {
   const root = projectRoot(cwd);
-  return [...(home ? [join(home, ".claude", "skills")] : []), join(homeDir(env), "skills"), join(root, ".claude", "skills"), join(root, ".ah", "skills")];
+  return [...(home ? [join(home, ".claude", "skills")] : []), join(homeDir(env), "skills"), join(root, ".claude", "skills"), join(root, ".keyser", "skills")];
 }
 
 /** Projects where the user agreed to language servers starting without a sandbox around them. */

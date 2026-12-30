@@ -1,4 +1,4 @@
-// Everything `ah run` and the interactive session share: the flags, the settings, the provider, the sandbox, the agent and its trace.
+// Everything `keyser run` and the interactive session share: the flags, the settings, the provider, the sandbox, the agent and its trace.
 import { readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -51,7 +51,7 @@ export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): stri
   return "Unverified: files were changed and nothing was run afterwards to prove they work.";
 }
 
-/** What a session needs from whatever does the work: ah's own agent, or a stand-in that runs another program. */
+/** What a session needs from whatever does the work: keyser's own agent, or a stand-in that runs another program. */
 export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string; compact?: Agent["compact"] };
 
 /** What the session shows and asks. The plain printer is the default; the terminal interface replaces these. */
@@ -76,7 +76,7 @@ export interface Session {
   id: string;
   /** The agent in use. `start` replaces it. */
   agent: SessionAgent;
-  /** Set when another program does the work under its own rules, in words for the status line. ah's sandbox, questions, undo and proof check do not apply then. */
+  /** Set when another program does the work under its own rules, in words for the status line. keyser's sandbox, questions, undo and proof check do not apply then. */
   ownRules: string | undefined;
   /** The model in use, as <provider>/<model>. */
   model: string;
@@ -157,7 +157,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   if (values["prompt-file"] !== undefined && !statSync(values["prompt-file"], { throwIfNoEntry: false })?.isFile()) throw new UsageError(`--prompt-file ${values["prompt-file"]} is not a file.`);
   if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`--cwd ${values.cwd} is not a folder.`);
   const settings = loadSettings(cwd);
-  for (const warning of settings.warnings) process.stderr.write(`ah: ${warning}\n`);
+  for (const warning of settings.warnings) process.stderr.write(`keyser: ${warning}\n`);
 
   let resumed: SavedSession | undefined;
   if (values.continue || values.resume || values.session) {
@@ -170,7 +170,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
 
   // A resumed session keeps its model unless another is asked for: the saved turns were written for that model's provider.
   const firstModel = values.model ?? resumed?.model ?? settings.values.model;
-  if (!firstModel) throw new UsageError("No model is chosen yet. Run `ah setup` to pick one, or pass --model <provider>/<model>.");
+  if (!firstModel) throw new UsageError("No model is chosen yet. Run `keyser setup` to pick one, or pass --model <provider>/<model>.");
   const sandboxMode = values.sandbox ?? settings.values.sandbox ?? "auto";
   if (!["auto", "on", "off"].includes(sandboxMode)) throw new UsageError("--sandbox must be auto, on or off.");
   const approvals = (values.approvals ?? settings.values.approvals ?? "auto-edit") as ApprovalMode;
@@ -197,7 +197,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   process.on("exit", () => jobs.stopAll());
   // MCP servers and skills are fixed for the session, so the tool definitions that name them never change.
   const mcpConfig = loadMcpConfig(cwd);
-  for (const note of mcpConfig.notes) process.stderr.write(`ah: ${note}\n`);
+  for (const note of mcpConfig.notes) process.stderr.write(`keyser: ${note}\n`);
   const mcp = Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers) : undefined;
   if (mcp) process.on("exit", () => mcp.close());
   const skills = loadSkills(skillDirs(cwd));
@@ -252,7 +252,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     },
   };
 
-  // The level the user asked for, by flag or setting. A flag is passed on as given, so a level newer than ah's own
+  // The level the user asked for, by flag or setting. A flag is passed on as given, so a level newer than keyser's own
   // list can still be used; a setting the model does not accept is dropped with a note.
   let wanted: { level: string; forced: boolean } | undefined = values.effort ? { level: values.effort, forced: true } : settings.values.effort ? { level: settings.values.effort, forced: false } : undefined;
   let effortNote: string | undefined;
@@ -270,7 +270,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     const trace = new FileTrace(traceDir);
     const startedAt = Date.now();
     if (isClaudeCode(model)) {
-      // The user's installed Claude Code does the work, signed in by the user in that program. Nothing of ah's engine runs.
+      // The user's installed Claude Code does the work, signed in by the user in that program. Nothing of keyser's engine runs.
       const efforts = { levels: CLAUDE_CODE_EFFORTS, default: undefined };
       const effort = pickEffort(model, efforts);
       const agent: SessionAgent = new ClaudeCodeAgent({
@@ -300,7 +300,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       const creds = resolveCredentials(target.provider, target.entry, process.env, values["base-url"]);
       // The Anthropic SDK has its own credential sources beyond the key, and a custom address may need no key at all.
       if (creds.source === "missing" && target.entry.wire !== "anthropic" && !values["base-url"] && !(target.entry.baseUrlEnv && process.env[target.entry.baseUrlEnv])) {
-        throw new Error(`${target.entry.keyEnv} is not set. Set it, or run: ah login ${target.provider}`);
+        throw new Error(`${target.entry.keyEnv} is not set. Set it, or run: keyser login ${target.provider}`);
       }
       // Fails now, before any work, if the account is not signed in.
       const token = tokenFor(creds);
@@ -389,9 +389,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const first = await build(firstModel, firstTraceDir, opts.checkpoints ? id : undefined);
   const sandbox = first.sandbox;
   // The full interface shows this in its status line instead.
-  if (!first.ownRules && sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err("ah: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
+  if (!first.ownRules && sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err("keyser: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
   if (resumed) first.agent.messages.push(...resumed.messages);
-  if (effortNote) err(`ah: ${effortNote}\n`);
+  if (effortNote) err(`keyser: ${effortNote}\n`);
 
   const session: Session = {
     id,

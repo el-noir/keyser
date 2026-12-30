@@ -17,7 +17,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) removeDir(d);
 });
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "ah-jobs-"));
+  const dir = mkdtempSync(join(tmpdir(), "keyser-jobs-"));
   dirs.push(dir);
   const jobs = new JobManager(join(dir, "logs"));
   managers.push(jobs);

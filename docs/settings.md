@@ -1,11 +1,11 @@
 # Settings
 
-`ah config` shows every setting, its value, and the file that set it.
+`keyser config` shows every setting, its value, and the file that set it.
 
 | Setting | Values | What it does |
 | --- | --- | --- |
 | `model` | `<provider>/<model>` | The default model, used when `--model` is not given |
-| `effort` | a level the model accepts, such as `low`, `medium`, `high` | How hard the model thinks. Unset: the model's own default. Choose it with `ah effort`, `/effort` or `--effort`. See [The session](session.md#effort) |
+| `effort` | a level the model accepts, such as `low`, `medium`, `high` | How hard the model thinks. Unset: the model's own default. Choose it with `keyser effort`, `/effort` or `--effort`. See [The session](session.md#effort) |
 | `sandbox` | `auto`, `on`, `off` | The default for `--sandbox`. See [Sandbox](sandbox.md) |
 | `check` | a command, such as `bun test` | The agent may only call its work done once this passes. See [The session](session.md#the-proof-check) |
 | `approvals` | `ask`, `auto-edit`, `full-auto` | When a session asks before the agent acts. See [The session](session.md) |
@@ -13,22 +13,22 @@
 | `web` | `on`, `off` | Whether the agent may search the web and read pages. On unless set to `off`. See [The web](web.md) |
 
 ```sh
-ah config set model anthropic/claude-opus-5-6
-ah config unset sandbox
+keyser config set model anthropic/claude-opus-5-6
+keyser config unset sandbox
 ```
 
-`ah config set` writes your own file, `~/.ah/config.json`. `ah config get model` prints one value alone, for scripts, and exits 1 when
-it is not set. A model is checked when you set it: its provider must be one `ah providers` lists.
+`keyser config set` writes your own file, `~/.keyser/config.json`. `keyser config get model` prints one value alone, for scripts, and exits 1 when
+it is not set. A model is checked when you set it: its provider must be one `keyser providers` lists.
 
 ## Where a value comes from
 
 The first of these that sets a value wins:
 
 1. A flag, such as `--model`.
-2. An environment variable: `AH_MODEL`.
-3. `.ah/config.local.json` in the project: your own overrides. Keep it out of git.
-4. `.ah/config.json` in the project: the team's settings, committed.
-5. `~/.ah/config.json`: your own defaults.
+2. An environment variable: `KEYSER_MODEL`.
+3. `.keyser/config.local.json` in the project: your own overrides. Keep it out of git.
+4. `.keyser/config.json` in the project: the team's settings, committed.
+5. `~/.keyser/config.json`: your own defaults.
 
 The project is the folder that holds `.git`, so the files are found from any subfolder.
 
@@ -39,23 +39,23 @@ off: only a flag or your own file can.
 
 | Path | What it holds |
 | --- | --- |
-| `~/.ah/config.json` | Your settings |
-| `~/.ah/auth.json` | Keys saved by `ah login`, readable only by you |
-| `~/.ah/chatgpt.json` | The ChatGPT sign-in |
-| `~/.ah/providers.json` | Your own providers. See [Providers](providers.md) |
-| `~/.ah/AGENTS.md` | Your instructions for every project |
-| `~/.ah/sessions/` | Saved sessions, one folder per project |
-| `~/.ah/traces/` | One folder per run: token counts, cost and every step |
+| `~/.keyser/config.json` | Your settings |
+| `~/.keyser/auth.json` | Keys saved by `keyser login`, readable only by you |
+| `~/.keyser/chatgpt.json` | The ChatGPT sign-in |
+| `~/.keyser/providers.json` | Your own providers. See [Providers](providers.md) |
+| `~/.keyser/AGENTS.md` | Your instructions for every project |
+| `~/.keyser/sessions/` | Saved sessions, one folder per project |
+| `~/.keyser/traces/` | One folder per run: token counts, cost and every step |
 
-Set `AH_HOME` to keep the folder somewhere else. A folder from an earlier version, `~/.agent-harness`, is renamed to
-`~/.ah` the first time you run `ah`.
+Set `KEYSER_HOME` to keep the folder somewhere else. A folder from an earlier version, `~/.ah` or `~/.agent-harness`, is renamed to
+`~/.keyser` the first time you run `keyser`.
 
 ## A project's folder
 
 ```text
 your-project/
 ├── AGENTS.md               instructions for the agent, committed
-└── .ah/
+└── .keyser/
     ├── config.json         team settings, committed
     └── config.local.json   your overrides, git-ignored
 ```

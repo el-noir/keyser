@@ -1,6 +1,6 @@
 # The session
 
-`ah` in a terminal opens a session: the conversation fills the screen from the top, you type at the bottom, and the
+`keyser` in a terminal opens a session: the conversation fills the screen from the top, you type at the bottom, and the
 two lines under it show the model, how often the agent asks, the sandbox, the folder and branch, and what has been used so far.
 
 ## Keys
@@ -22,7 +22,7 @@ You can type while the agent works. A message sent then reaches it before its ne
 | Command | What it does |
 | --- | --- |
 | `/help` | Show the commands and keys |
-| `/model [provider/model]` | Choose the model for this session and keep the conversation (`ah model` outside a session sets your default). Without a name it lists every model you can use now, from each provider you are signed in to; type to narrow the list. For Claude Code it offers the family names and exact versions |
+| `/model [provider/model]` | Choose the model for this session and keep the conversation (`keyser model` outside a session sets your default). Without a name it lists every model you can use now, from each provider you are signed in to; type to narrow the list. For Claude Code it offers the family names and exact versions |
 | `/permissions` | Turn asking on or off, save that as your default, and manage commands you always allow |
 | `/effort [level]` | Choose how hard the model thinks, from the levels this model accepts. Saved as your default |
 | `/settings` | Every setting in one list: model, effort, asking, web, sandbox, code checks |
@@ -36,7 +36,7 @@ You can type while the agent works. A message sent then reaches it before its ne
 | `/diff` | Show what has changed in this folder, from git |
 | `/cost` | Show tokens and cost so far |
 | `/init` | Have the agent write `AGENTS.md` for this project |
-| `/quit` | Leave. `ah -c` continues where you stopped |
+| `/quit` | Leave. `keyser -c` continues where you stopped |
 
 ## Permissions
 
@@ -56,29 +56,29 @@ When the agent does ask, you can answer:
 
 - **Yes** (`y`).
 - **Yes, and always allow this command** (`a`). The command's start, such as `git status` or `bun test`, is saved to
-  `~/.ah/allowed-commands.json` and never asks again, in any session. A command with `;`, `&&`, a pipe, a redirect or
+  `~/.keyser/allowed-commands.json` and never asks again, in any session. A command with `;`, `&&`, a pipe, a redirect or
   a substitution always asks, so an allowed start cannot carry a second command along.
 - **Yes, and stop asking this session** (`s`).
 - **No** (`n`), or **No, and tell it what to do instead** (`e`).
 
-Turning asking off on a system with no sandbox means commands run with nothing holding them back. `ah` says so and
+Turning asking off on a system with no sandbox means commands run with nothing holding them back. `keyser` says so and
 asks you to confirm before it does that.
 
-Outside a session: `ah config set approvals <ask|auto-edit|full-auto>` saves the default, and `--approvals <mode>` sets
+Outside a session: `keyser config set approvals <ask|auto-edit|full-auto>` saves the default, and `--approvals <mode>` sets
 it for one session. First-time setup asks for it too. A project's own settings file can only make it stricter, and
 cannot add always-allowed commands.
 
-`ah -p`, `ah run` and the line-by-line session (`--plain`, or when input or output is piped) never ask: they are for
+`keyser -p`, `keyser run` and the line-by-line session (`--plain`, or when input or output is piped) never ask: they are for
 scripts and rely on the sandbox alone.
 
 ## The proof check
 
-An agent that says "done" is not proof that the work is right. Give `ah` a command that proves it, and the agent may
+An agent that says "done" is not proof that the work is right. Give `keyser` a command that proves it, and the agent may
 only finish once that command passes:
 
 ```sh
-ah config set check "bun test"     # every session and run from now on
-ah --check "npm test"              # this session only
+keyser config set check "bun test"     # every session and run from now on
+keyser --check "npm test"              # this session only
 ```
 
 When the agent stops after changing something, the command runs. If it fails, its output goes back to the agent, which
@@ -90,12 +90,12 @@ or if its last command failed. `--no-gate` turns the check off for one run. It i
 
 ## Long sessions
 
-A model can only read so much at once. When a conversation nears that limit, `ah` has the model write notes on the work
+A model can only read so much at once. When a conversation nears that limit, `keyser` has the model write notes on the work
 so far (what you asked, what was done, what was learned, what is next) and carries on from the notes in place of the full
-history. A line in the session says when this happens, and `ah run` does the same. Your project's `AGENTS.md` is kept
+history. A line in the session says when this happens, and `keyser run` does the same. Your project's `AGENTS.md` is kept
 word for word. `/compact` does it on request, which also makes each later step cheaper.
 
-The limit comes from the model's profile (`contextWindow`). For a model whose limit `ah` does not know, the notes are
+The limit comes from the model's profile (`contextWindow`). For a model whose limit `keyser` does not know, the notes are
 written the first time the provider refuses a request as too long, and the request is sent again.
 
 ## Undo
@@ -109,18 +109,18 @@ not tracked, so use git for those.
 Many models can be told how hard to think. More effort gives more careful work and costs more time and tokens.
 
 ```sh
-ah effort                # pick a level for your default model, with the arrow keys
-ah effort high           # or name it
-ah --effort low "rename this variable"     # for one run
+keyser effort                # pick a level for your default model, with the arrow keys
+keyser effort high           # or name it
+keyser --effort low "rename this variable"     # for one run
 ```
 
 In a session, `/effort` does the same and the level shows beside the model in the status line.
 
-`ah` only offers the levels the chosen model accepts. Current Claude models take `low`, `medium`, `high`, `xhigh` and
+`keyser` only offers the levels the chosen model accepts. Current Claude models take `low`, `medium`, `high`, `xhigh` and
 `max`; older ones take fewer or none. OpenAI's reasoning models take `low`, `medium` and `high`, and some take more.
 The lists are data, in `effortLevels` of each file under `packages/core/profiles/`, so a new model is a one-line
 change. `--effort` passes any level on as given, for a level newer than the list. A model with no effort setting
-simply has none: `/effort` says so. When you switch to a model that does not take your level, `ah` falls back to
+simply has none: `/effort` says so. When you switch to a model that does not take your level, `keyser` falls back to
 that model's default and tells you.
 
 With Claude Code doing the work, the level is passed to it as `claude --effort`.

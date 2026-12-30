@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Sets up ah from this source tree: fetches Bun if it is missing and installs dependencies. Safe to run again.
+# Sets up keyser from this source tree: fetches Bun if it is missing and installs dependencies. Safe to run again.
 # Needs only bash, curl and tar on Linux or macOS. This is the install step in rig/CONTRACT.md.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ah="$root/packages/cli/bin/ah"
+keyser="$root/packages/cli/bin/keyser"
 BUN_VERSION="1.4.5"
 
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -46,6 +46,6 @@ fi
 
 cd "$root"
 "$bun" install --production --frozen-lockfile
-chmod +x "$ah"
-"$ah" --help >/dev/null
-echo "install: ready, $ah"
+chmod +x "$keyser"
+"$keyser" --help >/dev/null
+echo "install: ready, $keyser"

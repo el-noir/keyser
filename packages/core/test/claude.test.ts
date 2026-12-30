@@ -62,17 +62,17 @@ function setup() {
   servers.push(api);
   const home = tmp();
   const env: Env = {
-    AH_HOME: tmp(),
+    KEYSER_HOME: tmp(),
     HOME: home,
     USERPROFILE: home,
-    AH_CLAUDE_TOKEN_URL: `${api.base}/token`,
-    AH_CLAUDE_AUTH_URL: `${api.base}/authorize`,
-    AH_CLAUDE_REDIRECT_URI: `${api.base}/callback`,
+    KEYSER_CLAUDE_TOKEN_URL: `${api.base}/token`,
+    KEYSER_CLAUDE_AUTH_URL: `${api.base}/authorize`,
+    KEYSER_CLAUDE_REDIRECT_URI: `${api.base}/callback`,
   };
   return { api, env };
 }
 
-const sessionPath = (env: Env) => join(env.AH_HOME!, "claude.json");
+const sessionPath = (env: Env) => join(env.KEYSER_HOME!, "claude.json");
 
 async function signIn(api: { authorize(url: string): string }, env: Env, code = "the-code") {
   let state = "";
@@ -82,7 +82,7 @@ async function signIn(api: { authorize(url: string): string }, env: Env, code = 
 test("login splits code#state, sends the PKCE verifier, and stores the tokens", async () => {
   const { api, env } = setup();
   const session = await signIn(api, env);
-  expect(session).toMatchObject({ accessToken: "at-1", refreshToken: "rt-1", subscriptionType: "max", source: "ah" });
+  expect(session).toMatchObject({ accessToken: "at-1", refreshToken: "rt-1", subscriptionType: "max", source: "keyser" });
   expect(session.scopes).toContain("user:inference");
   const call = api.tokenCalls[0]!;
   expect(call.grant_type).toBe("authorization_code");
@@ -118,7 +118,7 @@ test("a terminal refresh error ends the sign-in and tells the user to sign in ag
   await expect(accessToken(env)).rejects.toThrow(/sign-in has ended/);
 });
 
-test("logout removes ah's own session but not Claude Code's", async () => {
+test("logout removes keyser's own session but not Claude Code's", async () => {
   const { api, env } = setup();
   await signIn(api, env);
   expect(logout(env)).toBe(true);
@@ -127,7 +127,7 @@ test("logout removes ah's own session but not Claude Code's", async () => {
   await expect(accessToken(env)).rejects.toThrow(/Not signed in/);
 });
 
-test("with no ah sign-in, an installed Claude Code's credentials are used", async () => {
+test("with no keyser sign-in, an installed Claude Code's credentials are used", async () => {
   const { env } = setup();
   const dir = join(env.HOME!, ".claude");
   mkdirSync(dir, { recursive: true });

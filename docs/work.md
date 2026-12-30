@@ -16,7 +16,7 @@ appears above the box you type in. Move with the arrow keys and press Enter, or 
 type your own answer. Esc closes the question, and the agent then goes with its own judgement and says which
 way it went.
 
-The agent can only ask in the full interface. In `ah run`, with `--plain` or `--quiet`, and when the output is
+The agent can only ask in the full interface. In `keyser run`, with `--plain` or `--quiet`, and when the output is
 piped, nobody is there to answer, so the model is not given the tool at all.
 
 ## Task lists

@@ -1,4 +1,4 @@
-// The interactive session: `ah`, `ah "first message"`, `ah -c` to continue the last one here, `ah -r` to pick one.
+// The interactive session: `keyser`, `keyser "first message"`, `keyser -c` to continue the last one here, `keyser -r` to pick one.
 // In a terminal it opens the full interface; with --plain, or when input or output is piped, it reads line by line.
 import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
@@ -25,8 +25,8 @@ const HELP = `Type a message and press Enter. Commands:
   /effort <level>             Change how hard the model thinks
   /status                     Show the model, effort and safety in use
   /help                       Show this
-  /exit                       Leave. The session is saved, and \`ah -c\` continues it
-The full interface, with lists and more commands, opens when ah runs in a terminal without --plain.
+  /exit                       Leave. The session is saved, and \`keyser -c\` continues it
+The full interface, with lists and more commands, opens when keyser runs in a terminal without --plain.
 `;
 
 async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined> {
@@ -52,7 +52,7 @@ export function conversationMarkdown(title: string, model: string, messages: Mes
     if (m.role === "user") parts.push(`## You\n\n${m.text}`);
     else if (m.role === "assistant") {
       const used = m.toolCalls.map((c) => `- used \`${c.name}\`${typeof c.input.path === "string" ? ` on ${c.input.path}` : typeof c.input.command === "string" ? `: \`${c.input.command.split("\n")[0]}\`` : ""}`);
-      if (m.text.trim() || used.length) parts.push(`## ah\n\n${[m.text.trim(), used.join("\n")].filter(Boolean).join("\n\n")}`);
+      if (m.text.trim() || used.length) parts.push(`## keyser\n\n${[m.text.trim(), used.join("\n")].filter(Boolean).join("\n\n")}`);
     }
   }
   return parts.join("\n\n") + "\n";
@@ -127,7 +127,7 @@ function full(session: Session, version: string): Promise<number> {
       const provider = session.model.split("/")[0]!;
       const entry = loadProviders()[provider];
       return [
-        `ah ${version}`,
+        `keyser ${version}`,
         `model      ${session.model}`,
         `effort     ${session.effort ?? "this model has no effort setting"}`,
         `sign-in    ${provider === CLAUDE_CODE ? claudeCodeStatus().text : entry ? providerStatus(provider, entry).text : "unknown provider"}`,
@@ -140,7 +140,7 @@ function full(session: Session, version: string): Promise<number> {
       ];
     },
     exportTo: (path) => {
-      const file = resolve(session.cwd, path || `ah-conversation-${id.slice(0, 8)}.md`);
+      const file = resolve(session.cwd, path || `keyser-conversation-${id.slice(0, 8)}.md`);
       writeFileSync(file, conversationMarkdown(title || "Conversation", session.model, session.agent.messages));
       return file;
     },
@@ -174,17 +174,17 @@ export async function usableModels(current: string): Promise<{ id: string; note?
   return [...all.filter((m) => m.id.startsWith(`${current}/`)), ...all.filter((m) => !m.id.startsWith(`${current}/`))];
 }
 
-/** `ah model`: choose the default model from a list with the arrow keys, or name it. Saved for every later session. */
+/** `keyser model`: choose the default model from a list with the arrow keys, or name it. Saved for every later session. */
 export async function model(args: string[]): Promise<number> {
   const current = loadSettings(process.cwd()).values.model;
   let chosen = args[0];
   if (!chosen) {
     if (!process.stdin.isTTY || !process.stderr.isTTY) {
-      process.stdout.write(`${current ?? "No default model is set. Run ah setup."}\n`);
+      process.stdout.write(`${current ?? "No default model is set. Run keyser setup."}\n`);
       return 0;
     }
     const choices = await usableModels(current?.split("/")[0] ?? "");
-    if (!choices.length) throw new UsageError("No provider is signed in yet. Run `ah setup`, or name the model: ah model <provider>/<model>.");
+    if (!choices.length) throw new UsageError("No provider is signed in yet. Run `keyser setup`, or name the model: keyser model <provider>/<model>.");
     chosen = await pickOne("Model", "Which model should be your default?", choices.map((c) => ({ value: c.id, label: c.id, description: c.id === current ? `current${c.note ? ` · ${c.note}` : ""}` : c.note ?? "" })));
     if (!chosen) return 1;
   }
@@ -194,15 +194,15 @@ export async function model(args: string[]): Promise<number> {
   const kept = loadSettings(process.cwd()).values.effort;
   if (kept && !effortsFor(chosen).levels.includes(kept)) {
     saveUserSetting("effort", undefined);
-    process.stderr.write(`Effort "${kept}" is not a level of ${chosen}, so it was cleared. Run \`ah effort\` to choose one.\n`);
+    process.stderr.write(`Effort "${kept}" is not a level of ${chosen}, so it was cleared. Run \`keyser effort\` to choose one.\n`);
   }
   return 0;
 }
 
-/** `ah effort`: choose the default effort level for the default model, from the levels that model accepts. */
+/** `keyser effort`: choose the default effort level for the default model, from the levels that model accepts. */
 export async function effort(args: string[]): Promise<number> {
   const current = loadSettings(process.cwd()).values;
-  if (!current.model) throw new UsageError("No model is chosen yet. Run `ah setup` first.");
+  if (!current.model) throw new UsageError("No model is chosen yet. Run `keyser setup` first.");
   const { levels, default: usual } = effortsFor(current.model);
   let chosen = args[0];
   if (!chosen) {
@@ -229,7 +229,7 @@ export async function effort(args: string[]): Promise<number> {
 async function plain(session: Session): Promise<number> {
   const { id, cwd, task, resumed, quiet, err, endLine, withInstructions } = session;
   let title = resumed?.title ?? "";
-  err(`ah · ${session.model}${session.effort ? ` · effort ${session.effort}` : ""} · ${session.sandboxNote}\n${cwd}\n`);
+  err(`keyser · ${session.model}${session.effort ? ` · effort ${session.effort}` : ""} · ${session.sandboxNote}\n${cwd}\n`);
   if (resumed) err(`Continuing "${resumed.title}" (${resumed.messages.filter((m) => m.role === "user").length} messages so far).\n`);
   else err("Type /help for commands.\n");
 
@@ -242,8 +242,8 @@ async function plain(session: Session): Promise<number> {
     endLine();
     saveSession({ id, cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
     if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
-    if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
-    if (result.unverified) process.stderr.write(`ah: ${unverifiedLine(result.unverified)}\n`);
+    if (result.error) process.stderr.write(`keyser: ${result.status}: ${result.error}\n`);
+    if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
     return result.status !== "aborted";
   };
   const say = (text: string) => process.stderr.write(text + "\n");
@@ -254,7 +254,7 @@ async function plain(session: Session): Promise<number> {
       if (name === "/help") process.stderr.write(HELP);
       else if (name === "/status") say(`model   ${session.model}\neffort  ${session.effort ?? "this model has no effort setting"}\nsafety  ${session.ownRules ?? session.sandboxNote}\nfolder  ${cwd}`);
       else if (name === "/model") {
-        if (!arg.includes("/")) return say(`Now on ${session.model}. To switch: /model <provider>/<model>. \`ah models\` lists them.`);
+        if (!arg.includes("/")) return say(`Now on ${session.model}. To switch: /model <provider>/<model>. \`keyser models\` lists them.`);
         await session.start({ model: arg, messages: session.agent.messages, checkpointsFor: id });
         say(`Now using ${arg}.${session.effortNote ? ` ${session.effortNote}` : ""}`);
       } else if (name === "/effort") {
@@ -265,7 +265,7 @@ async function plain(session: Session): Promise<number> {
         say(`Effort is now ${arg}, for this session.`);
       } else say(`Unknown command ${name}. Type /help.`);
     } catch (e) {
-      say(`ah: ${e instanceof Error ? e.message : String(e)}`);
+      say(`keyser: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -279,6 +279,6 @@ async function plain(session: Session): Promise<number> {
     if (line.startsWith("/")) await command(line);
     else if (line && !(await send(line))) break;
   }
-  if (title) err("\nSaved. Continue with: ah -c\n");
+  if (title) err("\nSaved. Continue with: keyser -c\n");
   return 0;
 }

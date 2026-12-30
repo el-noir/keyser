@@ -31,7 +31,7 @@ async function getJson(doFetch: Fetch, name: string, url: string, init: RequestI
   const res = await doFetch(url, { ...init, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) {
     const body = (await res.text().catch(() => "")).slice(0, 200);
-    const why = res.status === 401 || res.status === 403 ? "it rejected the key. Save a new one with: ah login search" : res.status === 429 ? "its usage limit is reached" : `it answered ${res.status} ${body}`.trim();
+    const why = res.status === 401 || res.status === 403 ? "it rejected the key. Save a new one with: keyser login search" : res.status === 429 ? "its usage limit is reached" : `it answered ${res.status} ${body}`.trim();
     throw new Error(`${name}: ${why}`);
   }
   return (await res.json()) as Record<string, unknown>;
@@ -216,7 +216,7 @@ export function webSearchTool(sources: SearchSource[], onSearched?: () => void):
       const query = String(input.query).trim();
       if (!query) throw new ToolError("The query is empty.");
       const limit = Math.min(MAX_RESULTS, Math.max(1, Number(input.limit ?? 5)));
-      if (!sources.length) throw new ToolError("Web search is not set up. The user can add a search key with: ah login search");
+      if (!sources.length) throw new ToolError("Web search is not set up. The user can add a search key with: keyser login search");
       const failures: string[] = [];
       for (const source of sources) {
         try {
@@ -229,7 +229,7 @@ export function webSearchTool(sources: SearchSource[], onSearched?: () => void):
           failures.push(err instanceof Error ? err.message : String(err));
         }
       }
-      throw new ToolError(`Web search failed. ${failures.join("; ")}. The user can add a search key with: ah login search`);
+      throw new ToolError(`Web search failed. ${failures.join("; ")}. The user can add a search key with: keyser login search`);
     },
   };
 }

@@ -16,7 +16,7 @@ not copied. It then runs, as the container's default user:
 bash /opt/agent-harness/scripts/install-from-source.sh
 ```
 
-After it exits 0, `/opt/agent-harness/packages/cli/bin/ah` must be executable.
+After it exits 0, `/opt/agent-harness/packages/cli/bin/keyser` must be executable.
 
 - The container is a task image, often a bare Debian or Ubuntu. Assume only
   `bash`, `curl` and `tar`. The rig installs `bash` and `curl` first when the
@@ -28,7 +28,7 @@ After it exits 0, `/opt/agent-harness/packages/cli/bin/ah` must be executable.
 ## 2. Run
 
 ```sh
-/opt/agent-harness/packages/cli/bin/ah run \
+/opt/agent-harness/packages/cli/bin/keyser run \
   --prompt-file <path> \
   --model <provider>/<model> \
   --trace-dir <dir> \

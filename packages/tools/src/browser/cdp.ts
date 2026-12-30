@@ -8,9 +8,9 @@ import { join, posix, win32 } from "node:path";
 
 type Env = Record<string, string | undefined>;
 
-/** Where Chrome, Edge or Chromium usually live. `AH_BROWSER` names one outright. */
+/** Where Chrome, Edge or Chromium usually live. `KEYSER_BROWSER` names one outright. */
 export function browserCandidates(platform: string = process.platform, env: Env = process.env): string[] {
-  const named = env.AH_BROWSER?.trim() ? [env.AH_BROWSER.trim()] : [];
+  const named = env.KEYSER_BROWSER?.trim() ? [env.KEYSER_BROWSER.trim()] : [];
   if (platform === "win32") {
     const roots = [env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA].filter((r): r is string => Boolean(r));
     const apps = [["Google", "Chrome", "Application", "chrome.exe"], ["Microsoft", "Edge", "Application", "msedge.exe"], ["Chromium", "Application", "chrome.exe"], ["BraveSoftware", "Brave-Browser", "Application", "brave.exe"]];
@@ -133,8 +133,8 @@ export interface LaunchOptions {
  */
 export async function launchBrowser(opts: LaunchOptions = {}): Promise<RunningBrowser> {
   const path = opts.path ?? findBrowser();
-  if (!path) throw new CdpError("No Chrome, Edge or Chromium was found on this machine. Install one, or set AH_BROWSER to its full path.");
-  const profile = mkdtempSync(join(tmpdir(), "ah-browser-"));
+  if (!path) throw new CdpError("No Chrome, Edge or Chromium was found on this machine. Install one, or set KEYSER_BROWSER to its full path.");
+  const profile = mkdtempSync(join(tmpdir(), "keyser-browser-"));
   const args = [
     "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions",
     "--disable-background-networking", "--disable-sync", "--disable-component-update", "--mute-audio", "--window-size=1280,800",

@@ -26,7 +26,7 @@ const TIPS: [string, string][] = [
 ];
 
 export function welcome(facts: WelcomeFacts): Panel {
-  return new Panel(`${bold("ah")} ${dim(facts.version)}`, dim, (width) => {
+  return new Panel(`${bold("keyser")} ${dim(facts.version)}`, dim, (width) => {
     const fact = (label: string, value: string) => `${dim(label.padEnd(8))}${value}`;
     const left = [
       "",

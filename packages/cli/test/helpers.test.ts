@@ -15,7 +15,7 @@ const call = (id: string, name: string, args: unknown) => [
   data({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } }),
 ];
 const say = (text: string) => [data({ choices: [{ delta: { content: text }, finish_reason: "stop" }] }), data({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } })];
-async function ah(args: string[], cwd: string, env: Record<string, string> = {}) {
+async function keyser(args: string[], cwd: string, env: Record<string, string> = {}) {
   const proc = Bun.spawn([...AH, ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: childEnv(cwd, env) });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { stdout, stderr, code };
@@ -24,14 +24,14 @@ type Body = { tools: { function: { name: string } }[]; messages: { role: string;
 const toolNames = (body: unknown) => (body as Body).tools.map((t) => t.function.name);
 const toolResults = (body: unknown) => (body as Body).messages.filter((m) => m.role === "tool").map((m) => m.content);
 
-test("ah run hands a question to a helper with its own conversation and read-only tools, and counts what it spent", async () => {
+test("keyser run hands a question to a helper with its own conversation and read-only tools, and counts what it spent", async () => {
   const cwd = tmp();
   writeFileSync(join(cwd, "notes.txt"), "The gate is in gate.ts\n");
   const question = "Find which file defines the completion gate and report its path.";
   // In order: the agent asks for a helper, the helper reads a file, the helper answers, the agent answers.
   server = sseServer([call("c1", "task", { description: "Find the gate", prompt: question }), call("h1", "read", { path: "notes.txt" }), say("It is in gate.ts."), say("The gate is in gate.ts.")]);
   const trace = join(cwd, "t");
-  const r = await ah(["run", "-p", "where is the gate?", "--model", "openai/fake-model", "--base-url", server.url, "--no-web", "--trace-dir", trace], cwd);
+  const r = await keyser(["run", "-p", "where is the gate?", "--model", "openai/fake-model", "--base-url", server.url, "--no-web", "--trace-dir", trace], cwd);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("The gate is in gate.ts.\n");
   expect(toolNames(server.bodies[0])).toContain("task");
@@ -62,19 +62,19 @@ test("with a language server for the project's language, an edit comes back with
     chmodSync(join(bin, "gopls"), 0o755);
   }
   const pathKey = process.platform === "win32" && process.env.Path !== undefined ? "Path" : "PATH";
-  const env = { AH_HOME: join(cwd, "home"), [pathKey]: `${bin}${delimiter}${process.env[pathKey] ?? ""}` };
+  const env = { KEYSER_HOME: join(cwd, "home"), [pathKey]: `${bin}${delimiter}${process.env[pathKey] ?? ""}` };
   const edit = () => call("c1", "edit", { path: "main.go", old: "ok", new: "BUG" });
   server = sseServer([edit(), call("c2", "lsp", { action: "definition", path: "main.go", symbol: "start" }), say("Broken."), say("No lsp.")]);
   const base = ["run", "--model", "openai/fake-model", "--base-url", server.url, "--no-web", "--sandbox", "off"];
   // Nothing holds the server and nobody can be asked, so it runs only once the user has said yes.
-  await ah(["config", "set", "lsp", "on"], cwd, env);
-  const r = await ah([...base, "-p", "break it"], cwd, env);
+  await keyser(["config", "set", "lsp", "on"], cwd, env);
+  const r = await keyser([...base, "-p", "break it"], cwd, env);
   expect(r.code).toBe(0);
   expect(toolNames(server.bodies[0])).toContain("lsp");
   expect(toolResults(server.bodies[1])[0]).toBe("Edited main.go: 1 replacement, first at line 2.\n\nThe language server reports 1 error in this file now:\nline 2: error: BUG is not allowed here");
   expect(toolResults(server.bodies[2])[1]).toBe("1 definition:\nmain.go:1: def start");
 
-  await ah(["config", "set", "lsp", "off"], cwd, env);
-  await ah([...base, "-p", "again"], cwd, env);
+  await keyser(["config", "set", "lsp", "off"], cwd, env);
+  await keyser([...base, "-p", "again"], cwd, env);
   expect(toolNames(server.bodies[3])).not.toContain("lsp");
 }, 60_000);

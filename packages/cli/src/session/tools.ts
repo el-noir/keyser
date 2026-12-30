@@ -59,7 +59,7 @@ export interface SessionToolOptions {
   onWeb: () => void;
   /** Background jobs. Without one, `bash` only runs commands to completion. */
   jobs?: JobManager;
-  /** Puts a question to the user. Absent where nobody can answer, such as `ah run`, and then the model has no `ask` tool. */
+  /** Puts a question to the user. Absent where nobody can answer, such as `keyser run`, and then the model has no `ask` tool. */
   ask?: AskHandler;
   onTodos?: (items: TodoItem[]) => void;
   /** The session's MCP servers. Absent when none is set up, and then the model has no tool_search or tool_call. */

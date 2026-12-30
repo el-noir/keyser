@@ -19,16 +19,16 @@ Any model a provider serves can be named. A model without its own profile runs o
 Set the provider's environment variable, or save the key once:
 
 ```sh
-ah login groq        # reads the key from stdin and saves it in ~/.ah/auth.json, readable only by you
-ah providers         # lists providers and whether each has a key
-ah logout groq
+keyser login groq        # reads the key from stdin and saves it in ~/.keyser/auth.json, readable only by you
+keyser providers         # lists providers and whether each has a key
+keyser logout groq
 ```
 
 The environment variable wins over a saved key.
 
 ## Your own providers
 
-Add any server that speaks one of the wire formats (`anthropic`, `openai`, `responses`, `google`) in `~/.ah/providers.json`:
+Add any server that speaks one of the wire formats (`anthropic`, `openai`, `responses`, `google`) in `~/.keyser/providers.json`:
 
 ```json
 { "mylab": { "wire": "openai", "baseUrl": "http://gpu-box:8000/v1", "keyEnv": "MYLAB_KEY" } }
@@ -39,31 +39,31 @@ Then `--model mylab/qwen-coder`. For a one-off, `--model openai/<name> --base-ur
 ## Sign in with ChatGPT
 
 ```sh
-ah login chatgpt                      # opens the browser; approve plan usage when asked
-ah run --model chatgpt/<model> ...    # model calls are paid from your ChatGPT Plus or Pro plan
-ah logout chatgpt
+keyser login chatgpt                      # opens the browser; approve plan usage when asked
+keyser run --model chatgpt/<model> ...    # model calls are paid from your ChatGPT Plus or Pro plan
+keyser logout chatgpt
 ```
 
 This follows OpenAI's published flow for open-source, locally run apps
 ([docs](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)): a loopback redirect with PKCE, a
 client id issued to this install on first sign-in, and rotating refresh tokens kept in
-`~/.ah/chatgpt.json`, readable only by you. Usage counts against your plan's own limits, which you can
+`~/.keyser/chatgpt.json`, readable only by you. Usage counts against your plan's own limits, which you can
 cap per app in ChatGPT Settings > Usage.
 
 ## Sign in with Claude
 
 ```sh
-ah login claude                       # opens the browser; approve, then paste the code it shows
-ah run --model claude/<model> ...     # or claude/sonnet, opus, haiku; paid from your Claude plan
-ah logout claude
+keyser login claude                       # opens the browser; approve, then paste the code it shows
+keyser run --model claude/<model> ...     # or claude/sonnet, opus, haiku; paid from your Claude plan
+keyser logout claude
 ```
 
-`ah login claude` runs `ah`'s own OAuth sign-in against Anthropic, with PKCE and no client secret, the same flow
+`keyser login claude` runs `keyser`'s own OAuth sign-in against Anthropic, with PKCE and no client secret, the same flow
 Claude Code uses: it opens `claude.ai`, you approve, and paste back the authorization code shown. The access and
-refresh tokens are kept in `~/.ah/claude.json`, readable only by you, and refreshed before they expire.
-`ah login claude --debug` prints each step with every code and token hidden.
+refresh tokens are kept in `~/.keyser/claude.json`, readable only by you, and refreshed before they expire.
+`keyser login claude --debug` prints each step with every code and token hidden.
 
-If you have not signed `ah` in but Claude Code is installed and signed in, `ah` reads its stored credentials
+If you have not signed `keyser` in but Claude Code is installed and signed in, `keyser` reads its stored credentials
 (`~/.claude/.credentials.json`) instead, so either sign-in serves `--model claude/<model>`.
 
 > Using a Claude.ai Pro or Max plan from a third-party program is a grey area in Anthropic's terms, and Anthropic can
@@ -71,30 +71,30 @@ If you have not signed `ah` in but Claude Code is installed and signed in, `ah` 
 
 ## Claude through your installed Claude Code (experimental)
 
-If Claude Code is installed and you are signed in to it, `ah` can hand the work to it instead of using its own engine:
+If Claude Code is installed and you are signed in to it, `keyser` can hand the work to it instead of using its own engine:
 
 ```sh
-ah login claude-code                 # installs Claude Code if you agree, then starts its own sign-in
-ah --model claude-code/sonnet        # or opus, haiku, or default for Claude Code's own choice
-ah setup                             # the same, as a choice in the provider list
-ah logout claude-code                # signs Claude Code out, with its own command
+keyser login claude-code                 # installs Claude Code if you agree, then starts its own sign-in
+keyser --model claude-code/sonnet        # or opus, haiku, or default for Claude Code's own choice
+keyser setup                             # the same, as a choice in the provider list
+keyser logout claude-code                # signs Claude Code out, with its own command
 ```
 
-`ah login claude-code` does three things, in order. If the `claude` program is missing it shows Anthropic's install
+`keyser login claude-code` does three things, in order. If the `claude` program is missing it shows Anthropic's install
 command and asks before running it. Then it starts Claude Code's own sign-in (`claude auth login`) in your terminal:
 Claude Code opens the browser and keeps the login. Then it asks Claude Code whether it is signed in, and says so.
 
-`ah` looks for the program on your `PATH` and in `~/.local/bin`, where Anthropic's installer puts it (`claude.exe` or
-`claude.cmd` on Windows). Set `AH_CLAUDE_BIN` to its full path if it lives somewhere else.
+`keyser` looks for the program on your `PATH` and in `~/.local/bin`, where Anthropic's installer puts it (`claude.exe` or
+`claude.cmd` on Windows). Set `KEYSER_CLAUDE_BIN` to its full path if it lives somewhere else.
 
 What this is, plainly:
 
-- `ah` starts the `claude` program installed on your computer, as Anthropic published it, and shows its work in the
-  session. You sign in inside Claude Code. `ah` never sees, stores or sends that login; this route uses no sign-in of
-  `ah`'s own (unlike `ah login claude` above).
-- Claude Code does the work with its own tools and its own permission rules. `ah`'s sandbox, permission questions,
-  `/undo` and proof check do not apply. `ah`'s three modes are passed on as Claude Code's `default`, `acceptEdits` and
-  `bypassPermissions`, and commands you always allow in `ah` are passed on as allow rules.
+- `keyser` starts the `claude` program installed on your computer, as Anthropic published it, and shows its work in the
+  session. You sign in inside Claude Code. `keyser` never sees, stores or sends that login; this route uses no sign-in of
+  `keyser`'s own (unlike `keyser login claude` above).
+- Claude Code does the work with its own tools and its own permission rules. `keyser`'s sandbox, permission questions,
+  `/undo` and proof check do not apply. `keyser`'s three modes are passed on as Claude Code's `default`, `acceptEdits` and
+  `bypassPermissions`, and commands you always allow in `keyser` are passed on as allow rules.
 - A message typed while it works is sent with your next message, since Claude Code cannot take one mid-task this way.
 - Usage counts against your own Claude plan or key, whichever Claude Code is signed in with.
 

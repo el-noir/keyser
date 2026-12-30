@@ -1,4 +1,4 @@
-// `ah setup`: the first-run steps. Pick a provider, sign in, pick a default model, and prove it answers.
+// `keyser setup`: the first-run steps. Pick a provider, sign in, pick a default model, and prove it answers.
 import { loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { tokenFor } from "../auth.ts";
@@ -20,7 +20,7 @@ const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/;
 /** Providers whose id is not the name people know them by. */
 const NAMES: Record<string, string> = { claude: "claude (your Claude plan)", [CLAUDE_CODE]: "claude-code (runs your installed Claude Code)", anthropic: "anthropic (Claude)", chatgpt: "chatgpt (your ChatGPT plan)", openai: "openai (GPT, API key)", gemini: "gemini (Google)" };
 /** Said beside a provider in the list. */
-const NOTES: Record<string, string> = { claude: "sign in with your Claude plan · plan-paid, ah's own engine", [CLAUDE_CODE]: "sign in with your Claude plan, through your installed Claude Code · experimental", anthropic: "API key from console.anthropic.com" };
+const NOTES: Record<string, string> = { claude: "sign in with your Claude plan · plan-paid, keyser's own engine", [CLAUDE_CODE]: "sign in with your Claude plan, through your installed Claude Code · experimental", anthropic: "API key from console.anthropic.com" };
 /** Said in full when this route is chosen, so nobody picks it without knowing what it is. */
 /** How many models to print before asking the user to type a name. */
 const SHOWN = 30;
@@ -65,7 +65,7 @@ export async function setup(): Promise<number> {
   // Arrow-key lists in a terminal; numbered lists when input is piped.
   const rich = Boolean(process.stdin.isTTY && process.stderr.isTTY && process.stdout.isTTY);
   if (rich) process.stderr.write(setupBanner());
-  else say("Setting up ah. Press Enter to take the first choice in any list.\n");
+  else say("Setting up keyser. Press Enter to take the first choice in any list.\n");
 
   // Step 1: the provider. Those that can be used right now come first.
   const rows = await Promise.all(Object.entries(providers).map(async ([id, entry]) => {
@@ -80,9 +80,9 @@ export async function setup(): Promise<number> {
   rows.sort((a, b) => Number(b.ready) - Number(a.ready));
   let providerId: string | undefined;
   if (rich) {
-    providerId = await pickOne("Provider", "Which AI provider should ah use?", rows.map((r) => ({ value: r.id, label: NAMES[r.id] ?? r.id, description: `${r.ready ? `ready · ${r.text}` : r.text}${NOTES[r.id] ? ` · ${NOTES[r.id]}` : ""}` })));
+    providerId = await pickOne("Provider", "Which AI provider should keyser use?", rows.map((r) => ({ value: r.id, label: NAMES[r.id] ?? r.id, description: `${r.ready ? `ready · ${r.text}` : r.text}${NOTES[r.id] ? ` · ${NOTES[r.id]}` : ""}` })));
   } else {
-    say("1. Which provider should ah use?");
+    say("1. Which provider should keyser use?");
     rows.forEach((r, i) => say(`${String(i + 1).padStart(4)}  ${r.id.padEnd(18)} ${r.text}${r.id === "anthropic" ? " · Claude, by API key" : ""}`));
     providerId = await choose(`Provider [1-${rows.length}]: `, rows.map((r) => r.id));
   }
@@ -103,7 +103,7 @@ export async function setup(): Promise<number> {
   }
   // Step 2: the key or the sign-in, only when it is missing.
   if (viaClaudeCode) {
-    // Nothing to do: the sign-in lives in Claude Code and ah never handles it.
+    // Nothing to do: the sign-in lives in Claude Code and keyser never handles it.
   } else if (!providerStatus(row.id, row.entry).ready) {
     say(rich ? `\n Sign in to ${row.id}.` : `\n2. Sign in to ${row.id}.`);
     const code = row.entry.auth === "chatgpt" ? await signInWithChatgpt() : row.entry.auth === "claude" ? await signInWithClaude() : await saveCheckedKey(row.id, row.entry);
@@ -126,7 +126,7 @@ export async function setup(): Promise<number> {
     modelId = await pickOne("Model", "Which model should be your default?", ids.map((id) => ({ value: id, label: id, ...(viaClaudeCode ? { description: CLAUDE_CODE_CHOICES.find((c) => c.id === id)?.note ?? "" } : {}) })));
   } else if (ids.length) {
     ids.slice(0, SHOWN).forEach((id, i) => say(`${String(i + 1).padStart(4)}  ${id}`));
-    if (ids.length > SHOWN) say(`      and ${ids.length - SHOWN} more. \`ah models ${row.id}\` lists them all; type any name.`);
+    if (ids.length > SHOWN) say(`      and ${ids.length - SHOWN} more. \`keyser models ${row.id}\` lists them all; type any name.`);
     modelId = await choose(`Model [1-${Math.min(ids.length, SHOWN)}, or a name]: `, ids.slice(0, SHOWN));
   } else {
     modelId = await ask("Model name: ");
@@ -147,7 +147,7 @@ export async function setup(): Promise<number> {
     say(`   The test failed: ${err instanceof Error ? err.message : String(err)}`);
     const keep = rich ? await pickOne("Test", "The test request failed. Save this model anyway?", [{ value: "n", label: "No, save nothing" }, { value: "y", label: "Yes, save it anyway" }]) : await ask("Save this model anyway? [y/N]: ");
     if (!keep || !/^y/i.test(keep)) {
-      say("Nothing was saved. Run `ah setup` to try again.");
+      say("Nothing was saved. Run `keyser setup` to try again.");
       return 1;
     }
   }
@@ -175,6 +175,6 @@ export async function setup(): Promise<number> {
     return 0;
   }
   say(`\nSaved ${model} as your default in ${path}.`);
-  say("Run `ah` in a project to start, or `ah init` to write an AGENTS.md for it.");
+  say("Run `keyser` in a project to start, or `keyser init` to write an AGENTS.md for it.");
   return 0;
 }

@@ -1,13 +1,13 @@
 #!/bin/sh
-# Installs ah: downloads the one-file program for this system from the latest release, checks it against the
+# Installs keyser: downloads the one-file program for this system from the latest release, checks it against the
 # release's SHA256SUMS, and puts it in ~/.local/bin. Nothing else is installed and nothing needs root.
-#   curl -fsSL https://raw.githubusercontent.com/el-noir/agent-harness/main/install.sh | sh
-# Settings: AH_VERSION (a release tag, default the latest), AH_INSTALL_DIR (default ~/.local/bin).
+#   curl -fsSL https://raw.githubusercontent.com/el-noir/keyser/main/install.sh | sh
+# Settings: KEYSER_VERSION (a release tag, default the latest), KEYSER_INSTALL_DIR (default ~/.local/bin).
 set -eu
-REPO="el-noir/agent-harness"
-dir="${AH_INSTALL_DIR:-$HOME/.local/bin}"
-if [ -n "${AH_RELEASE_URL:-}" ]; then base="$AH_RELEASE_URL"
-elif [ -n "${AH_VERSION:-}" ]; then base="https://github.com/$REPO/releases/download/$AH_VERSION"
+REPO="el-noir/keyser"
+dir="${KEYSER_INSTALL_DIR:-$HOME/.local/bin}"
+if [ -n "${KEYSER_RELEASE_URL:-}" ]; then base="$KEYSER_RELEASE_URL"
+elif [ -n "${KEYSER_VERSION:-}" ]; then base="https://github.com/$REPO/releases/download/$KEYSER_VERSION"
 else base="https://github.com/$REPO/releases/latest/download"; fi
 
 fail() { echo "install: $1" >&2; exit 1; }
@@ -29,7 +29,7 @@ if [ "$os" = darwin ] && [ "$arch" = x64 ] && [ "$(sysctl -n sysctl.proc_transla
 target="$os-$arch"
 # Alpine and other musl systems need the musl build.
 if [ "$os" = linux ] && { [ -e /etc/alpine-release ] || (ldd --version 2>&1 | grep -qi musl); }; then target="$target-musl"; fi
-archive="ah-$target.tar.gz"
+archive="keyser-$target.tar.gz"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -46,17 +46,17 @@ else fail "sha256sum or shasum is needed to check the download"; fi
 
 tar -xzf "$tmp/$archive" -C "$tmp"
 mkdir -p "$dir"
-# Move into place in one step, so a running ah is never half replaced.
-mv "$tmp/ah" "$dir/.ah.new"
-chmod 755 "$dir/.ah.new"
-mv -f "$dir/.ah.new" "$dir/ah"
-echo "install: $("$dir/ah" --version) is at $dir/ah"
+# Move into place in one step, so a running keyser is never half replaced.
+mv "$tmp/keyser" "$dir/.keyser.new"
+chmod 755 "$dir/.keyser.new"
+mv -f "$dir/.keyser.new" "$dir/keyser"
+echo "install: $("$dir/keyser" --version) is at $dir/keyser"
 
 case ":$PATH:" in
-  *":$dir:"*) echo "Run: ah" ;;
+  *":$dir:"*) echo "Run: keyser" ;;
   *)
     echo "$dir is not on your PATH. Add this line to your shell's startup file, then open a new terminal:"
     echo "  export PATH=\"$dir:\$PATH\""
-    echo "Or run it now with: $dir/ah"
+    echo "Or run it now with: $dir/keyser"
     ;;
 esac

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Profile } from "../src/profile.ts";
 import type { ModelRequest, ModelResponse, Provider, StopReason, ToolCall } from "../src/types.ts";
 
-export const tmp = (name = "ah-test-") => mkdtempSync(join(tmpdir(), name));
+export const tmp = (name = "keyser-test-") => mkdtempSync(join(tmpdir(), name));
 
 /** Removes a test's folder. On Windows a folder stays locked for a moment after the programs working in it are stopped, so this waits. */
 export function removeDir(dir: string): void {
@@ -82,9 +82,9 @@ export const data = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
 export const event = (type: string, obj: Record<string, unknown>) => `event: ${type}\ndata: ${JSON.stringify({ type, ...obj })}\n\n`;
 
 /** How tests start the CLI: the bash launcher, or Bun directly on Windows, where a script cannot be spawned as a program. */
-export const ahArgv = (bin: string): string[] => (process.platform === "win32" ? [process.execPath, join(bin, "..", "src", "main.ts")] : [join(bin, "ah")]);
+export const ahArgv = (bin: string): string[] => (process.platform === "win32" ? [process.execPath, join(bin, "..", "src", "main.ts")] : [join(bin, "keyser")]);
 
-/** The environment for a child `ah`: only PATH and a home folder, plus what Windows needs to start any program. */
+/** The environment for a child `keyser`: only PATH and a home folder, plus what Windows needs to start any program. */
 export function childEnv(home: string, extra: Record<string, string> = {}): Record<string, string> {
   const keep = ["PATH", "Path", "SystemRoot", "SYSTEMROOT", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
   const base = Object.fromEntries(keep.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!]));

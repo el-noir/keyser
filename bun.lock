@@ -13,7 +13,7 @@
       "name": "@agent-harness/cli",
       "version": "0.1.0",
       "bin": {
-        "ah": "bin/ah",
+        "keyser": "bin/keyser",
       },
       "dependencies": {
         "@agent-harness/core": "workspace:*",

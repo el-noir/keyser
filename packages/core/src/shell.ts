@@ -36,11 +36,11 @@ function gitBash(env: Env, exists: (p: string) => boolean): string | undefined {
   return onPath(env, ["bash.exe"], exists, /\\(system32|windowsapps)\\?$/i);
 }
 
-/** `AH_SHELL` overrides the choice on Windows: "bash", "powershell", or the full path of either. */
+/** `KEYSER_SHELL` overrides the choice on Windows: "bash", "powershell", or the full path of either. */
 export function detectShell(platform: string = process.platform, env: Env = process.env, exists: (p: string) => boolean = existsSync): Shell {
   if (platform !== "win32") return { kind: "bash", path: "bash" };
   const powershell = (): Shell => ({ kind: "powershell", path: onPath(env, ["pwsh.exe"], exists) ?? "powershell.exe" });
-  const want = env.AH_SHELL?.trim();
+  const want = env.KEYSER_SHELL?.trim();
   if (want && /^(powershell|pwsh)$/i.test(want)) return powershell();
   if (want && !/^bash$/i.test(want)) return { kind: /bash(\.exe)?$/i.test(want) ? "bash" : "powershell", path: want };
   const bash = gitBash(env, exists);

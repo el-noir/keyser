@@ -1,5 +1,5 @@
 // Which providers exist, and where each one's key comes from. Providers are data: the built-in list in providers.json,
-// plus the user's own in ~/.ah/providers.json. Saved keys live in ~/.ah/auth.json.
+// plus the user's own in ~/.keyser/providers.json. Saved keys live in ~/.keyser/auth.json.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,7 +20,7 @@ export interface ProviderEntry {
 
 type Env = Record<string, string | undefined>;
 
-export const homeDir = (env: Env = process.env) => env.AH_HOME ?? join(homedir(), ".ah");
+export const homeDir = (env: Env = process.env) => env.KEYSER_HOME ?? join(homedir(), ".keyser");
 
 
 function readJson<T>(path: string): T | undefined {
@@ -85,7 +85,7 @@ export function resolveModel(spec: string, profiles: Profile[], providers: Recor
 export interface Credentials {
   apiKey?: string;
   baseUrl?: string;
-  /** Where the key was found, for `ah providers`. */
+  /** Where the key was found, for `keyser providers`. */
   source: "environment" | "saved" | "not needed" | "missing" | "sign-in";
   /** Which sign-in flow this credential uses, when source is "sign-in". */
   auth?: "chatgpt" | "claude";

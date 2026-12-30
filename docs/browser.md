@@ -3,9 +3,9 @@
 The agent can drive a real browser, so it can open the app it is building, see what a page actually shows,
 click through it and read the console, instead of guessing from the code.
 
-It uses the Chrome, Edge, Chromium or Brave already installed on your computer. Nothing is downloaded. `ah
+It uses the Chrome, Edge, Chromium or Brave already installed on your computer. Nothing is downloaded. `keyser
 doctor` says which one it found; if it finds none, the agent simply has no browser tool. To point it at a
-specific one, set `AH_BROWSER` to the program's full path.
+specific one, set `KEYSER_BROWSER` to the program's full path.
 
 ## What the agent can do
 
@@ -40,7 +40,7 @@ The agent then says `click 4` or `type 2`. It can also name an element by the wo
 - Pages on your own machine, such as `http://localhost:3000`, open without a question. Any other site asks
   once, the same way reading a web page does, and "always allow" sites are shared with page reading. See
   [The web](web.md).
-- With the web turned off (`--no-web` or `ah config set web off`) the browser still opens pages on your own
+- With the web turned off (`--no-web` or `keyser config set web off`) the browser still opens pages on your own
   machine, and nothing else.
 - What a page shows is marked as outside content, like any web page.
 - The browser is not inside the command sandbox. It can reach the network even when commands cannot.

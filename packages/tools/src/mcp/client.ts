@@ -222,7 +222,7 @@ export class McpClient {
     }
     // A request from the server. This client offers it nothing beyond a ping.
     if (message.id !== undefined && typeof message.method === "string") {
-      const reply = message.method === "ping" ? { result: {} } : { error: { code: -32601, message: `ah does not support ${message.method}` } };
+      const reply = message.method === "ping" ? { result: {} } : { error: { code: -32601, message: `keyser does not support ${message.method}` } };
       void this.transport?.send({ jsonrpc: "2.0", id: message.id, ...reply }, false).catch(() => {});
     }
   };
@@ -273,7 +273,7 @@ export class McpClient {
     let http: HttpTransport | undefined;
     if (isHttp(this.server)) this.transport = http = new HttpTransport(this.server, env, this.onMessage, this.options.fetch ?? fetch);
     else this.transport = new StdioTransport(this.server, env, this.onMessage, (why) => this.fail(why));
-    const hello = await this.request("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "ah", version: this.options.clientVersion ?? "0" } }, undefined, Math.min(this.options.timeoutMs ?? 30_000, 30_000));
+    const hello = await this.request("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "keyser", version: this.options.clientVersion ?? "0" } }, undefined, Math.min(this.options.timeoutMs ?? 30_000, 30_000));
     if (typeof hello.protocolVersion === "string") http?.setVersion(hello.protocolVersion);
     this.serverName = String((hello.serverInfo as Json | undefined)?.name ?? "");
     this.instructions = typeof hello.instructions === "string" ? hello.instructions : "";
@@ -306,7 +306,7 @@ export class McpClient {
       else if (block.type === "resource") {
         const resource = (block.resource ?? {}) as Json;
         parts.push(typeof resource.text === "string" ? resource.text : `[resource: ${String(resource.uri ?? "")}]`);
-      } else parts.push(`[${String(block.type)} content, which ah cannot show]`);
+      } else parts.push(`[${String(block.type)} content, which keyser cannot show]`);
     }
     if (!parts.some((p) => p.trim()) && result.structuredContent !== undefined) parts.push(JSON.stringify(result.structuredContent, null, 2));
     return { text: parts.join("\n").trim(), images, isError: result.isError === true };

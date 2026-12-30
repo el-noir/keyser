@@ -171,7 +171,7 @@ describe("web_search", () => {
   test("when every source fails the error names each failure and how to add a key", async () => {
     const r = await call(webSearchTool([fake("A", async () => { throw new Error("A down"); }), fake("B", async () => { throw new Error("B down"); })]), { query: "q" });
     expect(r.isError).toBe(true);
-    expect(r.output).toBe("Web search failed. A down; B down. The user can add a search key with: ah login search");
+    expect(r.output).toBe("Web search failed. A down; B down. The user can add a search key with: keyser login search");
   });
 
   test("no results is said plainly", () => {
@@ -203,7 +203,7 @@ describe("web_search", () => {
 
   test("a rejected key is explained", async () => {
     const fakeFetch = (async () => new Response("nope", { status: 401 })) as unknown as typeof fetch;
-    await expect(SEARCH_SERVICES.brave!.source("bad", fakeFetch).search("q", 3)).rejects.toThrow("Brave Search: it rejected the key. Save a new one with: ah login search");
+    await expect(SEARCH_SERVICES.brave!.source("bad", fakeFetch).search("q", 3)).rejects.toThrow("Brave Search: it rejected the key. Save a new one with: keyser login search");
   });
 
   test("reads results out of the keyless search page, skipping paid placements", () => {

@@ -1,4 +1,4 @@
-// `ah providers`, `ah login` and `ah logout`: saved keys and the ChatGPT and Claude sign-ins.
+// `keyser providers`, `keyser login` and `keyser logout`: saved keys and the ChatGPT and Claude sign-ins.
 import { loadSession, login, logout, planUsageGranted } from "@agent-harness/core/auth/chatgpt.ts";
 import { loadSession as loadClaudeSession, login as claudeLogin, logout as claudeLogout } from "@agent-harness/core/auth/claude.ts";
 import { loadProviders, loadSavedKeys, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
@@ -15,19 +15,19 @@ export function providerStatus(id: string, entry: ProviderEntry): { ready: boole
   const c = resolveCredentials(id, entry);
   if (entry.auth === "chatgpt") {
     const session = loadSession();
-    if (!session?.tokens) return { ready: false, text: "not signed in (ah login chatgpt)" };
+    if (!session?.tokens) return { ready: false, text: "not signed in (keyser login chatgpt)" };
     const granted = planUsageGranted(session);
     return { ready: granted, text: `signed in${session.tokens.email ? ` as ${session.tokens.email}` : ""}${granted ? "" : ", plan usage not approved"}` };
   }
   if (entry.auth === "claude") {
     const session = loadClaudeSession();
-    if (!session) return { ready: false, text: "not signed in (ah login claude)" };
-    if (session.expiresAt < Date.now()) return { ready: false, text: "token expired (ah login claude)" };
+    if (!session) return { ready: false, text: "not signed in (keyser login claude)" };
+    if (session.expiresAt < Date.now()) return { ready: false, text: "token expired (keyser login claude)" };
     const how = session.subscriptionType ? ` (${session.subscriptionType})` : session.source === "claude-code" ? " (via Claude Code)" : "";
     return { ready: true, text: `signed in to Claude${how}` };
   }
   if (c.source === "environment") return { ready: true, text: `key from ${entry.keyEnv}` };
-  if (c.source === "saved") return { ready: true, text: "key saved by ah login" };
+  if (c.source === "saved") return { ready: true, text: "key saved by keyser login" };
   if (c.source === "not needed") return { ready: true, text: "no key needed" };
   return { ready: false, text: `no key (${entry.keyEnv})` };
 }
@@ -35,11 +35,11 @@ export function providerStatus(id: string, entry: ProviderEntry): { ready: boole
 /** Where web search gets its results as things stand, in one line. */
 export function searchStatus(): string {
   const keys = keyedSearch();
-  if (keys.length) return `${SEARCH_SERVICES[keys[0]!.service]!.label}, key ${keys[0]!.from === "saved" ? "saved by ah login search" : `from ${SEARCH_SERVICES[keys[0]!.service]!.keyEnv}`}`;
-  return "no search key: Claude's own search with an Anthropic API key, otherwise a keyless public search that can be unreliable (ah login search adds a key)";
+  if (keys.length) return `${SEARCH_SERVICES[keys[0]!.service]!.label}, key ${keys[0]!.from === "saved" ? "saved by keyser login search" : `from ${SEARCH_SERVICES[keys[0]!.service]!.keyEnv}`}`;
+  return "no search key: Claude's own search with an Anthropic API key, otherwise a keyless public search that can be unreliable (keyser login search adds a key)";
 }
 
-/** `ah login search [service]` saves a key for a web search service; `ah logout search` removes every saved one. */
+/** `keyser login search [service]` saves a key for a web search service; `keyser logout search` removes every saved one. */
 async function searchAccount(command: "login" | "logout", wanted: string | undefined): Promise<number> {
   if (command === "logout") {
     for (const service of Object.keys(SEARCH_SERVICES)) saveKey(searchKeyName(service), undefined);
@@ -48,7 +48,7 @@ async function searchAccount(command: "login" | "logout", wanted: string | undef
   }
   let service = wanted;
   if (!service) {
-    if (!interactive() || !process.stderr.isTTY) throw new UsageError(`Name a search service: ah login search <${Object.keys(SEARCH_SERVICES).join("|")}>.`);
+    if (!interactive() || !process.stderr.isTTY) throw new UsageError(`Name a search service: keyser login search <${Object.keys(SEARCH_SERVICES).join("|")}>.`);
     service = await pickOne("Search", "Which web search service do you have a key for?", Object.entries(SEARCH_SERVICES).map(([id, def]) => ({ value: id, label: def.label, description: `key from ${def.signup}` })));
     if (!service) return 1;
   }
@@ -84,13 +84,13 @@ export async function accounts(command: "providers" | "login" | "logout", name: 
   }
   if (entry.auth === "claude") {
     if (command === "login") return signInWithClaude();
-    process.stderr.write(claudeLogout() ? "Signed out of Claude. Run `ah login claude` to sign in again.\n" : "You were not signed in to Claude.\n");
+    process.stderr.write(claudeLogout() ? "Signed out of Claude. Run `keyser login claude` to sign in again.\n" : "You were not signed in to Claude.\n");
     return 0;
   }
   if (command === "logout") {
     if (loadSavedKeys()[name] === undefined) {
       const fromEnv = entry.keyEnv && process.env[entry.keyEnv];
-      process.stderr.write(`ah has no saved key for ${name}.${fromEnv ? ` The key in use comes from ${entry.keyEnv}, which is set outside ah.` : ""}\n`);
+      process.stderr.write(`keyser has no saved key for ${name}.${fromEnv ? ` The key in use comes from ${entry.keyEnv}, which is set outside keyser.` : ""}\n`);
       return 0;
     }
     saveKey(name, undefined);
@@ -113,8 +113,8 @@ export function browserCommand(url: string, platform: string = process.platform)
 const note = (text: string) => process.stderr.write(text + "\n");
 
 /**
- * `ah login claude-code`: gets the user signed in to their own Claude Code. If the program is missing it shows
- * Anthropic's install command and runs it only after a yes. The sign-in itself is Claude Code's: ah starts `claude
+ * `keyser login claude-code`: gets the user signed in to their own Claude Code. If the program is missing it shows
+ * Anthropic's install command and runs it only after a yes. The sign-in itself is Claude Code's: keyser starts `claude
  * auth login` in this terminal and waits. It never sees, stores or sends the login.
  */
 export async function signInWithClaudeCode(quiet = false): Promise<number> {
@@ -123,54 +123,54 @@ export async function signInWithClaudeCode(quiet = false): Promise<number> {
     const install = installCommand();
     note(`Claude Code is not installed on this computer. Anthropic's install command is:\n\n    ${install.shown}\n`);
     if (!interactive()) {
-      note("Run it, then run `ah login claude` again.");
+      note("Run it, then run `keyser login claude` again.");
       return 1;
     }
     const answer = (await ask("Run it now? It downloads and installs Claude Code from Anthropic. [y/N]: "))?.trim().toLowerCase();
     if (answer !== "y" && answer !== "yes") {
-      note("Nothing was installed. Run the command above yourself, then `ah login claude` again.");
+      note("Nothing was installed. Run the command above yourself, then `keyser login claude` again.");
       return 1;
     }
     const code = await runInstaller();
     if (code !== 0 || !findClaude()) {
-      note(`\nThe installer ${code === 0 ? "finished, but ah cannot find the `claude` program yet" : `stopped with code ${code}`}. Open a new terminal and run \`claude --version\`. If that works, run \`ah login claude\` again; if not, see https://code.claude.com/docs/en/troubleshoot-install`);
+      note(`\nThe installer ${code === 0 ? "finished, but keyser cannot find the `claude` program yet" : `stopped with code ${code}`}. Open a new terminal and run \`claude --version\`. If that works, run \`keyser login claude\` again; if not, see https://code.claude.com/docs/en/troubleshoot-install`);
       return 1;
     }
     note("\nClaude Code is installed.");
   }
   let status = claudeCodeStatus();
   if (!status.installed) {
-    note(`ah found a \`claude\` program at ${findClaude()} but it did not start. Run \`claude --version\` to see why.`);
+    note(`keyser found a \`claude\` program at ${findClaude()} but it did not start. Run \`claude --version\` to see why.`);
     return 1;
   }
   if (!status.signedIn) {
     if (!interactive()) {
-      note("Claude Code is not signed in. Run `ah login claude` in a terminal, or run `claude auth login` yourself.");
+      note("Claude Code is not signed in. Run `keyser login claude` in a terminal, or run `claude auth login` yourself.");
       return 1;
     }
     note("Starting Claude Code's own sign-in. Follow what it says; it opens your browser.\n");
     if (!(await claudeCodeSignIn())) {
-      note("\nClaude Code still says it is not signed in. Run `ah login claude` to try again, or `claude auth login` to see its own messages.");
+      note("\nClaude Code still says it is not signed in. Run `keyser login claude` to try again, or `claude auth login` to see its own messages.");
       return 1;
     }
     status = claudeCodeStatus();
   }
-  note("Claude Code is signed in. Use --model claude/sonnet for ah's own engine, or claude-code/sonnet for Claude Code's. Pick either in `ah setup`.");
+  note("Claude Code is signed in. Use --model claude/sonnet for keyser's own engine, or claude-code/sonnet for Claude Code's. Pick either in `keyser setup`.");
   return 0;
 }
 
 /**
- * `ah login claude`: ah's own browser sign-in with a Claude plan. It opens claude.ai, the user approves, and pastes
- * back the authorization code Anthropic shows. ah keeps the resulting tokens in ~/.ah/claude.json and calls the
+ * `keyser login claude`: keyser's own browser sign-in with a Claude plan. It opens claude.ai, the user approves, and pastes
+ * back the authorization code Anthropic shows. keyser keeps the resulting tokens in ~/.keyser/claude.json and calls the
  * Anthropic API with them. Returns the exit code.
  */
 export async function signInWithClaude(): Promise<number> {
   if (!interactive()) {
-    note("Signing in to Claude needs a terminal to paste the authorization code into. Run `ah login claude` in one.");
+    note("Signing in to Claude needs a terminal to paste the authorization code into. Run `keyser login claude` in one.");
     return 1;
   }
-  // `--debug` (or AH_DEBUG=1) prints each step of the sign-in with every code and token hidden, to send when it fails.
-  const debug = process.argv.includes("--debug") || Boolean(process.env.AH_DEBUG?.trim());
+  // `--debug` (or KEYSER_DEBUG=1) prints each step of the sign-in with every code and token hidden, to send when it fails.
+  const debug = process.argv.includes("--debug") || Boolean(process.env.KEYSER_DEBUG?.trim());
   let session;
   try {
     session = await claudeLogin({
@@ -187,7 +187,7 @@ export async function signInWithClaude(): Promise<number> {
     });
   } catch (err) {
     if (debug || !(err instanceof Error) || !err.message.startsWith("Anthropic rejected")) throw err;
-    throw new Error(`${err.message}\nTo see what was sent and returned, with codes and tokens hidden, run: ah login claude --debug`);
+    throw new Error(`${err.message}\nTo see what was sent and returned, with codes and tokens hidden, run: keyser login claude --debug`);
   }
   const plan = session.subscriptionType ? ` (${session.subscriptionType})` : "";
   note(`Signed in to Claude${plan}. Use --model claude/sonnet; model calls are paid from this Claude plan.`);
@@ -196,8 +196,8 @@ export async function signInWithClaude(): Promise<number> {
 
 /** Opens the browser for a ChatGPT sign-in and waits for it to finish. Returns the exit code. */
 export async function signInWithChatgpt(): Promise<number> {
-  // `--debug` (or AH_DEBUG=1) prints each step of the sign-in with every code and token hidden, to send when it fails.
-  const debug = process.argv.includes("--debug") || Boolean(process.env.AH_DEBUG?.trim());
+  // `--debug` (or KEYSER_DEBUG=1) prints each step of the sign-in with every code and token hidden, to send when it fails.
+  const debug = process.argv.includes("--debug") || Boolean(process.env.KEYSER_DEBUG?.trim());
   let session;
   try {
     session = await login({
@@ -214,7 +214,7 @@ export async function signInWithChatgpt(): Promise<number> {
     });
   } catch (err) {
     if (debug || !(err instanceof Error) || !err.message.startsWith("OpenAI rejected")) throw err;
-    throw new Error(`${err.message}\nTo see what was sent and returned, with codes and tokens hidden, run: ah login chatgpt --debug`);
+    throw new Error(`${err.message}\nTo see what was sent and returned, with codes and tokens hidden, run: keyser login chatgpt --debug`);
   }
   const who = session.tokens?.email ? ` as ${session.tokens.email}` : "";
   if (!planUsageGranted(session)) {
@@ -242,7 +242,7 @@ export async function saveCheckedKey(name: string, entry: ProviderEntry, tries =
     }
     saveKey(name, undefined);
     process.stderr.write(`${name} did not accept that key, so it was not saved. It answered: ${rejected}\n`);
-    if (!interactive() || attempt >= tries) throw new UsageError(`No working key was saved. Check the key where you got it, then run \`ah login ${name}\` again.`);
+    if (!interactive() || attempt >= tries) throw new UsageError(`No working key was saved. Check the key where you got it, then run \`keyser login ${name}\` again.`);
   }
 }
 
@@ -264,7 +264,7 @@ export async function saveKeyFromInput(name: string, shown = name, say: (line: s
   for (let tries = 1; key === "" && interactive() && tries < 3; tries++) {
     key = await askHidden("No key arrived. Paste it and press Enter, or press Ctrl+C to stop: ");
   }
-  if (!key) throw new UsageError(`No key was given. Run \`ah login ${name}\` to try again.`);
+  if (!key) throw new UsageError(`No key was given. Run \`keyser login ${name}\` to try again.`);
   say(`Saved the key for ${shown} in ${saveKey(name, key)}.\n`);
   return 0;
 }

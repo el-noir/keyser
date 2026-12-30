@@ -54,7 +54,7 @@ export function buildResponsesBody(model: string, profile: Profile, req: ModelRe
 const PLAN_ERRORS: Record<string, string> = {
   subscription_sharing_usage_limit_exceeded: "Your ChatGPT plan's usage limit for this app is reached. See ChatGPT Settings > Usage, or use an API key instead.",
   subscription_sharing_user_not_eligible: "This ChatGPT account, workspace or policy does not allow plan usage in other apps. Use an API key instead.",
-  subscription_sharing_invalid_user: "ChatGPT did not accept the sign-in. Run `ah login chatgpt` again.",
+  subscription_sharing_invalid_user: "ChatGPT did not accept the sign-in. Run `keyser login chatgpt` again.",
 };
 
 function describe(code: string | undefined, fallback: string): string {

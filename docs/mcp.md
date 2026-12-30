@@ -3,22 +3,22 @@
 ## MCP servers
 
 The [Model Context Protocol](https://modelcontextprotocol.io) lets a separate program offer tools to an agent:
-your issue tracker, a database, a design tool. `ah` connects to such servers and lets the agent use their tools.
+your issue tracker, a database, a design tool. `keyser` connects to such servers and lets the agent use their tools.
 
 ### Add one
 
 ```sh
 # A local program
-ah mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
+keyser mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
 
 # A remote server, with a token taken from your environment
-ah mcp add tracker https://mcp.example.com/mcp --header "Authorization:Bearer ${TRACKER_TOKEN}"
+keyser mcp add tracker https://mcp.example.com/mcp --header "Authorization:Bearer ${TRACKER_TOKEN}"
 
-ah mcp list          # starts each server and shows its tools
-ah mcp remove files
+keyser mcp list          # starts each server and shows its tools
+keyser mcp remove files
 ```
 
-Your servers are kept in `~/.ah/mcp.json`, in the same shape other agents use, so an entry copied from their
+Your servers are kept in `~/.keyser/mcp.json`, in the same shape other agents use, so an entry copied from their
 docs works:
 
 ```json
@@ -54,18 +54,18 @@ server and how many tools it brought, or why it could not start.
   covers that one tool only.
 - What a tool returns is treated like a web page: it is marked as outside content, and where there is no
   sandbox, commands ask again after it even with asking off.
-- `ah run` asks nothing, so there an outside tool runs as soon as the model calls it.
+- `keyser run` asks nothing, so there an outside tool runs as soon as the model calls it.
 - Remote servers are reached with the headers you give. Browser sign-in (OAuth) for remote servers is not
   built yet.
 
 ### Servers that come with a project
 
-A project can list servers for everyone who works on it in `.ah/mcp.json` (`ah mcp add --project ...`).
-Because that file starts programs, `ah` does not use it from a project you cloned until you have read it and
+A project can list servers for everyone who works on it in `.keyser/mcp.json` (`keyser mcp add --project ...`).
+Because that file starts programs, `keyser` does not use it from a project you cloned until you have read it and
 run:
 
 ```sh
-ah mcp trust
+keyser mcp trust
 ```
 
 You are asked again whenever the file changes. If a project and your own list use the same name, yours wins.
@@ -76,7 +76,7 @@ A skill is a folder of instructions for one kind of work, such as how your team 
 agent sees each skill's name and one-line description, and loads the full text only when a task matches.
 
 ```
-~/.ah/skills/release-notes/SKILL.md
+~/.keyser/skills/release-notes/SKILL.md
 ```
 
 ```md
@@ -93,8 +93,8 @@ reads them when the instructions mention them.
 Skills are read from these folders, later ones winning when two share a name:
 
 1. `~/.claude/skills` (so skills you already wrote for Claude Code work)
-2. `~/.ah/skills`
+2. `~/.keyser/skills`
 3. `.claude/skills` in the project
-4. `.ah/skills` in the project
+4. `.keyser/skills` in the project
 
-`ah skills` lists what was found, and `/skills` does the same inside a session.
+`keyser skills` lists what was found, and `/skills` does the same inside a session.

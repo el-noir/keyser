@@ -12,7 +12,7 @@ function setup(opts: { backend?: "bwrap" | "seatbelt" | "none"; allowNet?: boole
   const cwd = join(tmp(), "work");
   mkdirSync(cwd);
   // An "outside" directory that is not under any temp root.
-  const outside = join(homedir(), `.ah-sandbox-test-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  const outside = join(homedir(), `.keyser-sandbox-test-${process.pid}-${Math.random().toString(36).slice(2)}`);
   const sandbox = createSandbox({ mode: "auto", cwd, backend: opts.backend ?? "none", allowNet: opts.allowNet });
   // Temp is writable by design, so the test narrows the roots to the working directory alone.
   sandbox.writable = sandbox.writable.filter((r) => /[\\/]work$/.test(r));
