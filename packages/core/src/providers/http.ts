@@ -27,7 +27,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
  */
 export async function streamSse(opts: StreamOptions, onData: (data: unknown) => void): Promise<void> {
   const maxRetries = opts.maxRetries ?? 4;
-  const backoff = opts.backoffMs ?? 1000;
+  const backoff = opts.backoffMs ?? (Number(process.env.KEYSER_BACKOFF_MS) || 1000);
   for (let attempt = 0; ; attempt++) {
     let delivered = false;
     try {

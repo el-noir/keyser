@@ -12,6 +12,7 @@ Start working:
   keyser run --prompt-file <path> The same from a file; never asks, never reads stdin
   keyser fix "the bug"            Fix a bug test-first: a test must fail before the change and pass after it
   keyser best "the task" -n 3     Try it several ways side by side and keep the attempt that proves itself
+  keyser overnight tasks.md       Work through a list of tasks with nobody watching, and leave a report with proof
 
 Proof and history:
   keyser receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works

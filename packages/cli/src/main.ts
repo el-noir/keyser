@@ -6,6 +6,7 @@ import { config } from "./commands/config.ts";
 import { doctor, models } from "./commands/doctor.ts";
 import { init } from "./commands/init.ts";
 import { mcp, skills } from "./commands/mcp.ts";
+import { overnight } from "./commands/overnight.ts";
 import { run } from "./commands/run.ts";
 import { best } from "./commands/best.ts";
 import { receipt, replay } from "./commands/proof.ts";
@@ -18,7 +19,7 @@ import { interactive } from "./io/input.ts";
 import { USAGE, UsageError } from "./io/usage.ts";
 import pkg from "../package.json" with { type: "json" };
 
-const COMMANDS = ["fix", "best", "receipt", "replay", "scope", "findings", "report", "evidence", "providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
+const COMMANDS = ["fix", "best", "overnight", "receipt", "replay", "scope", "findings", "report", "evidence", "providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
 
 /** How many single-letter changes turn one word into the other. */
 export function distance(a: string, b: string): number {
@@ -110,6 +111,8 @@ async function main(argv: string[]): Promise<number> {
       return mcp(rest, pkg.version);
     case "skills":
       return skills();
+    case "overnight":
+      return overnight(rest);
   }
   // No command: `keyser -p "..."` answers once, anything else opens a session, with the words as its first message.
   if (argv.some((arg) => HEADLESS_FLAGS.includes(arg))) return run(argv);
