@@ -123,7 +123,7 @@ export class Agent {
   async compact(signal?: AbortSignal): Promise<CompactResult> {
     const { profile, provider } = this.opts;
     const before = { before: this.contextTokens, messagesBefore: this.messages.length };
-    if (this.messages.length < 4) return { done: false, ...before };
+    if (this.messages.length < 2) return { done: false, ...before };
     this.opts.onCompact?.("working");
     let result: CompactResult;
     try {
