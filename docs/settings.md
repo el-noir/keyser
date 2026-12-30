@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `model` | `<provider>/<model>` | The default model, used when `--model` is not given |
 | `sandbox` | `auto`, `on`, `off` | The default for `--sandbox`. See [Sandbox](sandbox.md) |
+| `check` | a command, such as `bun test` | The agent may only call its work done once this passes. See [The session](session.md#the-proof-check) |
 | `approvals` | `ask`, `auto-edit`, `full-auto` | When a session asks before the agent acts. See [The session](session.md) |
 
 ```sh
@@ -27,7 +28,7 @@ The first of these that sets a value wins:
 
 The project is the folder that holds `.git`, so the files are found from any subfolder.
 
-A project file may set `sandbox` to `on` and `approvals` to `ask`, and nothing looser. A repository you cloned cannot switch your sandbox
+A project file may set `sandbox` to `on` and `approvals` to `ask`, and nothing looser. It may not set `check`: that is a command run on your machine, so only you can set it. A repository you cloned cannot switch your sandbox
 off: only a flag or your own file can.
 
 ## Your folder

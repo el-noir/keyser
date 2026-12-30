@@ -3,11 +3,12 @@
 import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
 import { runTui } from "@agent-harness/tui/app.ts";
+import { pickOne } from "@agent-harness/tui/prompt.ts";
 import { loadAllowed, saveAllowed } from "../config/allowed.ts";
 import { saveUserSetting } from "../config/settings.ts";
 import { ask, readLine } from "../input.ts";
 import { listModels } from "../models.ts";
-import { withSession, type Session } from "../session/open.ts";
+import { gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
 
@@ -18,6 +19,10 @@ const HELP = `Type a message and press Enter. Commands:
 
 async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined> {
   if (!sessions.length) return undefined;
+  if (process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY) {
+    const id = await pickOne("Resume", "Continue which conversation?", sessions.slice(0, 100).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: s.updated.slice(0, 16).replace("T", " ") })));
+    return sessions.find((s) => s.id === id);
+  }
   const shown = sessions.slice(0, 20);
   shown.forEach((s, i) => process.stderr.write(`${String(i + 1).padStart(3)}  ${s.updated.slice(0, 16).replace("T", " ")}  ${s.title}\n`));
   const answer = await ask(`Session to resume [1-${shown.length}]: `);
@@ -45,6 +50,8 @@ function full(session: Session, version: string): Promise<number> {
     ...(session.task ? { firstTask: session.task } : {}),
     ...(session.resumed ? { resumedTitle: session.resumed.title } : {}),
     initPrompt: INIT_PROMPT,
+    gateLine,
+    unverifiedLine,
     save: (text) => {
       title ||= titleOf(text === INIT_PROMPT ? "Write AGENTS.md" : text);
       saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
@@ -94,6 +101,7 @@ async function plain({ agent, id, model, cwd, task, resumed, sandboxNote, quiet,
     saveSession({ id, cwd, model, updated: new Date().toISOString(), title, messages: agent.messages });
     if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
     if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
+    if (result.unverified) process.stderr.write(`ah: ${unverifiedLine(result.unverified)}\n`);
     return result.status !== "aborted";
   };
 

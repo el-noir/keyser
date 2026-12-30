@@ -13,15 +13,32 @@ import { toolsFor } from "@agent-harness/core/tools/index.ts";
 import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
 import { zeroUsage, type Message, type ToolCall, type ToolResult } from "@agent-harness/core/types.ts";
 import { CheckpointStore } from "@agent-harness/core/checkpoint.ts";
+import { CompletionGate, type GateVerdict } from "@agent-harness/core/gate.ts";
 import { loadSettings, type ApprovalMode } from "../config/settings.ts";
 import { UsageError } from "../usage.ts";
 import { listSessions, newSessionId, sessionsDir, type SavedSession } from "./store.ts";
+
+/** One line for the user when the proof check sends the agent back to work. */
+export function gateLine(verdict: GateVerdict): string {
+  if (verdict.reason === "check_failed") return "Not done yet: the check failed, so the agent was sent back to fix it.";
+  if (verdict.reason === "failed_command") return "Not done yet: its last command failed, so the agent was sent back.";
+  return "Not done yet: it changed files without running anything to prove they work, so the agent was sent back.";
+}
+
+/** The warning beside a final reply that was never verified. */
+export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): string {
+  if (reason === "check_failed") return "Unverified: the check still fails. Treat this result as not working until you have looked.";
+  if (reason === "failed_command") return "Unverified: the last command the agent ran failed.";
+  return "Unverified: files were changed and nothing was run afterwards to prove they work.";
+}
 
 /** What the session shows and asks. The plain printer is the default; the terminal interface replaces these. */
 export interface SessionUi {
   onText: (delta: string) => void;
   onToolCall: (name: string, input: Record<string, unknown>) => void;
   onToolResult: (result: ToolResult) => void;
+  /** Called when the proof check starts looking, and again with what it found. */
+  onGate?: (verdict: GateVerdict | "checking") => void;
   /** Asked before a call that changes something. Absent means every call runs. */
   approve?: (call: ToolCall) => Promise<true | string>;
 }
@@ -46,6 +63,8 @@ export interface Session {
   sandboxNote: string;
   /** True when commands really run inside a sandbox, so they need no question in auto-edit mode. */
   commandsSandboxed: boolean;
+  /** The command that must pass before the agent may call its work done, when one is set. */
+  check: string | undefined;
   approvals: ApprovalMode;
   ui: SessionUi;
   /** Writes progress to stderr unless --quiet was given. */
@@ -85,6 +104,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       "allow-net": { type: "boolean", default: false },
       "allow-write": { type: "string", multiple: true },
       quiet: { type: "boolean", default: false },
+      check: { type: "string" },
+      gate: { type: "boolean", default: false },
+      "no-gate": { type: "boolean", default: false },
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
@@ -107,6 +129,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   if (!["auto", "on", "off"].includes(sandboxMode)) throw new UsageError("--sandbox must be auto, on or off.");
   const approvals = (values.approvals ?? settings.values.approvals ?? "auto-edit") as ApprovalMode;
   if (!["ask", "auto-edit", "full-auto"].includes(approvals)) throw new UsageError("--approvals must be ask, auto-edit or full-auto.");
+  // The proof check is opt-in: a check command, from the flag or the user's own settings, or --gate for the built-in rule.
+  const check = values.check ?? settings.values.check;
+  const gateOn = !values["no-gate"] && (Boolean(check) || values.gate);
   const numberFlag = (name: "max-turns" | "max-cost") => {
     if (values[name] === undefined) return undefined;
     const n = Number(values[name]);
@@ -137,6 +162,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       midLine = false;
     },
     onToolResult: (r) => { if (r.isError) err(`  ! ${r.output.split("\n")[0]?.slice(0, 160)}\n`); },
+    onGate: (verdict) => {
+      if (verdict === "checking") {
+        if (check) err(`${midLine ? "\n" : ""}> check: ${check}\n`);
+      } else if (!verdict.pass) err(`${midLine ? "\n" : ""}  ! ${gateLine(verdict)}\n`);
+      midLine = false;
+    },
   };
 
   /** Builds an agent for one model. A failure is the harness's own, and the trace directory must still say so. */
@@ -183,6 +214,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         onToolCall: (name, input) => ui.onToolCall(name, input),
         onToolResult: (r) => ui.onToolResult(r),
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
+        ...(gateOn ? { gate: new CompletionGate(check ? { check } : {}), onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict) } : {}),
       });
       return { agent, sandbox };
     } catch (e) {
@@ -212,6 +244,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     resumed,
     sandboxNote: !sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : `sandbox on${sandbox.allowNet ? ", network allowed" : ", no network"}`,
     commandsSandboxed: sandbox.enabled && sandbox.backend !== "none",
+    check: gateOn ? check : undefined,
     approvals,
     ui,
     err,

@@ -12,12 +12,14 @@ export interface Settings {
   sandbox?: SandboxMode;
   /** When the interactive session asks before the agent acts. */
   approvals?: ApprovalMode;
+  /** A command that must pass before the agent may call its work done, such as the project's tests. */
+  check?: string;
 }
 
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "sandbox", "approvals"] as const;
+export const SETTING_KEYS = ["model", "sandbox", "approvals", "check"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 
@@ -58,6 +60,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "approvals") {
       if (typeof value !== "string" || !APPROVAL_MODES.includes(value as ApprovalMode)) throw new Error(`${where}: "approvals" must be ask, auto-edit or full-auto.`);
       out.approvals = value as ApprovalMode;
+    } else if (key === "check") {
+      if (typeof value !== "string" || !value.trim()) throw new Error(`${where}: "check" must be a command, such as "bun test".`);
+      out.check = value;
     } else {
       throw new Error(`${where}: unknown setting "${key}". Known settings: ${SETTING_KEYS.join(", ")}.`);
     }
@@ -89,6 +94,11 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
     if (settings.approvals && settings.approvals !== "ask") {
       loaded.warnings.push(`${file} sets approvals to "${settings.approvals}", which is ignored: a project file may only set it to "ask". Use --approvals or your own ${userFile}.`);
       delete settings.approvals;
+    }
+    // A check is a command that runs on your machine, so a repository you cloned must not be able to set one quietly.
+    if (settings.check) {
+      loaded.warnings.push(`${file} sets a check command (${settings.check}), which is ignored: a project file may not make ah run commands. If you trust it, run: ah config set check "${settings.check}"`);
+      delete settings.check;
     }
     apply(settings, file);
   }
