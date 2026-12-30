@@ -5,7 +5,7 @@ import { APPROVAL_MODES, MODE_HELP, modeChoices, type ApprovalMode } from "./app
 import { Panel } from "./panel.ts";
 import { when } from "./prompt.ts";
 import type { TuiHost } from "./host.ts";
-import { bold, dim, yellow } from "./theme.ts";
+import { bold, dim, yellow, THEMES, theme } from "./theme.ts";
 
 /** What a command can do to the interface. */
 export interface CommandContext {
@@ -26,6 +26,8 @@ export interface CommandContext {
   /** The last few exchanges of the conversation now loaded, one line each. */
   recap: () => string[];
   quit: () => void;
+  /** Applies a setting that changes how the session looks (theme, diff, panel) straight away. Returns what took hold. */
+  look: (key: string, value: string) => string;
 }
 
 export interface Command {
@@ -35,13 +37,13 @@ export interface Command {
   run: (arg: string, ctx: CommandContext) => Promise<void> | void;
 }
 
-const KEYS = `${dim("Keys:")} Enter sends · Shift+Enter adds a line · Esc interrupts the agent · Shift+Tab changes how often it asks · @ completes a file · Ctrl+C twice quits`;
+const keys = () => `${dim("Keys:")} Enter sends · Shift+Enter adds a line · Esc interrupts the agent · Shift+Tab changes how often it asks · @ completes a file · Ctrl+C twice quits`;
 
 export const COMMANDS: Command[] = [
   {
     name: "help",
     description: "Show the commands and keys",
-    run: (_arg, { say }) => say([...COMMANDS.map((c) => `${bold(`/${c.name}`.padEnd(Math.max(...COMMANDS.map((x) => x.name.length)) + 2))} ${c.description}`), "", KEYS, dim("A message typed while the agent works is delivered before its next step.")].join("\n")),
+    run: (_arg, { say }) => say([...COMMANDS.map((c) => `${bold(`/${c.name}`.padEnd(Math.max(...COMMANDS.map((x) => x.name.length)) + 2))} ${c.description}`), "", keys(), dim("A message typed while the agent works is delivered before its next step.")].join("\n")),
   },
   {
     name: "model",
@@ -70,6 +72,18 @@ export const COMMANDS: Command[] = [
     name: "settings",
     description: "See and change every setting in one place",
     run: (_arg, ctx) => settings(ctx),
+  },
+  {
+    name: "theme",
+    description: "Choose the colours of the interface",
+    argumentHint: `[${THEMES.map((t) => t.value).join("|")}]`,
+    run: async (arg, { host, say, pick, look }) => {
+      const chosen = arg || (await pick("Which colours?", THEMES.map((t) => ({ value: t.value, label: t.value, description: t.description })), undefined, undefined, false, theme()));
+      if (!chosen) return;
+      if (!THEMES.some((t) => t.value === chosen)) return say(`There is no theme "${chosen}". Themes: ${THEMES.map((t) => t.value).join(", ")}.`);
+      const took = look("theme", chosen);
+      say(took === chosen ? `Theme: ${chosen}. Saved in ${host.saveSetting("theme", chosen)}.` : yellow(`This terminal does not say it shows full colour, so the ${chosen} theme cannot be drawn here. Staying on ${took}.`));
+    },
   },
   {
     name: "status",
@@ -385,7 +399,10 @@ export async function settings(ctx: CommandContext): Promise<void> {
     else if (row.key === "approvals") await permissions(ctx);
     else if (row.choices) {
       const value = await pick(row.label, row.choices.map((c) => ({ value: c.value, label: c.value, description: c.description })));
-      if (value) say(`${row.label}: ${value}. Saved in ${host.saveSetting(row.key, value)}${row.nextSession ? "; it takes hold in the next session." : "."}`);
+      if (value) {
+        const took = ctx.look(row.key, value);
+        say(`${row.label}: ${value}. Saved in ${host.saveSetting(row.key, value)}${row.nextSession ? "; it takes hold in the next session." : "."}${took && took !== value ? ` This terminal does not say it shows full colour, so it stays on ${took}.` : ""}`);
+      }
     }
   }
 }

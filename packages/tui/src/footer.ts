@@ -30,11 +30,8 @@ export function shortPath(path: string, home = homedir()): string {
   return home && (path === home || path.startsWith(home + "/") || path.startsWith(home + "\\")) ? `~${path.slice(home.length)}` : path;
 }
 
-export const MODE_BADGE: Record<ApprovalMode, string> = {
-  ask: green("● asks first"),
-  "auto-edit": cyan("● edits freely"),
-  "full-auto": yellow("● never asks"),
-};
+/** The mode as a coloured badge. Made when asked for, so it follows a change of theme. */
+export const modeBadge = (mode: ApprovalMode): string => (mode === "ask" ? green("● asks first") : mode === "auto-edit" ? cyan("● edits freely") : yellow("● never asks"));
 
 export interface FooterFacts {
   model: string;
@@ -59,7 +56,7 @@ export class Footer implements Component {
     const f = this.facts();
     const room = width - 2;
     const place = `${shortPath(f.folder)}${f.branch ? ` (${f.branch})` : ""}`;
-    const top = spread(`${accent(f.model)}${f.effort ? dim(` · ${f.effort}`) : ""}  ${MODE_BADGE[f.mode]}  ${f.ownRules ? dim(f.ownRules) : f.sandboxed ? dim("sandboxed") : yellow("no sandbox")}`, dim(f.usage), room);
+    const top = spread(`${accent(f.model)}${f.effort ? dim(` · ${f.effort}`) : ""}  ${modeBadge(f.mode)}  ${f.ownRules ? dim(f.ownRules) : f.sandboxed ? dim("sandboxed") : yellow("no sandbox")}`, dim(f.usage), room);
     const bottom = spread(dim(place), dim("/ commands · @ files · shift+tab mode · esc stop"), room);
     return [` ${top}`, ` ${bottom}`];
   }

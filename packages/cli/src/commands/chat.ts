@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
 import { runTui } from "@agent-harness/tui/app.ts";
 import { pickOne, when } from "@agent-harness/tui/prompt.ts";
+import { THEMES } from "@agent-harness/tui/theme.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../claudecode.ts";
 import { providerStatus } from "./accounts.ts";
 import { loadAllowed, loadAllowedSites, saveAllowed, saveAllowedSites } from "../config/allowed.ts";
@@ -74,6 +75,9 @@ function settingRows(session: Session): SettingRow[] {
     { key: "web", label: "Web", value: saved.web ?? "on", choices: onOff("the agent may search the web and read pages", "the agent stays off the web"), nextSession: true },
     { key: "sandbox", label: "Sandbox", value: saved.sandbox ?? "auto", choices: [{ value: "auto", description: "confine commands where this system can" }, { value: "on", description: "refuse to run without a sandbox" }, { value: "off", description: "run commands unconfined" }], nextSession: true },
     { key: "animations", label: "Animations", value: saved.animations ?? "on", choices: onOff("the interface moves: spinner, light on the working line", "everything stays still"), nextSession: true },
+    { key: "theme", label: "Theme", value: saved.theme ?? "terminal", choices: THEMES },
+    { key: "diff", label: "Code changes", value: saved.diff ?? "auto", choices: [{ value: "auto", description: "old beside new when the window is wide enough" }, { value: "split", description: "always old beside new" }, { value: "inline", description: "always old above new" }] },
+    { key: "panel", label: "Task panel", value: saved.panel ?? "auto", choices: [{ value: "auto", description: "files, plan and proof while the agent works, once there is something to show" }, { value: "on", description: "always while the agent works" }, { value: "off", description: "only the proof line" }] },
     { key: "lsp", label: "Code checks", value: saved.lsp ?? "ask", choices: onOff("language servers may start, for type errors after edits", "never start language servers"), nextSession: true },
   ];
 }
@@ -95,6 +99,7 @@ function full(session: Session, version: string): Promise<number> {
     session,
     version,
     animations: loadSettings(session.cwd).values.animations !== "off",
+    look: { theme: loadSettings(session.cwd).values.theme, diff: loadSettings(session.cwd).values.diff, panel: loadSettings(session.cwd).values.panel },
     ...(session.task ? { firstTask: session.task } : {}),
     ...(session.resumed ? { resumedTitle: session.resumed.title } : {}),
     initPrompt: INIT_PROMPT,

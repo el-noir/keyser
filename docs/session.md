@@ -25,7 +25,8 @@ You can type while the agent works. A message sent then reaches it before its ne
 | `/model [provider/model]` | Choose the model for this session and keep the conversation (`keyser model` outside a session sets your default). Without a name it lists every model you can use now, from each provider you are signed in to; type to narrow the list. For Claude Code it offers the family names and exact versions |
 | `/permissions` | Turn asking on or off, save that as your default, and manage commands you always allow |
 | `/effort [level]` | Choose how hard the model thinks, from the levels this model accepts. Saved as your default |
-| `/settings` | Every setting in one list: model, effort, asking, web, sandbox, code checks |
+| `/settings` | Every setting in one list: model, effort, asking, web, sandbox, theme, code changes, task panel, code checks |
+| `/theme [name]` | Choose the colours: `terminal`, `night`, `ember`, `ocean`, `daylight` or `mono`. Takes hold at once and is saved as your default |
 | `/status` | The model, effort, sign-in, folder, safety and session in use |
 | `/export [file]` | Save the conversation as a Markdown file in the project folder |
 | `/mode [ask\|auto-edit\|full-auto]` | Switch the approval mode by name |
@@ -130,6 +131,28 @@ simply has none: `/effort` says so. When you switch to a model that does not tak
 that model's default and tells you.
 
 With Claude Code doing the work, the level is passed to it as `claude --effort`.
+
+## Look
+
+![A task with a plan: the edit old beside new, and the task panel above the typing box](images/layout.gif)
+
+**Themes.** `/theme` changes the colours at once. `terminal`, the default, uses your terminal's own sixteen colours,
+so it suits a light or a dark background without being told. `night`, `ember` and `ocean` bring their own colours
+for a dark background, `daylight` for a light one, and `mono` uses bold and faint text only. The named themes need
+a terminal that shows full colour; where it does not, the session says so and stays on `terminal`.
+
+![The ember theme](images/theme-ember.png)
+
+**Code changes.** An edit is drawn with the old lines beside the new ones when the window is wide enough for both
+sides to be read whole, and old above new otherwise. Where a line changed, the part that differs is bold and
+underlined; lines the two sides share are faint. The Code changes row in `/settings` (the `diff` setting) fixes it
+to `split` or `inline`.
+
+**Task panel.** While the agent works, a panel above the typing box gathers what the conversation scrolls past:
+the files changed so far with lines added and removed, where the agent is in its plan, the proof seen, and what
+the session has used. It appears once there is a changed file or a plan, and in a window narrower than 64 columns
+it stays the single proof line. The Task panel row in `/settings` (the `panel` setting) turns it `on`, `off` or
+back to `auto`.
 
 ## Movement
 

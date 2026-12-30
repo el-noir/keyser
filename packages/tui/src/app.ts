@@ -10,8 +10,9 @@ import { ProofMeter } from "./proofmeter.ts";
 import { WELCOME_MS, welcome } from "./welcome.ts";
 import type { TuiHost } from "./host.ts";
 import { COMMANDS, confirmUnprotected, parseCommand, type CommandContext } from "./slash.ts";
-import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow, magenta, setEdge } from "./theme.ts";
-import { ToolCard, callParts, diffLines } from "./toolcard.ts";
+import { TaskPanel, type PanelMode } from "./taskpanel.ts";
+import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow, magenta, setEdge, setTheme } from "./theme.ts";
+import { ToolCard, callParts, diffLines, setDiffStyle, type DiffStyle } from "./toolcard.ts";
 
 /** Commands that are safe to run while the agent is in the middle of a turn. */
 const ANY_TIME = new Set(["help", "cost", "mode", "permissions", "diff", "quit"]);
@@ -54,6 +55,13 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const loader = new Loader(tui, (text) => phase(text), (text) => text, "", spinner());
   const meter = new ProofMeter();
   let steps = 0;
+  /** Applies one look setting now. Unknown values are left alone. */
+  const look = (key: string, value: string | undefined): string => {
+    if (key === "theme") return setTheme(value);
+    if (key === "diff" && (value === "auto" || value === "split" || value === "inline")) setDiffStyle(value as DiffStyle);
+    if (key === "panel" && (value === "auto" || value === "on" || value === "off")) panel.mode = value as PanelMode;
+    return value ?? "";
+  };
   editor.setAutocompleteProvider(new CombinedAutocompleteProvider(COMMANDS.map((c) => ({ name: c.name, description: c.description, ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}) })), session.cwd));
 
   let mode: ApprovalMode = session.approvals;
@@ -77,6 +85,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const spent = new Map<object, Summary>();
   let finish: (code: number) => void = () => {};
 
+  const panel = new TaskPanel(meter, () => (spent.size ? usageLine([...spent.values()]) : ""));
+  for (const key of ["theme", "diff", "panel"] as const) look(key, host.look?.[key]);
   const status = new Footer(() => ({ model: session.model, effort: session.effort, mode, sandboxed: session.commandsSandboxed, folder: session.cwd, branch, ownRules: session.ownRules, usage: spent.size ? usageLine([...spent.values()]) : "" }));
   tail = [editor, status];
   const setTail = (next: Component[]) => {
@@ -120,7 +130,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     loader.setMessage(`${shimmer(what)}${dim(`  ${steps ? `step ${steps} · ` : ""}${elapsed}s · esc to stop`)}`);
   };
   const compose = () => {
-    setTail(busy ? [loader, meter, editor, status] : [editor, status]);
+    setTail(busy ? [loader, panel, editor, status] : [editor, status]);
     tui.setFocus(editor);
   };
 
@@ -181,8 +191,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     working(callParts(name, input).join(" ").slice(0, 60));
   };
   session.ui.onToolResult = (result) => {
-    cards.find((c) => !c.done && c.name === result.name)?.finish(result);
+    const card = cards.find((c) => !c.done && c.name === result.name);
+    card?.finish(result);
     meter.saw(result.name, result.isError);
+    if (card) panel.saw(card.name, card.input, result.isError);
     working("Thinking");
     tui.requestRender();
   };
@@ -346,6 +358,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     // With motion on the line is redrawn often enough for the light to cross it and for running tools to pulse.
     steps = 0;
     meter.reset();
+    panel.reset();
     setEdge((text) => comet(text));
     ticker = setInterval(() => working(), motion() ? 60 : 1000);
     terminal.setProgress(true);
@@ -403,6 +416,11 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       tui.requestRender(true);
     },
     mode: () => mode,
+    look: (key, value) => {
+      const took = look(key, value);
+      tui.requestRender(true);
+      return took;
+    },
     setMode: (next) => {
       mode = session.approvals = next;
       refresh();
