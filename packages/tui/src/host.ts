@@ -72,6 +72,8 @@ export interface TuiHost {
   version: string;
   /** False when the user switched movement off. Unset means on where the terminal can show it. */
   animations?: boolean;
+  /** How the session looks: the colour theme, how edits are drawn, and when the task panel shows. */
+  look?: { theme?: string | undefined; diff?: string | undefined; panel?: string | undefined };
   /** A message to send as soon as the interface opens. */
   firstTask?: string;
   /** Set when the session continues a saved one. */

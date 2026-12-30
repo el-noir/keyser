@@ -56,8 +56,8 @@ export function shimmer(text: string, now: number = Date.now()): string {
     if (fullColour) {
       // From the resting grey-blue up to near white at the centre of the band.
       const glow = Math.max(0, 1 - distance / 5);
-      const mix = (from: number, to: number) => Math.round(from + (to - from) * glow);
-      out += `\x1b[38;2;${mix(130, 235)};${mix(140, 240)};${mix(170, 255)}m${letters[i]}`;
+      const mix = (channel: number) => Math.round(SHINE.from[channel]! + (SHINE.to[channel]! - SHINE.from[channel]!) * glow);
+      out += `\x1b[38;2;${mix(0)};${mix(1)};${mix(2)}m${letters[i]}`;
     } else {
       out += distance <= 1 ? `\x1b[1m${letters[i]}\x1b[22m` : `\x1b[2m${letters[i]}\x1b[22m`;
     }
@@ -73,8 +73,19 @@ export function arrived(born: number, ms: number, now: number = Date.now()): num
 
 const rgb = (c: readonly [number, number, number]) => `\x1b[38;2;${c[0]};${c[1]};${c[2]}m`;
 const blend = (from: readonly [number, number, number], to: readonly [number, number, number], t: number) => [0, 1, 2].map((i) => Math.round(from[i]! + (to[i]! - from[i]!) * t)) as unknown as [number, number, number];
-const REST = [88, 91, 112] as const;
-export const TONES = { work: [122, 162, 247], ok: [158, 206, 106], bad: [247, 118, 142] } as const;
+type Tone = readonly [number, number, number];
+const DEFAULT_TONES = { work: [122, 162, 247] as Tone, ok: [158, 206, 106] as Tone, bad: [247, 118, 142] as Tone };
+let REST: Tone = [88, 91, 112];
+/** The band of light on the working line: what the letters rest at and what they brighten to. */
+let SHINE: { from: Tone; to: Tone } = { from: [130, 140, 170], to: [235, 240, 255] };
+export let TONES: { work: Tone; ok: Tone; bad: Tone } = DEFAULT_TONES;
+
+/** Gives the moving lights a theme's colours, or the usual ones back when given nothing. */
+export function setTones(tones: { rest: Tone; work: Tone; ok: Tone; bad: Tone } | undefined): void {
+  REST = tones ? (tones.rest.map((v) => Math.round(v * 0.75)) as unknown as Tone) : [88, 91, 112];
+  SHINE = tones ? { from: tones.rest, to: tones.work } : { from: [130, 140, 170], to: [235, 240, 255] };
+  TONES = tones ? { work: tones.work, ok: tones.ok, bad: tones.bad } : DEFAULT_TONES;
+}
 
 /**
  * A light that travels along a line, such as the edge of the typing box, with a tail behind it. It says "the agent

@@ -12,6 +12,9 @@
 | `lsp` | `on`, `off` | Whether language servers may start, for type errors after edits and the `lsp` tool. Unset: yes inside the sandbox, otherwise after asking once per project. See [Code checks and helpers](code.md) |
 | `budget` | US dollars, such as `0.50` | The most one task may cost. See [Proof, undo and replay](proof.md#a-budget-for-each-task) |
 | `animations` | `on`, `off` | Whether the interface moves: the spinner, the light across the working line, the welcome card arriving. On unless set to `off`. Also off when `NO_MOTION` or `KEYSER_NO_MOTION` is set, in CI, and when output is not a terminal |
+| `theme` | `terminal`, `night`, `ember`, `ocean`, `daylight`, `mono` | The colours of the interface. `terminal` follows your terminal's own palette; the named themes need a terminal that shows full colour |
+| `diff` | `auto`, `split`, `inline` | How an edit is drawn: old beside new, old above new, or beside when the window is wide enough |
+| `panel` | `auto`, `on`, `off` | The panel of changed files, plan and proof while the agent works. `auto` shows it once there is something in it |
 | `web` | `on`, `off` | Whether the agent may search the web and read pages. On unless set to `off`. See [The web](web.md) |
 
 ```sh
