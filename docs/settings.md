@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `model` | `<provider>/<model>` | The default model, used when `--model` is not given |
 | `sandbox` | `auto`, `on`, `off` | The default for `--sandbox`. See [Sandbox](sandbox.md) |
+| `approvals` | `ask`, `auto-edit`, `full-auto` | When a session asks before the agent acts. See [The session](session.md) |
 
 ```sh
 ah config set model anthropic/claude-opus-5-6
@@ -26,7 +27,7 @@ The first of these that sets a value wins:
 
 The project is the folder that holds `.git`, so the files are found from any subfolder.
 
-A project file may set `sandbox` to `on`, and nothing looser. A repository you cloned cannot switch your sandbox
+A project file may set `sandbox` to `on` and `approvals` to `ask`, and nothing looser. A repository you cloned cannot switch your sandbox
 off: only a flag or your own file can.
 
 ## Your folder

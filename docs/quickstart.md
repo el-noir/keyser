@@ -45,7 +45,8 @@ Run `ah setup` to change any of it later.
 | `ah init` | Have the agent write `AGENTS.md` for this project |
 | `ah doctor` | Check the install and say how to fix what is wrong |
 
-Inside a session, `/help` lists the commands and `/exit` leaves. Sessions are saved as you go.
+Inside a session, `/help` lists the commands and `/quit` leaves. Sessions are saved as you go.
+[The session](session.md) covers the keys, the commands and when the agent asks before acting.
 
 `--model <provider>/<model>` uses another model for one run. `ah --help` lists every flag.
 
