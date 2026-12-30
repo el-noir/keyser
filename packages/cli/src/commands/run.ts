@@ -1,5 +1,5 @@
-// `ah run`: one task, headless. It never asks a question and never reads stdin. This is the command the rig measures.
-import { withSession } from "../session.ts";
+// `ah run` and `ah -p`: one task, headless. It never asks a question and never reads stdin. This is the command the rig measures.
+import { withSession } from "../session/open.ts";
 import { UsageError } from "../usage.ts";
 
 export function run(args: string[]): Promise<number> {

@@ -1,0 +1,147 @@
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { data, tmp } from "../../core/test/helpers.ts";
+import { moveOldHome } from "../src/config/home.ts";
+import { loadSettings, saveUserSetting } from "../src/config/settings.ts";
+import { listSessions, saveSession, sessionsDir } from "../src/session/store.ts";
+
+const AH = join(import.meta.dir, "..", "bin", "ah");
+
+/** A stand-in provider: lists two models and answers every chat request with the same words. */
+function lab(models = ["model-a", "model-b"]) {
+  const bodies: { messages: { role: string; content: string }[]; model: string }[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      if (req.method === "GET") return Response.json({ data: models.map((id) => ({ id })) });
+      bodies.push((await req.json()) as (typeof bodies)[number]);
+      const reply = [
+        data({ choices: [{ delta: { content: `reply ${bodies.length}` }, finish_reason: "stop" }] }),
+        data({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } }),
+      ];
+      return new Response(reply.join(""), { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, bodies, stop: () => server.stop(true) };
+}
+
+let server: ReturnType<typeof lab> | undefined;
+afterEach(() => { server?.stop(); server = undefined; });
+
+async function ah(args: string[], cwd: string, home: string, input?: string) {
+  const proc = Bun.spawn([AH, ...args], { cwd, stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH!, HOME: home, AH_HOME: home } });
+  if (input !== undefined && typeof proc.stdin !== "number") {
+    proc.stdin!.write(input);
+    proc.stdin!.end();
+  }
+  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  return { stdout, stderr, code };
+}
+
+test("a flag-free first run: setup saves a tested default, then sessions open, save and continue", async () => {
+  const home = tmp();
+  const project = tmp();
+  server = lab();
+  writeFileSync(join(home, "providers.json"), JSON.stringify({ lab: { wire: "openai", baseUrl: server.url } }));
+
+  // Before setup, a session cannot start, and the message names the way out.
+  const before = await ah(["hello"], project, home);
+  expect(before.code).toBe(2);
+  expect(before.stderr).toContain("Run `ah setup`");
+
+  // Enter takes the first provider, which is the one that answers; "2" picks the second model.
+  const setup = await ah(["setup"], project, home, "\n2\n");
+  expect(setup.stderr).toContain("running on this machine");
+  expect(setup.stderr).toContain("It answered: reply 1");
+  expect(setup.code).toBe(0);
+  expect(JSON.parse(readFileSync(join(home, "config.json"), "utf8"))).toEqual({ model: "lab/model-b" });
+  expect(server.bodies[0]!.model).toBe("model-b");
+
+  const shown = await ah(["config"], project, home);
+  expect(shown.stdout).toMatch(/model\s+lab\/model-b\s+\(from .*config\.json\)/);
+  expect((await ah(["models"], project, home)).stdout).toBe("lab/model-a\nlab/model-b\n");
+
+  // No --model anywhere from here on.
+  const first = await ah(["remember", "the", "word", "kiwi"], project, home);
+  expect(first.code).toBe(0);
+  expect(first.stderr).toContain("ah · lab/model-b");
+  expect(first.stderr).toContain("reply 2");
+  expect(listSessions(project, { AH_HOME: home }).map((s) => s.title)).toEqual(["remember the word kiwi"]);
+
+  const next = await ah(["-c"], project, home, "which word?\n");
+  expect(next.code).toBe(0);
+  expect(next.stderr).toContain('Continuing "remember the word kiwi"');
+  const sent = server.bodies[2]!.messages.filter((m) => m.role !== "system").map((m) => m.content);
+  expect(sent).toEqual(["remember the word kiwi", "reply 2", "which word?"]);
+  // Continuing adds to the same session instead of starting another.
+  expect(readdirSync(sessionsDir(project, { AH_HOME: home }))).toHaveLength(1);
+
+  const once = await ah(["-p", "one question"], project, home);
+  expect(once.stdout).toBe("reply 4\n");
+
+  const doctor = await ah(["doctor"], project, home);
+  expect(doctor.stdout).toContain("default model lab/model-b");
+  expect(doctor.stdout).toContain("lab: no key needed, and it answered");
+  expect(doctor.stdout).toContain("Everything needed is in place.");
+  expect(doctor.code).toBe(0);
+}, 60_000);
+
+test("ah doctor names each problem and its fix", async () => {
+  const home = tmp();
+  const none = await ah(["doctor", "--offline"], home, home);
+  expect(none.code).toBe(1);
+  expect(none.stdout).toContain("no default model is chosen");
+  expect(none.stdout).toContain("Fix: run `ah setup`");
+
+  expect((await ah(["config", "set", "model", "groq/some-model"], home, home)).code).toBe(0);
+  const noKey = await ah(["doctor", "--offline"], home, home);
+  expect(noKey.stdout).toContain("groq: no key (GROQ_API_KEY)");
+  expect(noKey.stdout).toContain("Fix: run `ah login groq`");
+  expect((await ah(["config", "set", "sandbox", "sometimes"], home, home)).stderr).toContain("must be auto, on or off");
+}, 30_000);
+
+test("settings: project files override the user's, but cannot switch the sandbox off", () => {
+  const home = tmp();
+  const project = tmp();
+  const env = { AH_HOME: home };
+  mkdirSync(join(project, ".git"));
+  mkdirSync(join(project, ".ah"));
+  mkdirSync(join(project, "src"));
+  saveUserSetting("model", "anthropic/user-model", env);
+  saveUserSetting("sandbox", "on", env);
+  writeFileSync(join(project, ".ah", "config.json"), JSON.stringify({ model: "openai/team-model", sandbox: "off" }));
+
+  // Found from a subfolder, through the project root.
+  const loaded = loadSettings(join(project, "src"), env);
+  expect(loaded.values).toEqual({ model: "openai/team-model", sandbox: "on" });
+  expect(loaded.sources.model).toBe(join(project, ".ah", "config.json"));
+  expect(loaded.warnings[0]).toContain("is ignored");
+
+  writeFileSync(join(project, ".ah", "config.local.json"), JSON.stringify({ model: "groq/my-model" }));
+  expect(loadSettings(project, env).values.model).toBe("groq/my-model");
+  expect(loadSettings(project, { ...env, AH_MODEL: "xai/env-model" }).values.model).toBe("xai/env-model");
+
+  writeFileSync(join(project, ".ah", "config.json"), JSON.stringify({ colour: "blue" }));
+  expect(() => loadSettings(project, env)).toThrow('unknown setting "colour"');
+});
+
+test("the old settings folder moves to ~/.ah once", () => {
+  const home = tmp();
+  mkdirSync(join(home, ".agent-harness"));
+  writeFileSync(join(home, ".agent-harness", "auth.json"), "{}");
+  expect(moveOldHome({ AH_HOME: "/elsewhere" }, home)).toBeUndefined();
+  expect(moveOldHome({}, home)).toContain("moved your settings and keys");
+  expect(existsSync(join(home, ".ah", "auth.json"))).toBe(true);
+  expect(moveOldHome({}, home)).toBeUndefined();
+});
+
+test("sessions list newest first and skip damaged files", () => {
+  const env = { AH_HOME: tmp() };
+  const base = { cwd: "/work/app", model: "p/m", messages: [{ role: "user" as const, text: "hi" }] };
+  saveSession({ ...base, id: "a", updated: "2026-01-01T00:00:00Z", title: "older" }, env);
+  saveSession({ ...base, id: "b", updated: "2026-01-02T00:00:00Z", title: "newer" }, env);
+  writeFileSync(join(sessionsDir("/work/app", env), "broken.json"), "{");
+  expect(listSessions("/work/app", env).map((s) => s.title)).toEqual(["newer", "older"]);
+  expect(listSessions("/work/other", env)).toEqual([]);
+});

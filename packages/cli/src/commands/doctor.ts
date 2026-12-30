@@ -1,0 +1,90 @@
+// `ah doctor`: checks the install and says how to fix what is wrong. `ah models` lives here too, as both ask the provider.
+import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
+import { loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
+import { projectInstructions } from "@agent-harness/core/prompt.ts";
+import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
+import { createSandbox } from "@agent-harness/core/sandbox.ts";
+import { loadSettings } from "../config/settings.ts";
+import { listModels } from "../models.ts";
+import { UsageError } from "../usage.ts";
+import { providerStatus } from "./accounts.ts";
+
+export async function models(args: string[]): Promise<number> {
+  const providers = loadProviders();
+  const name = args[0] ?? loadSettings(process.cwd()).values.model?.split("/")[0];
+  const entry = name ? providers[name] : undefined;
+  if (!name || !entry) throw new UsageError(`Name a provider: ah models <provider>. Providers: ${Object.keys(providers).join(", ")}.`);
+  for (const id of await listModels(entry, resolveCredentials(name, entry))) process.stdout.write(`${name}/${id}\n`);
+  return 0;
+}
+
+export async function doctor(args: string[], version: string): Promise<number> {
+  const offline = args.includes("--offline");
+  const cwd = process.cwd();
+  let problems = 0;
+  const ok = (text: string) => process.stdout.write(`  ok       ${text}\n`);
+  const note = (text: string) => process.stdout.write(`  note     ${text}\n`);
+  const problem = (text: string, fix: string) => {
+    problems++;
+    process.stdout.write(`  PROBLEM  ${text}\n           Fix: ${fix}\n`);
+  };
+
+  ok(`ah ${version} on ${process.platform} ${process.arch}, Bun ${process.versions.bun ?? "unknown"}`);
+
+  const home = homeDir();
+  try {
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    accessSync(home, constants.W_OK);
+    ok(`settings folder ${home} is writable`);
+  } catch {
+    problem(`cannot write to ${home}`, `make it writable, or set AH_HOME to a folder that is`);
+  }
+
+  let model: string | undefined;
+  try {
+    const settings = loadSettings(cwd);
+    for (const warning of settings.warnings) note(warning);
+    model = settings.values.model;
+    if (model) ok(`default model ${model} (from ${settings.sources.model})`);
+    else problem("no default model is chosen", "run `ah setup`");
+  } catch (err) {
+    problem(err instanceof Error ? err.message : String(err), "correct or delete that file");
+  }
+
+  if (model) {
+    try {
+      const providers = loadProviders();
+      const target = resolveModel(model, loadBuiltinProfiles(), providers);
+      const status = providerStatus(target.provider, target.entry);
+      if (!status.ready) {
+        problem(`${target.provider}: ${status.text}`, `run \`ah login ${target.provider}\``);
+      } else if (offline) {
+        ok(`${target.provider}: ${status.text} (not tested, --offline)`);
+      } else {
+        try {
+          const ids = await listModels(target.entry, resolveCredentials(target.provider, target.entry));
+          ok(`${target.provider}: ${status.text}, and it answered`);
+          if (ids.length && !ids.includes(target.model)) note(`${target.provider} does not list a model called "${target.model}". \`ah models ${target.provider}\` shows what it serves.`);
+        } catch (err) {
+          problem(`${target.provider} did not answer: ${err instanceof Error ? err.message : String(err)}`, `check the key with \`ah login ${target.provider}\`, and your network`);
+        }
+      }
+    } catch (err) {
+      problem(err instanceof Error ? err.message : String(err), "run `ah setup` to pick a model again");
+    }
+  }
+
+  const sandbox = createSandbox({ mode: "auto", cwd, allowNet: false, extraWritable: [] });
+  if (sandbox.backend === "none") note("no command sandbox works here (bubblewrap on Linux, sandbox-exec on macOS). File writes are still limited to the project folder; commands are not. Inside a container this is expected.");
+  else ok(`command sandbox: ${sandbox.backend}`);
+
+  const instructions = [...projectInstructions(cwd, home).matchAll(/<project-instructions file="([^"]+)">/g)].map((m) => m[1]);
+  if (instructions.length) ok(`instructions read here: ${instructions.join(", ")}`);
+  else note(`no AGENTS.md here. \`ah init\` writes one for this project.`);
+
+  if (!existsSync(cwd)) problem("the current folder no longer exists", "cd to your project");
+  note(process.stdin.isTTY ? "running in a terminal" : "input is not a terminal, so setup questions cannot be asked here");
+
+  process.stdout.write(problems ? `\n${problems} problem${problems === 1 ? "" : "s"} found.\n` : "\nEverything needed is in place.\n");
+  return problems ? 1 : 0;
+}

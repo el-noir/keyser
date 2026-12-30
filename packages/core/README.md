@@ -12,7 +12,7 @@ Using the agent is covered in [`docs/`](../../docs/quickstart.md).
 
 ## What is in the trace
 
-Every run writes a trace directory (`--trace-dir`, default `~/.agent-harness/traces/<time>`):
+Every run writes a trace directory (`--trace-dir`, default `~/.ah/traces/<time>`):
 
 - `summary.json` is rewritten after every model call, so a run killed from outside still leaves its token
   counts. `stop` is `running`, `done`, `max_turns`, `max_cost`, `refusal`, `aborted` or `error`.
