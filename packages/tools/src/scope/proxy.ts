@@ -5,14 +5,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { EvidenceLog } from "./evidence.ts";
 import { inScope, type Scope } from "./scope.ts";
 
 const HEAD_LIMIT = 64 * 1024;
-
-/** The program run inside the command sandbox to carry connections out to the proxy. */
-export const BRIDGE = fileURLToPath(new URL("./bridge.ts", import.meta.url));
 
 export interface ScopeProxy {
   /** A unix socket, for the bridge inside the command sandbox. Undefined on Windows. */

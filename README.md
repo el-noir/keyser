@@ -68,7 +68,7 @@ palette. [The session](docs/session.md) describes every key and command.
 | [`packages/tools/`](packages/tools) | Tools beyond the engine's five: web search and page reading, questions to the user, task lists, background commands, MCP servers, skills, the browser, language servers and helper agents. Kept out of the engine so its line budget holds |
 | [`packages/cli/`](packages/cli) | The `keyser` command, one file per command |
 | [`packages/tui/`](packages/tui) | The full-screen session: transcript, composer, slash commands, approvals |
-| [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md), [the web](docs/web.md), [questions, task lists and background commands](docs/work.md), [MCP servers and skills](docs/mcp.md), [the browser](docs/browser.md), [code checks and helpers](docs/code.md) |
+| [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md), [the web](docs/web.md), [questions, task lists and background commands](docs/work.md), [MCP servers and skills](docs/mcp.md), [the browser](docs/browser.md), [proof, undo and replay](docs/proof.md), [security testing](docs/security-testing.md), [code checks and helpers](docs/code.md) |
 | [`scripts/`](scripts) | Source install, the release build and the engine's line budget |
 | [`rig/`](rig) | The measuring rig: task sets, baseline agents, scoring report |
 

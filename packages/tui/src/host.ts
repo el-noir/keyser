@@ -115,7 +115,7 @@ export interface TuiHost {
   /** Turns test-first proof on or off for the runs that follow. */
   failFirst?: (on: boolean) => void;
   /** The proof receipt of the run that just ended, as labelled rows. Undefined when the run changed nothing. */
-  receipt?: () => { proved: boolean; rows: { label: string; lines: string[] }[]; markdown: string } | undefined;
+  receipt?: () => { proved: boolean; /** True only when a test was seen failing before the change and passing after it. */ testFirst?: boolean; rows: { label: string; lines: string[] }[]; markdown: string } | undefined;
   /** Writes the session as one web page that plays it back, and returns the file's path. */
   replay?: (path?: string) => string;
   /** The security engagement the session is held to: its details, and its findings so far. Absent when the folder has none. */

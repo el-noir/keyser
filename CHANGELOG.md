@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A proof receipt after every task that changed files, built from the trace: what changed, and which command
+  failed before the change and passed after it. `keyser receipt` prints it, also as Markdown or JSON.
+- `keyser fix`, `/fix` and `--fail-first`: a bug fix is accepted only when a test was seen failing first.
+- `/undo` now covers the whole folder, including what commands changed. `/redo` and `/rewind` are new.
+- `keyser replay` and `/replay` save a session as one web page that plays it back.
+- Security engagements for authorised testing: `keyser scope` holds sessions to the targets you name, findings
+  are confirmed by re-running their proof against a control, and `keyser report` and `keyser evidence` write up
+  and check what was sent. See `docs/security-testing.md`.
+
 ## 0.1.0
 
 The greatest trick an agent ever pulled was making your bugs disappear.

@@ -2,12 +2,27 @@
 // connection to the scope proxy's socket outside, which is the only way out.
 import { connect, createServer } from "node:net";
 
-const [socketPath, port] = [process.argv[2]!, Number(process.argv[3])];
-createServer((client) => {
-  const out = connect(socketPath);
-  const drop = () => { client.destroy(); out.destroy(); };
-  client.on("error", drop);
-  out.on("error", drop);
-  client.pipe(out);
-  out.pipe(client);
-}).listen(port, "127.0.0.1");
+export function runBridge(socketPath: string, port: number): void {
+  createServer((client) => {
+    const out = connect(socketPath);
+    const drop = () => { client.destroy(); out.destroy(); };
+    client.on("error", drop);
+    out.on("error", drop);
+    client.pipe(out);
+    out.pipe(client);
+  }).listen(port, "127.0.0.1");
+}
+
+/** The word that asks the program to run as the bridge. The command line understands it and nothing else uses it. */
+export const BRIDGE_WORD = "__scope-bridge";
+
+/**
+ * How to start the bridge: this same program again, asked to be the bridge. The built program carries no source
+ * files to point at, so it is never started from a file of its own on disk.
+ */
+export function bridgeCommand(socketPath: string, port: number): string[] {
+  const built = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(Bun.main);
+  return [process.execPath, ...(built ? [] : [Bun.main]), BRIDGE_WORD, socketPath, String(port)];
+}
+
+if (import.meta.main) runBridge(process.argv[2]!, Number(process.argv[3]));

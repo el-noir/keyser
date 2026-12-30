@@ -8,11 +8,11 @@ import { exec } from "@agent-harness/core/tools/bash.ts";
 import type { Profile } from "@agent-harness/core/profile.ts";
 import { EvidenceLog, verifyEvidence } from "../src/scope/evidence.ts";
 import { checkExpectation, findingTool, judge, loadFindings, type Finding } from "../src/scope/findings.ts";
-import { BRIDGE, parseHead, startScopeProxy } from "../src/scope/proxy.ts";
+import { parseHead, startScopeProxy } from "../src/scope/proxy.ts";
 import { reportHtml, reportMarkdown, reportSarif } from "../src/scope/report.ts";
 import { covers, inScope, loadScope, parseTarget, saveScope, scopePrompt, type Scope } from "../src/scope/scope.ts";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "ah-scope-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "keyser-scope-"));
 const scopeOf = (targets: string[], extra: Partial<Scope> = {}): Scope => ({ name: "Lab test", targets: targets.map(parseTarget), authorizedBy: "Jane Doe, owner", rules: [], ratePerSecond: 200, active: true, created: "2027-01-01T00:00:00.000Z", ...extra });
 
 describe("what counts as in scope", () => {
@@ -211,7 +211,7 @@ describe.skipIf(detectBackend() !== "bwrap")("the lock on commands, under bubble
     const cwd = join(tmp(), "work");
     mkdirSync(cwd);
     const proxy = await startScopeProxy(() => scopeOf([`127.0.0.1:${lab.port}`]));
-    const sandbox = { ...createSandbox({ mode: "on", cwd, backend: "bwrap" }), via: { socket: proxy.socket!, port: proxy.port, helper: [process.execPath, BRIDGE, proxy.socket!, String(proxy.port)] } };
+    const sandbox = { ...createSandbox({ mode: "on", cwd, backend: "bwrap" }), via: { socket: proxy.socket!, port: proxy.port, helper: [process.execPath, join(import.meta.dir, "../src/scope/bridge.ts"), proxy.socket!, String(proxy.port)] } };
     const full = (command: string) => exec(command, { cwd, timeoutMs: 30_000, cap: 10_000, sandbox });
     const run = async (command: string) => (await full(command)).output;
     try {

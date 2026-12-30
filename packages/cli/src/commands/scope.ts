@@ -21,7 +21,7 @@ export function engagementFiles(cwd: string, home = homeDir()) {
 }
 
 const HOW = `Set one up with:
-  scope set --name "Acme web test" --target app.acme.test --target 10.0.0.0/24 --authorized-by "Jane Doe, CTO of Acme, signed 12 May"
+  keyser scope set --name "Acme web test" --target app.acme.test --target 10.0.0.0/24 --authorized-by "Jane Doe, CTO of Acme, signed 12 May"
 Optional: --from and --until (dates or times), --rule "no testing of /payments" (repeatable), --rate 20 (requests a second).`;
 
 const when = (text: string | undefined, flag: string) => {
@@ -55,7 +55,7 @@ export async function scope(args: string[]): Promise<number> {
       return 0;
     }
     say(describeScope(current).join("\n"));
-    say(current.active ? "\nSessions in this folder are held to these targets. Switch it off with: scope off" : "\nSwitched off: sessions here run as usual. Switch it back on with: scope on");
+    say(current.active ? "\nSessions in this folder are held to these targets. Switch it off with: keyser scope off" : "\nSwitched off: sessions here run as usual. Switch it back on with: keyser scope on");
     return 0;
   }
   if (action === "set") {
@@ -76,7 +76,7 @@ export async function scope(args: string[]): Promise<number> {
   if (!current) throw new UsageError(`No security engagement is set for this folder.\n\n${HOW}`);
   if (action === "add") {
     const list = targets();
-    if (!list.length) throw new UsageError("Name the targets to add: scope add <host> [<host> ...]");
+    if (!list.length) throw new UsageError("Name the targets to add: keyser scope add <host> [<host> ...]");
     const known = new Set(current.targets.map(targetText));
     saveScope(files.scope, { ...current, targets: [...current.targets, ...list.filter((t) => !known.has(targetText(t)))] });
     say(`Targets are now: ${[...known, ...list.map(targetText).filter((t) => !known.has(t))].join(", ")}`);
@@ -92,7 +92,7 @@ export async function scope(args: string[]): Promise<number> {
     say(`Removed the engagement "${current.name}" from this folder. Its findings and evidence stay in ${files.dir}`);
     return 0;
   }
-  throw new UsageError(`There is no "scope ${action}". Use: scope, scope set, scope add, scope on, scope off, scope clear.`);
+  throw new UsageError(`There is no "scope ${action}". Use: keyser scope, then set, add, on, off or clear.`);
 }
 
 export async function findings(args: string[]): Promise<number> {
@@ -128,7 +128,7 @@ export async function report(args: string[], version: string): Promise<number> {
   if (!current) throw new UsageError(`No security engagement is set for this folder, so there is nothing to report.\n\n${HOW}`);
   const format = values.format ?? (values.output?.split(".").pop() ?? "md");
   if (!FORMATS.includes(format)) throw new UsageError(`--format must be one of: ${FORMATS.join(", ")}.`);
-  const input: ReportInput = { scope: current, findings: loadFindings(files.findings), evidence: verifyEvidence(files.evidence), evidenceFile: files.evidence, tool: `agent-harness ${version}`.trim() };
+  const input: ReportInput = { scope: current, findings: loadFindings(files.findings), evidence: verifyEvidence(files.evidence), evidenceFile: files.evidence, tool: `keyser ${version}`.trim() };
   const file = resolve(cwd, values.output ?? `security-report.${format}`);
   if (format === "pdf") {
     // The installed browser prints the page; nothing else on the machine is needed.

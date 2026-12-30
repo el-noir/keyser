@@ -33,7 +33,8 @@ import { SnapshotStore } from "@agent-harness/tools/snapshots.ts";
 import { buildReceipt, readTrace, saveReceipt, type Receipt } from "../receipt.ts";
 import { EvidenceLog } from "@agent-harness/tools/scope/evidence.ts";
 import { findingTool, loadFindings } from "@agent-harness/tools/scope/findings.ts";
-import { BRIDGE, startScopeProxy } from "@agent-harness/tools/scope/proxy.ts";
+import { bridgeCommand } from "@agent-harness/tools/scope/bridge.ts";
+import { startScopeProxy } from "@agent-harness/tools/scope/proxy.ts";
 import { describeScope, inScope, loadScope, scopePrompt, targetText } from "@agent-harness/tools/scope/scope.ts";
 import { proxyEnv } from "@agent-harness/core/sandbox.ts";
 import { setCommandEnv } from "@agent-harness/core/tools/bash.ts";
@@ -63,7 +64,7 @@ export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): stri
   return "Unverified: files were changed and nothing was run afterwards to prove they work.";
 }
 
-/** What a session needs from whatever does the work: ah's own agent, or a stand-in that runs another program. */
+/** What a session needs from whatever does the work: keyser's own agent, or a stand-in that runs another program. */
 export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string; compact?: Agent["compact"]; rewindTo?: Agent["rewindTo"] };
 
 /** What the session shows and asks. The plain printer is the default; the terminal interface replaces these. */
@@ -379,7 +380,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         scopeLocked = confined;
         // Inside a sandbox the proxy is the only way out. Without one, commands are only pointed at it, which a
         // program can ignore, so the session says plainly that the lock is not in force for commands.
-        if (confined) sandbox.via = { socket: scopeProxy.socket ?? "", port: scopeProxy.port, helper: [process.execPath, BRIDGE, scopeProxy.socket ?? "", String(scopeProxy.port)] };
+        if (confined) sandbox.via = { socket: scopeProxy.socket ?? "", port: scopeProxy.port, helper: bridgeCommand(scopeProxy.socket ?? "", scopeProxy.port) };
         else setCommandEnv(proxyEnv(scopeProxy.port));
       }
       // Where nothing holds the server and nobody can be asked, it is used only if the user already said yes.
@@ -484,11 +485,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   if (engagement) {
     evidence?.add("start", { engagement: engagement.name, targets: engagement.targets.map(targetText), model: firstModel, locked: scopeLocked });
     const open = inScope(engagement, engagement.targets[0]!.host, engagement.targets[0]!.port ?? 443);
-    if (!open.ok) err(`ah: ${open.why}, so no target can be reached now. See: ah scope\n`);
-    if (first.ownRules) err("ah: the security engagement is NOT in force: another program does the work under its own rules.\n");
-    else if (!scopeLocked) err(`ah: commands are not sandboxed in this session, so they are only pointed at the scope proxy and a program can ignore it. The browser is held to the targets. With the sandbox on, on Linux with bubblewrap or on macOS, commands are locked too.\n`);
+    if (!open.ok) err(`keyser: ${open.why}, so no target can be reached now. See: keyser scope\n`);
+    if (first.ownRules) err("keyser: the security engagement is NOT in force: another program does the work under its own rules.\n");
+    else if (!scopeLocked) err(`keyser: commands are not sandboxed in this session, so they are only pointed at the scope proxy and a program can ignore it. The browser is held to the targets. With the sandbox on, on Linux with bubblewrap or on macOS, commands are locked too.\n`);
   }
-  if (effortNote) err(`ah: ${effortNote}\n`);
+  if (effortNote) err(`keyser: ${effortNote}\n`);
 
   const session: Session = {
     id,
@@ -556,7 +557,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       const text = (at && sentAt.get(at)) ?? at?.label ?? "";
       return { ...rewindTo(store, session.agent, point), text };
     },
-    snapshotNote: () => (session.ownRules ? "Claude Code does the work here under its own rules, so ah recorded nothing to go back to." : store ? store.broken : "git is not installed, so only edits made with the agent's file tools can be undone, not what its commands changed."),
+    snapshotNote: () => (session.ownRules ? "Claude Code does the work here under its own rules, so keyser recorded nothing to go back to." : store ? store.broken : "git is not installed, so only edits made with the agent's file tools can be undone, not what its commands changed."),
     moveHistory: (from, to) => {
       if (stores.has(from)) stores.set(to, stores.get(from));
     },

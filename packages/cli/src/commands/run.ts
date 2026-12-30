@@ -9,8 +9,8 @@ export function run(args: string[]): Promise<number> {
     if (!task?.trim()) throw new UsageError("Give the task with --prompt-file or --prompt.");
     const result = await agent.run(withInstructions(task));
     endLine();
-    if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
-    if (result.unverified) process.stderr.write(`ah: ${unverifiedLine(result.unverified)}\n`);
+    if (result.error) process.stderr.write(`keyser: ${result.status}: ${result.error}\n`);
+    if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
     // What changed and what shows it works, from the run's own trace. Saved beside it as receipt.json and receipt.md.
     const receipt = session.receipt();
     if (receipt) err(`${receiptText(receipt)}\n`);

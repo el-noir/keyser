@@ -4,25 +4,25 @@ export class UsageError extends Error {}
 export const USAGE = `keyser, a coding agent for your terminal.
 
 Start working:
-  ah                          Open a session in this folder (asks a few setup questions the first time)
-  ah "fix the failing test"   Open a session with a first message
-  ah -c                       Continue the last session in this folder
-  ah -r                       Pick an earlier session to resume
-  ah -p "explain this file"   Answer once and exit, for scripts
-  ah run --prompt-file <path> The same from a file; never asks, never reads stdin
-  ah fix "the bug"            Fix a bug test-first: a test must fail before the change and pass after it
+  keyser                          Open a session in this folder (asks a few setup questions the first time)
+  keyser "fix the failing test"   Open a session with a first message
+  keyser -c                       Continue the last session in this folder
+  keyser -r                       Pick an earlier session to resume
+  keyser -p "explain this file"   Answer once and exit, for scripts
+  keyser run --prompt-file <path> The same from a file; never asks, never reads stdin
+  keyser fix "the bug"            Fix a bug test-first: a test must fail before the change and pass after it
 
 Proof and history:
-  ah receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
-  ah replay [-o file.html]    Save the last session here as one web page that plays it back, to share
+  keyser receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
+  keyser replay [-o file.html]    Save the last session here as one web page that plays it back, to share
 
 Security testing, for systems you have permission to test:
-  ah scope                    Show this folder's engagement: the targets, the dates, who gave permission
-  ah scope set --target <host> --authorized-by "<who>"   Hold sessions here to these targets (see: ah scope set)
-  ah scope add|on|off|clear   Add targets, switch the engagement off and on, or remove it
-  ah findings                 List findings: confirmed ones had their proof re-run by ah itself
-  ah report [-f md|html|pdf|sarif]   Write the engagement report
-  ah evidence                 Check the log of everything that was sent, and that nobody changed it
+  keyser scope                    Show this folder's engagement: the targets, the dates, who gave permission
+  keyser scope set ...            Hold sessions here to named targets: --target <host> --authorized-by "<who>"
+  keyser scope add|on|off|clear   Add targets, switch the engagement off and on, or remove it
+  keyser findings                 List findings: confirmed ones had their proof re-run by keyser itself
+  keyser report [-f <format>]     Write the engagement report: md, html, pdf or sarif
+  keyser evidence                 Check the log of everything that was sent, and that nobody changed it
 
 Set up:
   keyser setup                    Pick a provider, sign in, and choose a default model

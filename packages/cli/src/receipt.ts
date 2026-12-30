@@ -170,9 +170,12 @@ export function buildReceipt(events: TraceEvent[], files?: ReceiptFile[]): Recei
 
 const HEADLINE: Record<Receipt["result"], string> = {
   "fail-first": "PROVED, test first",
-  proved: "PROVED",
+  proved: "CHECKED",
   unverified: "NOT PROVED",
 };
+
+/** The middle result says only what was seen: something passed afterwards. Nothing was seen failing first, so it is not called proof. */
+const checkedNote = (r: Receipt) => (r.check?.after === "passed" ? "the check command passed after the change" : "a command passed after the last change, but no test was seen failing first");
 
 const short = (command: string, max = 90) => {
   const line = command.replace(/\s+/g, " ");
@@ -186,7 +189,7 @@ const usage = (r: Receipt) => `${r.costUsd === null ? "cost unknown" : `$${r.cos
 /** The receipt as rows of label and text, for a terminal. */
 export function receiptRows(r: Receipt): { label: string; lines: string[] }[] {
   const rows: { label: string; lines: string[] }[] = [];
-  rows.push({ label: "Result", lines: [r.why ? `${HEADLINE[r.result]}: ${r.why}` : HEADLINE[r.result]] });
+  rows.push({ label: "Result", lines: [r.why ? `${HEADLINE[r.result]}: ${r.why}` : r.result === "proved" ? `${HEADLINE.proved}: ${checkedNote(r)}` : HEADLINE[r.result]] });
   const shown = r.files.slice(0, 8).map(fileLine);
   rows.push({ label: "Changed", lines: [...shown, ...(r.files.length > 8 ? [`… and ${r.files.length - 8} more`] : [])] });
   if (r.proof) rows.push({ label: "Proof", lines: [short(r.proof.command), `before the change: failed (step ${r.proof.failedAt})`, `after the change:  passed (step ${r.proof.passedAt})`] });
@@ -205,7 +208,7 @@ export function receiptText(r: Receipt): string {
 
 /** The receipt as Markdown, to paste into a pull request. */
 export function receiptMarkdown(r: Receipt): string {
-  const out = [`### Proof receipt: ${HEADLINE[r.result]}${r.why ? ` (${r.why})` : ""}`, "", `**Task:** ${r.task}`, "", "**Changed**", "", ...r.files.map((f) => `- \`${f.path}\` ${f.status}${f.added || f.removed ? ` (+${f.added ?? 0} -${f.removed ?? 0})` : ""}`), ""];
+  const out = [`### Proof receipt: ${HEADLINE[r.result]}${r.why ? ` (${r.why})` : r.result === "proved" ? ` (${checkedNote(r)})` : ""}`, "", `**Task:** ${r.task}`, "", "**Changed**", "", ...r.files.map((f) => `- \`${f.path}\` ${f.status}${f.added || f.removed ? ` (+${f.added ?? 0} -${f.removed ?? 0})` : ""}`), ""];
   if (r.proof) out.push("**Proof**", "", "```", `$ ${r.proof.command}`, "```", "", `- Before the change: **failed** (step ${r.proof.failedAt})`, "", "  ```", ...r.proof.failure.split("\n").map((l) => `  ${l}`), "  ```", `- After the change: **passed** (step ${r.proof.passedAt})`, "");
   if (r.check) out.push(`**Check:** \`${r.check.command}\` ${r.check.before ? `was ${r.check.before} before and ` : ""}${r.check.after} after, run by the harness (${r.check.seconds.toFixed(1)}s)`, "");
   if (r.ran.length) out.push("**Also ran**", "", ...r.ran.map((c) => `- ${c.passed ? "passed" : "**failed**"}: \`${c.command.replace(/\s+/g, " ")}\``), "");

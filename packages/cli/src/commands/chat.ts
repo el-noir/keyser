@@ -169,7 +169,7 @@ function full(session: Session, version: string): Promise<number> {
     failFirst: session.failFirst,
     receipt: () => {
       const receipt = session.receipt();
-      return receipt && { proved: receipt.result !== "unverified", rows: receiptRows(receipt), markdown: receiptMarkdown(receipt) };
+      return receipt && { proved: receipt.result !== "unverified", testFirst: receipt.result === "fail-first", rows: receiptRows(receipt), markdown: receiptMarkdown(receipt) };
     },
     replay: (path) => writeReplay(session.traceDir, resolve(session.cwd, path || `replay-${id.slice(0, 15)}.html`)),
     saveMode: (mode) => saveUserSetting("approvals", mode),
@@ -269,8 +269,8 @@ async function plain(session: Session): Promise<number> {
     endLine();
     saveSession({ id, cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
     if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
-    if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
-    if (result.unverified) process.stderr.write(`ah: ${unverifiedLine(result.unverified)}\n`);
+    if (result.error) process.stderr.write(`keyser: ${result.status}: ${result.error}\n`);
+    if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
     const receipt = session.receipt();
     if (receipt) err(`\n${receiptText(receipt)}\n`);
     return result.status !== "aborted";

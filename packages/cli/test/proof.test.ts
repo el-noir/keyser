@@ -7,7 +7,7 @@ import { buildReceipt, receiptMarkdown, receiptText, type TraceEvent } from "../
 import { redact, replayHtml, replaySteps } from "../src/replay.ts";
 import { redoStep, rewindPoints, rewindTo, undoStep } from "../src/session/history.ts";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "ah-proof-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "keyser-proof-"));
 let clock = 0;
 const ev = (type: string, data: Record<string, unknown> = {}): TraceEvent => ({ t: new Date(1_800_000_000_000 + clock++ * 1000).toISOString(), type, ...data });
 const call = (turn: number, name: string, input: Record<string, unknown>, failed = false, output = "") => [ev("model", { turn, text: "", tool_calls: [{ id: `c${turn}`, name, input }], usage: { input: 10, output: 2 } }), ev("tool", { turn, id: `c${turn}`, name, is_error: failed, output })];

@@ -1,5 +1,5 @@
 // Snapshots: the whole project folder is recorded before each step that can change it, so anything the agent did,
-// with its file tools or with a command, can be put back. The record is a git repository of ah's own, kept outside
+// with its file tools or with a command, can be put back. The record is a git repository of keyser's own, kept outside
 // the project. It never reads the project's git settings, so nothing in the folder can make it run a program.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -66,7 +66,7 @@ export class SnapshotStore {
     return spawnSync(
       "git",
       // Our own settings only: no monitors, hooks, filters or line-ending changes, and no cleanup that could drop a snapshot.
-      ["--git-dir", this.gitDir, "--work-tree", this.cwd, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "gc.auto=0", "-c", "core.quotepath=false", "-c", "user.name=ah", "-c", "user.email=ah@localhost", "-c", "commit.gpgsign=false", ...args],
+      ["--git-dir", this.gitDir, "--work-tree", this.cwd, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "gc.auto=0", "-c", "core.quotepath=false", "-c", "user.name=keyser", "-c", "user.email=keyser@localhost", "-c", "commit.gpgsign=false", ...args],
       { cwd: this.cwd, encoding: "utf8", timeout, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...(input === undefined ? {} : { input }), env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: this.globalConfig, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } },
     );
   }
@@ -93,7 +93,7 @@ export class SnapshotStore {
       const tree = this.must(["write-tree"]).trim();
       const commit = this.must(["commit-tree", tree, "-m", point.kind]).trim();
       const id = (this.points.at(-1)?.id ?? 0) + 1;
-      this.must(["update-ref", `refs/ah/${id}`, commit]);
+      this.must(["update-ref", `refs/keyser/${id}`, commit]);
       const snapshot: Snapshot = { id, kind: point.kind, label: point.label.trim().split("\n")[0]!.slice(0, 120), time: new Date().toISOString(), commit, ...(point.messages === undefined ? {} : { messages: point.messages }) };
       this.points.push(snapshot);
       this.save();

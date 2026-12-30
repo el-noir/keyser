@@ -1,4 +1,4 @@
-// `ah receipt` and `ah replay`: the proof of the last task in this folder, and a page that plays the session back.
+// `keyser receipt` and `keyser replay`: the proof of the last task in this folder, and a page that plays the session back.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";

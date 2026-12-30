@@ -303,7 +303,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const colour = receipt.proved ? green : yellow;
     const width = Math.max(...receipt.rows.map((r) => r.label.length));
     block = undefined;
-    insert(new Panel(colour(bold(receipt.proved ? "Receipt ✓" : "Receipt")), colour, () => receipt!.rows.flatMap((r) => r.lines.map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`))));
+    insert(new Panel(colour(bold(receipt.testFirst ?? receipt.proved ? "Receipt ✓" : "Receipt")), colour, () => receipt!.rows.flatMap((r) => r.lines.map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`))));
   };
 
   const send = async (text: string) => {

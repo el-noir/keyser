@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SnapshotStore } from "../src/snapshots.ts";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "ah-snap-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "keyser-snap-"));
 
 test("a restore puts back edited, deleted and new files, whoever changed them", () => {
   const cwd = tmp();

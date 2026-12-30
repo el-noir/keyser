@@ -9,6 +9,7 @@ import { mcp, skills } from "./commands/mcp.ts";
 import { run } from "./commands/run.ts";
 import { receipt, replay } from "./commands/proof.ts";
 import { evidence, findings, report, scope } from "./commands/scope.ts";
+import { BRIDGE_WORD, runBridge } from "@agent-harness/tools/scope/bridge.ts";
 import { setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
 import { loadSettings } from "./config/settings.ts";
@@ -121,7 +122,10 @@ async function main(argv: string[]): Promise<number> {
   return chat(argv, pkg.version);
 }
 
-if (import.meta.main) {
+// Inside the command sandbox of a security engagement the program is started again as the bridge to the scope
+// proxy. It then serves connections until the sandbox ends, and never returns to the command line.
+if (import.meta.main && process.argv[2] === BRIDGE_WORD) runBridge(process.argv[3]!, Number(process.argv[4]));
+else if (import.meta.main) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e) => {
