@@ -1,5 +1,6 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
 import { costOf, type Profile } from "./profile.ts";
+import type { Sandbox } from "./sandbox.ts";
 import { executeCalls, type Tool } from "./tools/index.ts";
 import { nullTrace, summarize, type RunStatus, type Summary, type Trace } from "./trace.ts";
 import { addUsage, zeroUsage, type Message, type ModelResponse, type Provider, type ToolResult, type Usage } from "./types.ts";
@@ -13,6 +14,7 @@ export interface AgentOptions {
   tools: Tool[];
   cwd: string;
   spillDir: string;
+  sandbox?: Sandbox;
   trace?: Trace;
   /** Most model calls in one run. */
   maxTurns?: number;
@@ -51,6 +53,7 @@ export class Agent {
       model: opts.model,
       profile: opts.profile.id,
       cwd: opts.cwd,
+      sandbox: opts.sandbox ? { backend: opts.sandbox.backend, network: opts.sandbox.allowNet, writable: opts.sandbox.writable } : "off",
       system: opts.system,
       tools: opts.tools.map((t) => t.spec),
     });
@@ -161,7 +164,7 @@ export class Agent {
 
         for (const c of calls) opts.onToolCall?.(c.name, c.input);
         const toolsStarted = Date.now();
-        const results = await executeCalls(calls, opts.tools, { cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, signal: opts.signal });
+        const results = await executeCalls(calls, opts.tools, { cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal });
         this.pushResults(results, Date.now() - toolsStarted);
       }
     } catch (err) {

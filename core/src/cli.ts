@@ -11,6 +11,7 @@ import { buildSystemPrompt, projectInstructions } from "./prompt.ts";
 import { createProvider } from "./providers/index.ts";
 import { loadProviders, resolveCredentials, resolveModel, saveKey } from "./providers/registry.ts";
 import { toolsFor } from "./tools/index.ts";
+import { createSandbox, describeSandbox, type SandboxMode } from "./sandbox.ts";
 import { FileTrace, summarize } from "./trace.ts";
 import { zeroUsage } from "./types.ts";
 
@@ -31,6 +32,9 @@ Options:
   --cwd <dir>                 Working directory (default: current)
   --profile <file>            Use this model profile instead of a built-in one
   --base-url <url>            Override the provider's API address
+  --sandbox <auto|on|off>     auto (default): sandbox commands where the system can; on: refuse to run without it
+  --allow-net                 Let sandboxed commands use the network
+  --allow-write <dir>         Also let the agent write here (repeatable)
   --quiet                     Print only the final reply
 `;
 
@@ -123,6 +127,9 @@ async function main(argv: string[]): Promise<number> {
       cwd: { type: "string" },
       profile: { type: "string" },
       "base-url": { type: "string" },
+      sandbox: { type: "string", default: "auto" },
+      "allow-net": { type: "boolean", default: false },
+      "allow-write": { type: "string", multiple: true },
       quiet: { type: "boolean", default: false },
     },
   });
@@ -165,15 +172,24 @@ async function main(argv: string[]): Promise<number> {
 
     const quiet = values.quiet;
     const err = (s: string) => { if (!quiet) process.stderr.write(s); };
+    if (!["auto", "on", "off"].includes(values.sandbox)) throw new UsageError("--sandbox must be auto, on or off.");
+    const sandbox = createSandbox({
+      mode: values.sandbox as SandboxMode,
+      cwd,
+      allowNet: values["allow-net"],
+      extraWritable: [traceDir, ...(values["allow-write"] ?? []).map((d) => resolve(d))],
+    });
+    if (sandbox.enabled && sandbox.backend === "none") err("ah: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
     let midLine = false;
     const agent = new Agent({
       provider,
       profile: target.profile,
       model: values.model,
-      system: buildSystemPrompt(target.profile, cwd),
+      system: buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)),
       tools: toolsFor(target.profile),
       cwd,
       spillDir: join(traceDir, "outputs"),
+      sandbox: sandbox.enabled ? sandbox : undefined,
       trace,
       maxTurns: numberFlag("max-turns"),
       maxCostUsd: numberFlag("max-cost"),

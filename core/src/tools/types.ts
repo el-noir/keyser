@@ -1,4 +1,5 @@
 import type { Profile } from "../profile.ts";
+import type { Sandbox } from "../sandbox.ts";
 import type { ToolSpec } from "../types.ts";
 
 export interface ToolContext {
@@ -6,6 +7,8 @@ export interface ToolContext {
   profile: Profile;
   /** Where oversized tool output is written. */
   spillDir: string;
+  /** Absent means no sandbox. */
+  sandbox?: Sandbox;
   signal?: AbortSignal;
 }
 

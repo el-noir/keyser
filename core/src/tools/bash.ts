@@ -1,6 +1,7 @@
 // bash: every command has a timeout, no stdin, and bounded output. A hung command cannot hang the run.
 import { spawn } from "node:child_process";
 import { closeSync, openSync, writeSync } from "node:fs";
+import { wrapCommand, type Sandbox } from "../sandbox.ts";
 import { ToolError, type Tool } from "./types.ts";
 import { spillPath } from "./output.ts";
 
@@ -18,6 +19,7 @@ export interface ExecOptions {
   /** Characters of output kept in memory: half from the start, half from the end. */
   cap: number;
   spillDir: string;
+  sandbox?: Sandbox;
   signal?: AbortSignal;
 }
 
@@ -27,7 +29,8 @@ const PIPE_GRACE_MS = 300;
 export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    const child = spawn("bash", ["-c", command], {
+    const argv = opts.sandbox ? wrapCommand(opts.sandbox, command) : ["bash", "-c", command];
+    const child = spawn(argv[0]!, argv.slice(1), {
       cwd: opts.cwd,
       // Own process group, so a timeout kills the command and everything it started.
       detached: true,
@@ -100,7 +103,7 @@ export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
     child.on("error", (err) => {
       clearTimeout(timer);
       settled = true;
-      reject(new ToolError(`Could not start bash: ${err.message}`));
+      reject(new ToolError(`Could not start the command: ${err.message}`));
     });
     // Resolve on process exit, not on pipe close: a background child that keeps the pipes open must not hold the turn.
     child.on("exit", (code, sig) => setTimeout(() => finish(code, sig), PIPE_GRACE_MS));
@@ -127,7 +130,7 @@ export const bashTool: Tool = {
   async run(input, ctx) {
     const { bashTimeoutSec, bashMaxTimeoutSec, toolOutputCap } = ctx.profile;
     const timeoutSec = Math.min(bashMaxTimeoutSec, Math.max(1, Number(input.timeout_sec ?? bashTimeoutSec)));
-    const r = await exec(String(input.command), { cwd: ctx.cwd, timeoutMs: timeoutSec * 1000, cap: toolOutputCap - 300, spillDir: ctx.spillDir, signal: ctx.signal });
+    const r = await exec(String(input.command), { cwd: ctx.cwd, timeoutMs: timeoutSec * 1000, cap: toolOutputCap - 300, spillDir: ctx.spillDir, sandbox: ctx.sandbox, signal: ctx.signal });
     const body = r.output.trimEnd();
     if (r.timedOut) {
       throw new ToolError(
