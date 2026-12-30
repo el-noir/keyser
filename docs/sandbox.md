@@ -8,8 +8,17 @@ The sandbox is on by default (`--sandbox auto`). It has two layers:
   on macOS: the whole filesystem is readable, only the working directory, temp and the trace directory are
   writable, and there is no network.
 
-Windows has no command sandbox yet. The file-tool rule still holds there, but a command can write anywhere your
-account can and can use the network, so `--sandbox on` refuses to run.
+On Windows, commands run with a write-restricted token: they can read what you can read, and can write only in the
+working directory and a temp folder of their own. A write anywhere else is refused by Windows as "access denied".
+Nothing is installed and no administrator rights are needed: a small helper is built once with the C# compiler that
+ships with Windows, and the working directory gets one extra permission entry, for an identity that belongs to no
+account.
+
+**The network is not blocked on Windows.** Closing it for a command takes administrator rights, which `keyser` does
+not ask for. Commands are pointed at a proxy address that does not answer, which a program can ignore. For that
+reason a session on Windows still asks before each command in the default mode, as it did before, and a
+[security engagement](security-testing.md) locks only the browser there. `keyser doctor` says whether the sandbox
+could be set up. Setting `KEYSER_WINDOWS_SANDBOX=off` turns it off.
 
 | Flag | Effect |
 | --- | --- |

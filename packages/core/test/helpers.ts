@@ -84,9 +84,12 @@ export const event = (type: string, obj: Record<string, unknown>) => `event: ${t
 /** How tests start the CLI: the bash launcher, or Bun directly on Windows, where a script cannot be spawned as a program. */
 export const ahArgv = (bin: string): string[] => (process.platform === "win32" ? [process.execPath, join(bin, "..", "src", "main.ts")] : [join(bin, "keyser")]);
 
+/** Where tests keep the Windows sandbox helper: one temp folder for the whole run, so it is built once and the real profile is left alone. */
+export const SANDBOX_DIR = join(tmpdir(), "keyser-test-sandbox");
+
 /** The environment for a child `keyser`: only PATH and a home folder, plus what Windows needs to start any program. */
 export function childEnv(home: string, extra: Record<string, string> = {}): Record<string, string> {
   const keep = ["PATH", "Path", "SystemRoot", "SYSTEMROOT", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
   const base = Object.fromEntries(keep.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!]));
-  return { ...base, HOME: home, USERPROFILE: home, ...extra };
+  return { ...base, HOME: home, USERPROFILE: home, KEYSER_SANDBOX_DIR: SANDBOX_DIR, ...extra };
 }

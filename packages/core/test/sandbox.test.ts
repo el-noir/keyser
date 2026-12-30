@@ -4,7 +4,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { canWrite, createSandbox, describeSandbox, detectBackend, wrapCommand } from "../src/sandbox.ts";
 import { executeCalls, toolsFor } from "../src/tools/index.ts";
-import { profile, tmp } from "./helpers.ts";
+import { detectShell } from "../src/shell.ts";
+import { profile, removeDir, SANDBOX_DIR, tmp } from "./helpers.ts";
 
 const backend = detectBackend();
 
@@ -74,7 +75,7 @@ describe("command wrapping", () => {
   });
 
   test("--sandbox on fails clearly when nothing can enforce it", () => {
-    expect(() => createSandbox({ mode: "on", cwd: "/tmp", backend: "none" })).toThrow("needs bubblewrap");
+    expect(() => createSandbox({ mode: "on", cwd: "/tmp", backend: "none" })).toThrow("needs a command sandbox");
     expect(createSandbox({ mode: "auto", cwd: "/tmp", backend: "none" })).toMatchObject({ enabled: true, backend: "none" });
   });
 });
@@ -111,4 +112,76 @@ describe.skipIf(backend !== "bwrap")("commands under bubblewrap", () => {
     const open = setup({ backend: "bwrap", allowNet: true });
     expect((await open.call("bash", { command: "tail -n +3 /proc/net/dev | wc -l" })).output).not.toBe("1");
   });
+});
+
+// Runs on Windows only, where the helper is built with the compiler that ships with the system.
+describe.skipIf(process.platform !== "win32")("commands under the Windows write-restricted token", () => {
+  const open = () => {
+    process.env.KEYSER_SANDBOX_DIR = SANDBOX_DIR;
+    const cwd = join(tmp(), "work");
+    mkdirSync(cwd);
+    const outside = join(homedir(), `.keyser-sandbox-test-${process.pid}-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(outside);
+    writeFileSync(join(outside, "readable.txt"), "can be read\n");
+    const sandbox = createSandbox({ mode: "auto", cwd });
+    const p = profile();
+    const call = async (command: string, shell?: "powershell") => {
+      if (!shell) return (await executeCalls([{ id: "1", name: "bash", input: { command } }], toolsFor(p), { cwd, profile: p, spillDir: join(cwd, ".spill"), sandbox }))[0]!;
+      const { exec } = await import("../src/tools/bash.ts");
+      const r = await exec(command, { cwd, timeoutMs: 60_000, cap: 20_000, sandbox, shell: detectShell("win32", { ...process.env, KEYSER_SHELL: "powershell" }) });
+      return { output: r.output.trim(), isError: r.exitCode !== 0 };
+    };
+    return { cwd, outside, sandbox, call };
+  };
+
+  test("the sandbox sets itself up, and says why when it cannot", () => {
+    const { sandbox, outside } = open();
+    removeDir(outside);
+    // The reason is part of the failure, so a broken setup on a machine nobody can reach explains itself.
+    expect({ backend: sandbox.backend, why: sandbox.why }).toEqual({ backend: "restricted", why: undefined });
+    expect(describeSandbox(sandbox)).toContain("access denied");
+  });
+
+  test("a command writes in the working folder and its temp folder, reads elsewhere, and cannot write elsewhere", async () => {
+    const { cwd, outside, call } = open();
+    try {
+      const bash = detectShell().kind === "bash";
+      const inside = await call(bash ? "echo data > inside.txt && cat inside.txt | sort && mkdir sub && echo more > sub/deep.txt && echo done" : "'data' | Set-Content inside.txt; Get-Content inside.txt; 'done'");
+      expect(inside.output).toContain("data");
+      expect(inside.output).toContain("done");
+      expect(inside.isError).toBeFalsy();
+      expect(readFileSync(join(cwd, "inside.txt"), "utf8").trim()).toBe("data");
+
+      const ps = (path: string) => path.replaceAll("'", "''");
+      const read = await call(`Get-Content '${ps(join(outside, "readable.txt"))}'`, "powershell");
+      expect(read.output).toContain("can be read");
+
+      const blocked = await call(`'x' | Set-Content '${ps(join(outside, "out.txt"))}'`, "powershell");
+      expect(blocked.isError).toBe(true);
+      expect(existsSync(join(outside, "out.txt"))).toBe(false);
+      const overwrite = await call(`'changed' | Set-Content '${ps(join(outside, "readable.txt"))}'`, "powershell");
+      expect(overwrite.isError).toBe(true);
+      expect(readFileSync(join(outside, "readable.txt"), "utf8")).toBe("can be read\n");
+
+      const temp = await call("'t' | Set-Content (Join-Path $env:TEMP 'keyser-probe.txt'); Get-Content (Join-Path $env:TEMP 'keyser-probe.txt'); $env:HTTPS_PROXY", "powershell");
+      expect(temp.output).toContain("t");
+      expect(temp.output).toContain("127.0.0.1:9");
+      expect(temp.isError).toBeFalsy();
+
+      const code = await call("exit 7", "powershell");
+      expect(code.isError).toBe(true);
+    } finally {
+      removeDir(outside);
+    }
+  }, 120_000);
+
+  test("a command that runs too long is still stopped, with everything it started", async () => {
+    const { cwd, outside, sandbox } = open();
+    removeDir(outside);
+    const p = profile();
+    const started = Date.now();
+    const r = (await executeCalls([{ id: "1", name: "bash", input: { command: detectShell().kind === "bash" ? "sleep 30" : "Start-Sleep 30", timeout_sec: 2 } }], toolsFor(p), { cwd, profile: p, spillDir: join(cwd, ".spill"), sandbox }))[0]!;
+    expect(r.output).toContain("Timed out after 2s");
+    expect(Date.now() - started).toBeLessThan(15_000);
+  }, 60_000);
 });

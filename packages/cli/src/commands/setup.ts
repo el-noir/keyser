@@ -8,7 +8,7 @@ import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
 import { modeChoices } from "@agent-harness/tui/approvals.ts";
 import { pickOne, setupBanner, stepDone } from "@agent-harness/tui/prompt.ts";
 import { bold, dim } from "@agent-harness/tui/theme.ts";
-import { createSandbox } from "@agent-harness/core/sandbox.ts";
+import { createSandbox, holdsNetwork } from "@agent-harness/core/sandbox.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTICE, ClaudeCodeAgent, claudeCodeStatus } from "../claudecode.ts";
 import { nullTrace } from "@agent-harness/core/trace.ts";
 import { ask, choose } from "../input.ts";
@@ -168,7 +168,7 @@ export async function setup(): Promise<number> {
   if (rich) {
     // How often it asks is the one safety choice worth making up front. The wording depends on whether a sandbox works here.
     const probe = createSandbox({ mode: "auto", cwd: process.cwd(), allowNet: false, extraWritable: [] });
-    const sandboxed = probe.enabled && probe.backend !== "none";
+    const sandboxed = holdsNetwork(probe);
     const mode = await pickOne("Asking", "How often should it ask before acting?", modeChoices(sandboxed).map((c) => (c.value === "auto-edit" ? { ...c, label: `${c.label} (recommended)` } : c)).sort((a, b) => Number(b.value === "auto-edit") - Number(a.value === "auto-edit")));
     if (mode) saveUserSetting("approvals", mode);
     process.stderr.write(`\n ${bold("All set.")} ${dim(`Your choices are in ${path}; /model, /effort and /settings change them later.`)}\n`);

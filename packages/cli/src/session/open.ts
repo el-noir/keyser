@@ -10,7 +10,7 @@ import { effortLevels, loadBuiltinProfiles, parseProfile } from "@agent-harness/
 import { buildSystemPrompt, projectInstructions } from "@agent-harness/core/prompt.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
-import { createSandbox, describeSandbox, wrapCommand, type SandboxMode } from "@agent-harness/core/sandbox.ts";
+import { createSandbox, describeSandbox, holdsNetwork, wrapCommand, type SandboxMode } from "@agent-harness/core/sandbox.ts";
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
 import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
 import { BrowserSession } from "@agent-harness/tools/browser/tool.ts";
@@ -390,7 +390,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         allowNet: values["allow-net"],
         extraWritable: [traceDir, ...(values["allow-write"] ?? []).map((d) => resolve(d))],
       });
-      const confined = sandbox.enabled && sandbox.backend !== "none";
+      // "Confined" means writes and the network are both held. On Windows only writes are, so asking and the scope lock stay as they are without a sandbox.
+      const confined = holdsNetwork(sandbox);
       if (scopeProxy) {
         scopeLocked = confined;
         // Inside a sandbox the proxy is the only way out. Without one, commands are only pointed at it, which a
@@ -501,7 +502,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const first = await build(firstModel, firstTraceDir, opts.checkpoints ? id : undefined);
   const sandbox = first.sandbox;
   // The full interface shows this in its status line instead.
-  if (!first.ownRules && sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err("keyser: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
+  if (!first.ownRules && sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err(`keyser: no command sandbox works here${sandbox.why ? `: ${sandbox.why}` : " (bubblewrap on Linux, sandbox-exec on macOS)"}. File writes are still limited to the working directory; commands are not.\n`);
   if (resumed) first.agent.messages.push(...resumed.messages);
   if (engagement) {
     evidence?.add("start", { engagement: engagement.name, targets: engagement.targets.map(targetText), model: firstModel, locked: scopeLocked });
@@ -525,7 +526,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     plain: values.plain,
     task: values["prompt-file"] ? readFileSync(values["prompt-file"], "utf8") : (values.prompt ?? (positionals.length ? positionals.join(" ") : undefined)),
     resumed,
-    sandboxNote: (!sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : `sandbox on${sandbox.via ? ", network locked to the engagement's targets" : sandbox.allowNet ? ", network allowed" : ", no network"}`) + (engagement && !sandbox.via ? `, engagement "${engagement.name}" not locked for commands` : ""),
+    sandboxNote: (!sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : sandbox.backend === "restricted" ? "commands can write only in this folder; the network is not blocked" : `sandbox on${sandbox.via ? ", network locked to the engagement's targets" : sandbox.allowNet ? ", network allowed" : ", no network"}`) + (engagement && !sandbox.via ? `, engagement "${engagement.name}" not locked for commands` : ""),
     scope: engagement && !first.ownRules ? {
       name: engagement.name,
       locked: scopeLocked,
@@ -535,7 +536,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       },
       findings: () => findingLines(loadFindings(engagementAt.findings)),
     } : undefined,
-    commandsSandboxed: sandbox.enabled && sandbox.backend !== "none",
+    commandsSandboxed: holdsNetwork(sandbox),
     check: gateOn ? check : undefined,
     approvals,
     effort: first.effort,

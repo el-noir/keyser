@@ -4,10 +4,14 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { homeDir } from "./providers/registry.ts";
+import { grantWindows, prepareWindowsSandbox, windowsArgv, type WindowsSandbox } from "./sandbox-windows.ts";
+import { defaultShell, shellArgv, type Shell } from "./shell.ts";
 
 export type SandboxMode = "auto" | "on" | "off";
-export type Backend = "bwrap" | "seatbelt" | "none";
+/** "restricted" is Windows: a write-restricted token, which holds writes and cannot close the network. */
+export type Backend = "bwrap" | "seatbelt" | "restricted" | "none";
 
 export interface Sandbox {
   /** False only when the user turned the sandbox off. */
@@ -23,7 +27,14 @@ export interface Sandbox {
    * `port` on the loopback. On macOS, where there is no separate network, `port` is the proxy's own.
    */
   via?: { socket: string; port: number; helper: string[] };
+  /** Set with the "restricted" backend. */
+  windows?: WindowsSandbox;
+  /** Why no command sandbox could be set up, where one was expected. */
+  why?: string;
 }
+
+/** Whether the sandbox can keep commands off the network. On Windows it cannot: there commands are only pointed away from it. */
+export const holdsNetwork = (sandbox: Sandbox) => sandbox.enabled && (sandbox.backend === "bwrap" || sandbox.backend === "seatbelt");
 
 /** The environment that sends a command's connections to the sandbox's proxy. */
 export function proxyEnv(port: number): Record<string, string> {
@@ -69,6 +80,7 @@ function works(command: string, args: string[]): boolean {
 export function detectBackend(platform: string = process.platform): Backend {
   if (platform === "linux" && works("bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "true"])) return "bwrap";
   if (platform === "darwin" && works("sandbox-exec", ["-p", "(version 1)(allow default)", "true"])) return "seatbelt";
+  if (platform === "win32" && process.platform === "win32" && process.env.KEYSER_WINDOWS_SANDBOX !== "off") return "restricted";
   return "none";
 }
 
@@ -83,20 +95,43 @@ export interface SandboxOptions {
 
 export function createSandbox(opts: SandboxOptions): Sandbox {
   if (opts.mode === "off") return NO_SANDBOX;
-  const backend = opts.backend ?? detectBackend();
+  let backend = opts.backend ?? detectBackend();
+  let windows: WindowsSandbox | undefined;
+  const why: { reason?: string } = {};
+  if (backend === "restricted") {
+    // Built and tried for real with the shell commands will use: a sandbox that cannot run them is no sandbox.
+    // The helper is the same for every settings folder, so it is kept once per user and not rebuilt for each.
+    const local = process.env.LOCALAPPDATA;
+    windows = prepareWindowsSandbox(process.env.KEYSER_SANDBOX_DIR ?? (local ? join(local, "keyser", "sandbox") : join(homeDir(), "sandbox")), process.env, why);
+    const folders = [opts.cwd, ...(opts.extraWritable ?? [])].filter((p) => existsSync(p));
+    if (windows && !grantWindows(windows, [windows.temp, ...folders])) {
+      why.reason = "this folder's permissions could not be changed to let sandboxed commands write in it";
+      windows = undefined;
+    }
+    if (windows && !opts.backend) {
+      const probe = windowsArgv(windows, shellArgv(defaultShell(), "echo sandbox-ok"), true);
+      const tried = spawnSync(probe[0]!, probe.slice(1), { cwd: opts.cwd, encoding: "utf8", timeout: 30_000, windowsHide: true });
+      if (tried.status !== 0 || !tried.stdout.includes("sandbox-ok")) {
+        why.reason = `a test command did not run in it (${(tried.stderr || String(tried.error ?? `exit code ${tried.status}`)).trim().split("\n")[0]})`;
+        windows = undefined;
+      }
+    }
+    if (!windows) backend = "none";
+  }
   if (opts.mode === "on" && backend === "none") {
-    throw new Error("--sandbox on needs bubblewrap (bwrap) on Linux or sandbox-exec on macOS, and neither works here. Install bubblewrap, or use --sandbox auto. Windows has no command sandbox yet.");
+    throw new Error(`--sandbox on needs a command sandbox, and none works here${why.reason ? `: ${why.reason}` : ""}. It takes bubblewrap (bwrap) on Linux, sandbox-exec on macOS, or the .NET Framework compiler that ships with Windows. Use --sandbox auto to carry on without one.`);
   }
   // On Windows "/tmp" would mean a folder on the current drive, not the temp directory.
   const temp = process.platform === "win32" ? [tmpdir()] : [tmpdir(), "/tmp", "/var/tmp"];
   const roots = [opts.cwd, ...temp, ...(opts.extraWritable ?? [])].filter((p) => existsSync(p)).map((p) => realpathSync(p));
-  return { enabled: true, backend, allowNet: opts.allowNet ?? false, writable: [...new Set(roots)] };
+  return { enabled: true, backend, allowNet: opts.allowNet ?? false, writable: [...new Set(roots)], ...(windows ? { windows } : {}), ...(why.reason ? { why: why.reason } : {}) };
 }
 
 const seatbeltString = (s: string) => `"${s.replace(/[\\"]/g, "\\$&")}"`;
 
-/** The argv that runs a bash command under the sandbox. */
-export function wrapCommand(sandbox: Sandbox, command: string): string[] {
+/** The argv that runs a command under the sandbox. `shell` matters on Windows only, where bash is not a given. */
+export function wrapCommand(sandbox: Sandbox, command: string, shell?: Shell): string[] {
+  if (sandbox.enabled && sandbox.backend === "restricted" && sandbox.windows) return windowsArgv(sandbox.windows, shellArgv(shell ?? defaultShell(), command), sandbox.allowNet);
   let plain = ["bash", "-c", command];
   if (!sandbox.enabled) return plain;
   const via = sandbox.via;
@@ -139,6 +174,7 @@ export function wrapCommand(sandbox: Sandbox, command: string): string[] {
 /** One line for the system prompt, so the model knows the rules instead of discovering them by failing. */
 export function describeSandbox(sandbox: Sandbox): string {
   if (!sandbox.enabled) return "";
+  if (sandbox.backend === "restricted") return `Sandbox: commands can write only inside the working directory and the temp directory in TEMP; a write anywhere else is refused as "access denied".${sandbox.allowNet ? "" : " Commands should not use the network."} If the task truly needs more, say so in your final reply instead of working around it.`;
   const net = sandbox.backend === "none" ? "" : sandbox.via ? " Commands reach the network only through the proxy in HTTP_PROXY and HTTPS_PROXY." : sandbox.allowNet ? "" : " Commands have no network access.";
   return `Sandbox: files can only be written inside the working directory and the temp directory.${net} If the task truly needs more, say so in your final reply instead of working around it.`;
 }
