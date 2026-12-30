@@ -1,16 +1,19 @@
 // The terminal interface: a transcript that fills as the agent works, a composer at the bottom, and a status line.
-import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Text, TuiMainScreen, matchesKey, type Component } from "@earendil-works/pi-tui";
+import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component } from "@earendil-works/pi-tui";
 import type { Agent } from "@agent-harness/core/agent.ts";
 import type { Summary } from "@agent-harness/core/trace.ts";
 import type { Message, ToolCall } from "@agent-harness/core/types.ts";
-import { MODE_HELP, needsApproval, nextMode, type ApprovalMode } from "./approvals.ts";
+import { commandPrefix, isAllowed, needsApproval, nextMode, type ApprovalMode } from "./approvals.ts";
+import { Footer, gitBranch, shortPath } from "./footer.ts";
+import { Panel } from "./panel.ts";
+import { welcome } from "./welcome.ts";
 import type { TuiHost } from "./host.ts";
 import { COMMANDS, parseCommand, type CommandContext } from "./slash.ts";
-import { bold, cyan, dim, editorTheme, markdownTheme, red, selectTheme, yellow } from "./theme.ts";
-import { ToolCard, describeCall } from "./toolcard.ts";
+import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow } from "./theme.ts";
+import { ToolCard, callParts, diffLines } from "./toolcard.ts";
 
 /** Commands that are safe to run while the agent is in the middle of a turn. */
-const ANY_TIME = new Set(["help", "cost", "mode", "diff", "quit"]);
+const ANY_TIME = new Set(["help", "cost", "mode", "permissions", "diff", "quit"]);
 
 const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 
@@ -23,13 +26,28 @@ export function usageLine(summaries: Summary[]): string {
   return `${count(input)} in · ${count(output)} out${cost}`;
 }
 
+/** What the user sent: a coloured bar down its left side sets it apart from the agent's words. */
+class UserMessage implements Component {
+  private inner: Text;
+  constructor(text: string, private note = "") {
+    this.inner = new Text(bold(text), 0, 0);
+  }
+  invalidate(): void {
+    this.inner.invalidate();
+  }
+  render(width: number): string[] {
+    const rows = this.inner.render(Math.max(10, width - 4)).map((row) => ` ${accent("▌")} ${row}`);
+    return ["", ...rows, ...(this.note ? [` ${accent("▌")} ${dim(this.note)}`] : []), ""];
+  }
+}
+
 /** Runs the interface until the user leaves. Resolves with the process exit code. */
 export function runTui(host: TuiHost): Promise<number> {
   const { session } = host;
   const tui = new TuiMainScreen(new ProcessTerminal());
   const editor = new Editor(tui, editorTheme);
-  const status = new Text("", 1, 0);
-  const loader = new Loader(tui, cyan, dim, "Working · Esc to interrupt");
+  const branch = gitBranch(session.cwd);
+  const loader = new Loader(tui, accent, (text) => text, "");
   editor.setAutocompleteProvider(new CombinedAutocompleteProvider(COMMANDS.map((c) => ({ name: c.name, description: c.description, ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}) })), session.cwd));
 
   let mode: ApprovalMode = session.approvals;
@@ -39,14 +57,21 @@ export function runTui(host: TuiHost): Promise<number> {
   let block: { view: Markdown; text: string } | undefined;
   let cards: ToolCard[] = [];
   let transcript: Component[] = [];
-  let tail: Component[] = [editor, status];
+  let tail: Component[] = [];
   let onNote: ((text: string) => void) | undefined;
   let closePicker: (() => void) | undefined;
+  let hotkeys: Record<string, string> | undefined;
+  let chooseHotkey: ((value: string) => void) | undefined;
+  let activity = "Thinking";
+  let startedAt = 0;
+  let ticker: ReturnType<typeof setInterval> | undefined;
   let lastCtrlC = 0;
   const always = new Set<string>();
   const spent = new Map<Agent, Summary>();
   let finish: (code: number) => void = () => {};
 
+  const status = new Footer(() => ({ model: session.model, mode, sandboxed: session.commandsSandboxed, folder: session.cwd, branch, usage: spent.size ? usageLine([...spent.values()]) : "" }));
+  tail = [editor, status];
   const setTail = (next: Component[]) => {
     for (const c of tail) tui.removeChild(c);
     tail = next;
@@ -64,29 +89,37 @@ export function runTui(host: TuiHost): Promise<number> {
     block = undefined;
     insert(new Text(text, 1, 1));
   };
-  const showUser = (text: string, note = "") => say(`${cyan("›")} ${text}${note ? dim(`  ${note}`) : ""}`);
-  const refresh = () => {
-    const used = spent.size ? ` · ${usageLine([...spent.values()])}` : "";
-    status.setText(dim(`${session.model} · ${mode}${mode === "full-auto" ? yellow(" (never asks)") : ""} · ${session.sandboxNote}${used}`));
-    tui.requestRender();
+  const showUser = (text: string, note = "") => {
+    block = undefined;
+    insert(new UserMessage(text, note));
+  };
+  const refresh = () => tui.requestRender();
+  /** The line beside the spinner: what the agent is doing and for how long. */
+  const working = (what = activity) => {
+    activity = what;
+    const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+    loader.setMessage(`${what}${dim(`  ${elapsed}s · esc to stop`)}`);
   };
   const compose = () => {
     setTail(busy ? [loader, editor, status] : [editor, status]);
     tui.setFocus(editor);
   };
 
-  const pick: CommandContext["pick"] = (title, items) =>
-    new Promise((resolve) => {
-      const list = new SelectList(items, Math.min(10, items.length), selectTheme);
+  const pick = (title: string, items: { value: string; label: string; description?: string }[], above?: Component, keys?: Record<string, string>) =>
+    new Promise<string | undefined>((resolve) => {
+      const list = new SelectList(items, Math.min(10, items.length), selectTheme, { minPrimaryColumnWidth: 24, maxPrimaryColumnWidth: 60 });
       const done = (value: string | undefined) => {
-        closePicker = undefined;
+        closePicker = hotkeys = chooseHotkey = undefined;
         compose();
         resolve(value);
       };
       list.onSelect = (item) => done(item.value);
       list.onCancel = () => done(undefined);
       closePicker = () => done(undefined);
-      setTail([new Text(bold(title), 1, 0), list, new Text(dim("↑↓ to move · Enter to choose · Esc to cancel"), 1, 0)]);
+      hotkeys = keys;
+      chooseHotkey = done;
+      const hint = keys ? `↑↓ and enter, or press ${Object.keys(keys).join(" / ")} · esc cancels` : "↑↓ to move · enter to choose · esc to cancel";
+      setTail([...(above ? [above] : [new Text(bold(title), 1, 0)]), list, new Text(dim(hint), 1, 0)]);
       tui.setFocus(list);
     });
 
@@ -96,6 +129,7 @@ export function runTui(host: TuiHost): Promise<number> {
       block = { view: new Markdown("", 1, 1, markdownTheme), text: "" };
       insert(block.view);
     }
+    if (!block.text) working("Writing");
     block.text += delta;
     block.view.setText(block.text);
     tui.requestRender();
@@ -105,20 +139,48 @@ export function runTui(host: TuiHost): Promise<number> {
     const card = new ToolCard(name, input);
     cards.push(card);
     insert(card);
+    working(callParts(name, input).join(" ").slice(0, 60));
   };
   session.ui.onToolResult = (result) => {
     cards.find((c) => !c.done && c.name === result.name)?.finish(result);
+    working("Thinking");
     tui.requestRender();
   };
   session.ui.approve = async (call: ToolCall) => {
     if (always.has(call.name) || !needsApproval(mode, call.name, session.commandsSandboxed)) return true;
-    const answer = await pick(`Allow: ${describeCall(call.name, call.input)}`, [
-      { value: "yes", label: "Yes" },
-      { value: "always", label: `Yes, and don't ask again for ${call.name} in this session` },
-      { value: "no", label: "No" },
-      { value: "note", label: "No, and tell the agent what to do instead" },
+    if (call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
+    const [verb, what] = callParts(call.name, call.input);
+    const isCommand = call.name === "bash";
+    const command = String(call.input.command ?? "");
+    const prefix = commandPrefix(command);
+    // Offered only where remembering it is safe: one plain command, nothing chained on.
+    const canRemember = isCommand && isAllowed(command, [prefix]);
+    const diff = diffLines(call.name, call.input);
+    const why = mode === "ask" ? "You are in ask mode, so every change waits for you. Shift+Tab changes that." : "This system has no sandbox to hold commands in, so each one waits for you.";
+    const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
+      isCommand ? "The agent wants to run this command:" : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
+      "",
+      ...(isCommand ? [`  ${dim("$")} ${bold(String(call.input.command ?? "").trim())}`] : diff.slice(0, 10).map((d) => `  ${(d.sign === "+" ? green : red)(`${d.sign} ${d.text}`)}`)),
+      ...(diff.length > 10 ? [dim(`  … ${diff.length - 10} more lines`)] : []),
+      "",
+      dim(why),
     ]);
+    working("Waiting for your answer");
+    const answer = await pick("", [
+      { value: "yes", label: "Yes, go ahead", description: "y" },
+      ...(canRemember ? [{ value: "remember", label: `Yes, and always allow "${prefix}" from now on`, description: "a" }] : []),
+      { value: "always", label: `Yes, and stop asking about ${isCommand ? "commands" : `${call.name}s`} this session`, description: "s" },
+      { value: "no", label: "No, skip it", description: "n" },
+      { value: "note", label: "No, and tell it what to do instead", description: "e" },
+    ], question, { y: "yes", ...(canRemember ? { a: "remember" } : {}), s: "always", n: "no", e: "note" });
+    working("Thinking");
+    cards.find((c) => !c.done && c.name === call.name)?.restart();
     if (answer === "yes") return true;
+    if (answer === "remember") {
+      host.setAllowed([...new Set([...host.allowed(), prefix])]);
+      say(dim(`"${prefix}" is always allowed now. /permissions lists what you have allowed.`));
+      return true;
+    }
     if (answer === "always") {
       always.add(call.name);
       return true;
@@ -139,7 +201,10 @@ export function runTui(host: TuiHost): Promise<number> {
     block = undefined;
     cards = [];
     showUser(text === host.initPrompt ? "/init" : text);
+    startedAt = Date.now();
+    working("Thinking");
     loader.start();
+    ticker = setInterval(() => working(), 1000);
     compose();
     turn = new AbortController();
     const agent = session.agent;
@@ -157,6 +222,7 @@ export function runTui(host: TuiHost): Promise<number> {
     busy = false;
     turn = undefined;
     loader.stop();
+    clearInterval(ticker);
     closePicker?.();
     onNote = undefined;
     compose();
@@ -166,6 +232,7 @@ export function runTui(host: TuiHost): Promise<number> {
   const quit = () => {
     turn?.abort(new Error("interrupted"));
     loader.stop();
+    clearInterval(ticker);
     tui.stop();
     finish(0);
   };
@@ -219,6 +286,10 @@ export function runTui(host: TuiHost): Promise<number> {
   };
 
   tui.addInputListener((data) => {
+    if (hotkeys && chooseHotkey && data.length === 1 && hotkeys[data.toLowerCase()]) {
+      chooseHotkey(hotkeys[data.toLowerCase()]!);
+      return { consume: true };
+    }
     if (matchesKey(data, "ctrl+c")) {
       if (editor.getText()) editor.setText("");
       else if (Date.now() - lastCtrlC < 1500) quit();
@@ -235,7 +306,6 @@ export function runTui(host: TuiHost): Promise<number> {
     }
     if (matchesKey(data, "shift+tab")) {
       mode = nextMode(mode);
-      say(dim(`${mode}: ${MODE_HELP[mode]}.`));
       refresh();
       return { consume: true };
     }
@@ -248,11 +318,14 @@ export function runTui(host: TuiHost): Promise<number> {
 
   return new Promise<number>((resolve) => {
     finish = resolve;
-    tui.addChild(new Text(`${bold("ah")} ${dim(host.version)}\n${dim(session.cwd)}`, 1, 1));
+    const safety = mode === "full-auto" ? yellow("never asks before acting") : session.commandsSandboxed ? "commands run in a sandbox" : mode === "ask" ? "asks before every change" : "asks before each command";
+    tui.addChild(new Spacer(1));
+    tui.addChild(welcome({ version: host.version, model: session.model, folder: shortPath(session.cwd), branch, safety }));
     if (host.resumedTitle) {
+      insert(new Text(dim(`Continuing "${host.resumedTitle}"`), 1, 1));
       for (const line of recap(session.agent.messages)) insert(new Text(line, 1, 0));
-      insert(new Text(dim(`Continuing "${host.resumedTitle}".`), 1, 1));
-    } else insert(new Text(dim("Type a message, or /help for commands."), 1, 0));
+      insert(new Spacer(1));
+    }
     // The greeting stays when /new clears the conversation.
     transcript = [];
     tui.setFocus(editor);
@@ -266,7 +339,7 @@ export function runTui(host: TuiHost): Promise<number> {
 export function recap(messages: Message[], last = 6): string[] {
   const lines: string[] = [];
   for (const m of messages) {
-    if (m.role === "user") lines.push(`${cyan("›")} ${brief(m.text.split("\n\n").pop() ?? m.text)}`);
+    if (m.role === "user") lines.push(`${accent("▌")} ${brief(m.text.split("\n\n").pop() ?? m.text)}`);
     else if (m.role === "assistant" && m.text.trim()) lines.push(`  ${dim(brief(m.text))}`);
   }
   return lines.slice(-last);

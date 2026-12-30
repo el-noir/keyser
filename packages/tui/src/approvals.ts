@@ -25,3 +25,31 @@ export function needsApproval(mode: ApprovalMode, tool: string, commandsSandboxe
 }
 
 export const nextMode = (mode: ApprovalMode): ApprovalMode => APPROVAL_MODES[(APPROVAL_MODES.indexOf(mode) + 1) % APPROVAL_MODES.length]!;
+
+/** What each mode means in plain words, for the permissions screen. `sandboxed` changes what auto-edit and full-auto imply. */
+export function modeChoices(sandboxed: boolean): { value: ApprovalMode; label: string; description: string }[] {
+  return [
+    { value: "ask", label: "Ask before every change", description: "edits and commands both wait for your OK" },
+    { value: "auto-edit", label: sandboxed ? "Edit and run freely, inside the sandbox" : "Edit freely, ask before commands", description: sandboxed ? "commands cannot reach the network or write outside this folder" : "file edits can be undone with /undo; commands wait for your OK" },
+    { value: "full-auto", label: "Never ask", description: sandboxed ? "also for anything this version cannot sandbox" : "commands run unprotected: this system has no sandbox" },
+  ];
+}
+
+/** Characters that let one command line run another, redirect output or substitute a result. */
+const SHELL_JOINERS = /[;&|<>`\n\r]|\$\(/;
+
+/**
+ * The part of a command worth remembering as "always allowed": the program, plus its subcommand when it has one.
+ * `git status --short` gives `git status`; `ls -la src` gives `ls`.
+ */
+export function commandPrefix(command: string): string {
+  const [program = "", second = ""] = command.trim().split(/\s+/);
+  return /^[a-z][a-z0-9-]*$/i.test(second) ? `${program} ${second}` : program;
+}
+
+/** True when the command starts with an allowed prefix and cannot smuggle a second command along. */
+export function isAllowed(command: string, allowed: string[]): boolean {
+  const line = command.trim();
+  if (!line || SHELL_JOINERS.test(line)) return false;
+  return allowed.some((prefix) => line === prefix || line.startsWith(`${prefix} `));
+}

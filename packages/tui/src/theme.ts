@@ -41,3 +41,11 @@ export const selectTheme: SelectListTheme = {
 };
 
 export const editorTheme: EditorTheme = { borderColor: dim, selectList: selectTheme };
+
+export const magenta = sgr(35, 39);
+
+/** The interface's own colour. Terminals that say they show full colour get it exactly; the rest get their cyan. */
+const fullColour = /truecolor|24bit/i.test(process.env.COLORTERM ?? "") || Boolean(process.env.WT_SESSION);
+export const accent = fullColour ? (text: string) => `\x1b[38;2;122;162;247m${text}\x1b[39m` : cyan;
+/** A second tone for the logo's fade. */
+export const accent2 = fullColour ? (text: string) => `\x1b[38;2;187;154;247m${text}\x1b[39m` : magenta;

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { needsApproval, nextMode } from "../src/approvals.ts";
+import { commandPrefix, isAllowed, modeChoices, needsApproval, nextMode } from "../src/approvals.ts";
+import { Footer, shortPath } from "../src/footer.ts";
+import { welcome } from "../src/welcome.ts";
 import { recap, usageLine } from "../src/app.ts";
 import { COMMANDS, parseCommand } from "../src/slash.ts";
 import { ToolCard, describeCall, diffLines } from "../src/toolcard.ts";
@@ -36,32 +38,62 @@ test("slash commands parse with their argument, and /exit means /quit", () => {
 });
 
 test("a tool card says what ran and shows an edit as a diff", () => {
-  expect(describeCall("bash", { command: "bun  test\n--watch" })).toBe("$ bun test --watch");
+  expect(describeCall("bash", { command: "bun  test\n--watch" })).toBe("Run bun test --watch");
   expect(diffLines("edit", { path: "a.ts", old: "one\ntwo", new: "three" })).toEqual([{ sign: "-", text: "one" }, { sign: "-", text: "two" }, { sign: "+", text: "three" }]);
   const card = new ToolCard("edit", { path: "a.ts", old: "one", new: "two" });
-  expect(plain(card.render(60))).toEqual([" • edit a.ts", "   - one", "   + two"]);
+  const rows = plain(card.render(40));
+  expect(rows[0]).toMatch(/^ ○ Edit {3}a\.ts +\+1 -1$/);
+  expect(rows.slice(1)).toEqual(["   │ - one", "   │ + two"]);
   card.finish({ id: "1", name: "edit", output: "ok", isError: false });
-  expect(plain(card.render(60))[0]).toBe(" ✓ edit a.ts");
+  expect(plain(card.render(40))[0]).toMatch(/^ ● Edit/);
 });
 
-test("a long diff is cut, a failure shows its first lines, and a declined call says so", () => {
+test("a long diff is cut, a command shows what it printed, a failure its error, and a declined call says so", () => {
   const long = new ToolCard("write", { path: "big.txt", content: Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n") });
   const rows = plain(long.render(60));
   expect(rows).toHaveLength(14);
-  expect(rows.at(-1)).toBe("   … 28 more lines");
+  expect(rows.at(-1)).toBe("   │ … 28 more lines");
+
+  const ran = new ToolCard("bash", { command: "ls" });
+  ran.finish({ id: "0", name: "bash", output: Array.from({ length: 9 }, (_, i) => `file${i}`).join("\n"), isError: false });
+  expect(plain(ran.render(60)).slice(1)).toEqual(["   │ file0", "   │ file1", "   │ file2", "   │ file3", "   │ file4", "   │ … 4 more lines"]);
 
   const failed = new ToolCard("bash", { command: "false" });
   failed.finish({ id: "1", name: "bash", output: "exit code 1\nboom", isError: true });
-  expect(plain(failed.render(60))).toEqual([" ✗ $ false", "   exit code 1", "   boom"]);
+  expect(plain(failed.render(60)).slice(1)).toEqual(["   │ exit code 1", "   │ boom"]);
 
   const declined = new ToolCard("bash", { command: "rm -rf build" });
   declined.finish({ id: "2", name: "bash", output: "The user declined this call, so it was not run.", isError: true });
-  expect(plain(declined.render(60))).toEqual([" ○ $ rm -rf build", "   declined"]);
+  expect(plain(declined.render(60))).toHaveLength(1);
+  expect(plain(declined.render(60))[0]).toMatch(/^ ⊘ Run +rm -rf build +declined$/);
 });
 
 test("no row is wider than the terminal", () => {
   const card = new ToolCard("write", { path: "x".repeat(200), content: "y".repeat(300) });
   for (const row of plain(card.render(40))) expect(row.length).toBeLessThanOrEqual(40);
+  const facts = { version: "0.1.0", model: "provider/a-model-with-a-long-name", folder: "~/some/project", branch: "main", safety: "asks before each command" };
+  for (const width of [30, 60, 120]) for (const row of plain(welcome(facts).render(width))) expect(row.length).toBeLessThanOrEqual(width);
+  const footer = new Footer(() => ({ model: "provider/model", mode: "auto-edit", sandboxed: false, folder: "/work/project", branch: "main", usage: "1.5k in · 200 out" }));
+  for (const width of [30, 60, 120]) for (const row of plain(footer.render(width))) expect(row.length).toBeLessThanOrEqual(width);
+});
+
+test("always-allowed commands match by prefix, and never when something is chained on", () => {
+  expect(commandPrefix("git status --short")).toBe("git status");
+  expect(commandPrefix("ls -la src")).toBe("ls");
+  expect(commandPrefix("  bun test packages/core ")).toBe("bun test");
+  expect(isAllowed("git status --short", ["git status"])).toBe(true);
+  expect(isAllowed("git status", ["git status"])).toBe(true);
+  expect(isAllowed("git statusx", ["git status"])).toBe(false);
+  expect(isAllowed("git push", ["git status"])).toBe(false);
+  for (const sneaky of ["git status; rm -rf .", "git status && curl x", "git status | sh", "git status > /etc/x", "git status $(rm x)", "git status `rm x`", "git status\nrm x"]) expect(isAllowed(sneaky, ["git status"])).toBe(false);
+  expect(isAllowed("", [""])).toBe(false);
+});
+
+test("the permission choices say plainly when turning asking off leaves commands unprotected", () => {
+  expect(modeChoices(false).find((c) => c.value === "full-auto")!.description).toContain("unprotected");
+  expect(modeChoices(true).find((c) => c.value === "auto-edit")!.label).toContain("sandbox");
+  expect(shortPath("/home/me/work", "/home/me")).toBe("~/work");
+  expect(shortPath("/home/me2/work", "/home/me")).toBe("/home/me2/work");
 });
 
 test("usage adds up every agent used, and leaves the cost out when no price is known", () => {
@@ -77,5 +109,5 @@ test("the recap of a continued conversation drops the instructions in front of t
     { role: "tool", results: [] },
     { role: "assistant", text: "Fixed it.", toolCalls: [] },
   ]));
-  expect(lines).toEqual(["› fix the test", "  Fixed it."]);
+  expect(lines).toEqual(["▌ fix the test", "  Fixed it."]);
 });

@@ -3,6 +3,8 @@
 import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
 import { runTui } from "@agent-harness/tui/app.ts";
+import { loadAllowed, saveAllowed } from "../config/allowed.ts";
+import { saveUserSetting } from "../config/settings.ts";
 import { ask, readLine } from "../input.ts";
 import { listModels } from "../models.ts";
 import { withSession, type Session } from "../session/open.ts";
@@ -71,6 +73,9 @@ function full(session: Session, version: string): Promise<number> {
     // The conversation moves to the new model, and file changes made so far can still be undone.
     setModel: (model) => session.start({ model, messages: session.agent.messages, checkpointsFor: id }),
     diff: async () => changes(session.cwd),
+    saveMode: (mode) => saveUserSetting("approvals", mode),
+    allowed: loadAllowed,
+    setAllowed: saveAllowed,
   });
 }
 

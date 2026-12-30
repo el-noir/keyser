@@ -1,15 +1,17 @@
 // The slash commands. Each one is a name, a line of help, and what it does.
 import { relative } from "node:path";
-import { APPROVAL_MODES, MODE_HELP, type ApprovalMode } from "./approvals.ts";
+import type { Component } from "@earendil-works/pi-tui";
+import { APPROVAL_MODES, MODE_HELP, modeChoices, type ApprovalMode } from "./approvals.ts";
+import { Panel } from "./panel.ts";
 import type { TuiHost } from "./host.ts";
-import { bold, dim } from "./theme.ts";
+import { bold, dim, yellow } from "./theme.ts";
 
 /** What a command can do to the interface. */
 export interface CommandContext {
   host: TuiHost;
   say: (text: string) => void;
   /** Shows a list and returns the chosen value, or undefined when the user backs out. */
-  pick: (title: string, items: { value: string; label: string; description?: string }[]) => Promise<string | undefined>;
+  pick: (title: string, items: { value: string; label: string; description?: string }[], above?: Component) => Promise<string | undefined>;
   /** Sends a message to the agent as if the user had typed it. */
   send: (text: string) => Promise<void>;
   clear: () => void;
@@ -28,7 +30,7 @@ export interface Command {
   run: (arg: string, ctx: CommandContext) => Promise<void> | void;
 }
 
-const KEYS = `${dim("Keys:")} Enter sends · Shift+Enter adds a line · Esc interrupts the agent · Shift+Tab changes when it asks · @ completes a file · Ctrl+C twice quits`;
+const KEYS = `${dim("Keys:")} Enter sends · Shift+Enter adds a line · Esc interrupts the agent · Shift+Tab changes how often it asks · @ completes a file · Ctrl+C twice quits`;
 
 export const COMMANDS: Command[] = [
   {
@@ -56,13 +58,18 @@ export const COMMANDS: Command[] = [
     name: "mode",
     description: "Choose when the agent asks before acting",
     argumentHint: "[ask|auto-edit|full-auto]",
-    run: async (arg, { say, pick, mode, setMode }) => {
+    run: async (arg, { say, pick, setMode }) => {
       const chosen = arg || (await pick("When should the agent ask?", APPROVAL_MODES.map((m) => ({ value: m, label: m, description: MODE_HELP[m] }))));
       if (!chosen) return;
       if (!APPROVAL_MODES.includes(chosen as ApprovalMode)) return say(`There is no mode "${chosen}". Modes: ${APPROVAL_MODES.join(", ")}.`);
       setMode(chosen as ApprovalMode);
-      say(`${chosen}: ${MODE_HELP[chosen as ApprovalMode]}.${chosen === mode() ? "" : ""}`);
+      say(`${chosen}: ${MODE_HELP[chosen as ApprovalMode]}.`);
     },
+  },
+  {
+    name: "permissions",
+    description: "Turn asking on or off, and manage commands you always allow",
+    run: (_arg, ctx) => permissions(ctx),
   },
   {
     name: "new",
@@ -120,6 +127,42 @@ export const COMMANDS: Command[] = [
     run: (_arg, { quit }) => quit(),
   },
 ];
+
+/** The permissions screen: how often the agent asks, whether that is the default, and the always-allowed commands. */
+async function permissions(ctx: CommandContext): Promise<void> {
+  const { host, pick, say } = ctx;
+  const sandboxed = host.session.commandsSandboxed;
+  const allowed = host.allowed();
+  const chosen = await pick("Permissions: when should the agent ask you first?", [
+    ...modeChoices(sandboxed).map((c) => ({ ...c, label: `${c.value === ctx.mode() ? "◉" : "○"} ${c.label}` })),
+    { value: "allowed", label: `  Commands you always allow (${allowed.length})`, description: allowed.length ? "review or remove them" : "none yet; add one from any permission question" },
+  ]);
+  if (!chosen) return;
+  if (chosen === "allowed") {
+    if (!allowed.length) return say('Nothing is always allowed yet. When the agent asks to run a command, choose "Yes, always allow …" to add it here.');
+    const gone = await pick("Stop always allowing which command?", allowed.map((prefix) => ({ value: prefix, label: prefix, description: "enter removes it" })));
+    if (!gone) return;
+    host.setAllowed(allowed.filter((prefix) => prefix !== gone));
+    return say(`"${gone}" will ask again from now on.`);
+  }
+  const next = chosen as ApprovalMode;
+  if (next === "full-auto" && !sandboxed) {
+    const warning = new Panel(yellow(bold("Commands will run unprotected")), yellow, () => [
+      "This system has no sandbox. With asking turned off, a command the agent runs can",
+      "change or delete anything your account can, and can use the network.",
+      "",
+      dim("File edits can still be undone with /undo. What commands change cannot."),
+    ]);
+    if ((await pick("", [{ value: "keep", label: "Keep asking before commands" }, { value: "off", label: "Turn asking off anyway" }], warning)) !== "off") return;
+  }
+  ctx.setMode(next);
+  const scope = await pick(`${modeChoices(sandboxed).find((c) => c.value === next)!.label}. For how long?`, [
+    { value: "session", label: "This session only" },
+    { value: "default", label: "Every session from now on", description: "saved as your default" },
+  ]);
+  if (scope === "default") say(`Saved as your default in ${host.saveMode(next)}. Change it any time with /permissions.`);
+  else say(`${modeChoices(sandboxed).find((c) => c.value === next)!.label}, until you leave. Shift+Tab also switches.`);
+}
 
 /** Splits "/model x/y" into the command and its argument. Undefined when the name is not a command. */
 export function parseCommand(line: string): { command: Command; arg: string } | undefined {
