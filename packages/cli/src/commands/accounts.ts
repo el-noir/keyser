@@ -1,7 +1,7 @@
 // `ah providers`, `ah login` and `ah logout`: saved keys and the ChatGPT sign-in.
 import { loadSession, login, logout, planUsageGranted } from "@agent-harness/core/auth/chatgpt.ts";
 import { loadProviders, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
-import { askHidden } from "../input.ts";
+import { askHidden, interactive } from "../input.ts";
 import { UsageError } from "../usage.ts";
 
 /** One provider's sign-in state in words, and whether it can be used as it is. */
@@ -66,8 +66,12 @@ export async function signInWithChatgpt(): Promise<number> {
 
 /** Reads a key without showing it, and saves it. The key comes from input, never from an argument, so it stays out of shell history and process lists. */
 export async function saveKeyFromInput(name: string): Promise<number> {
-  const key = await askHidden(`Paste the API key for ${name} and press Enter (input is hidden): `);
-  if (!key) throw new UsageError("No key was given.");
+  let key = await askHidden(`Paste the API key for ${name} and press Enter (input is hidden): `);
+  // An empty answer in a terminal is usually a stray Enter, so ask again instead of stopping.
+  for (let tries = 1; key === "" && interactive() && tries < 3; tries++) {
+    key = await askHidden("No key arrived. Paste it and press Enter, or press Ctrl+C to stop: ");
+  }
+  if (!key) throw new UsageError(`No key was given. Run \`ah login ${name}\` to try again.`);
   process.stderr.write(`Saved the key for ${name} in ${saveKey(name, key)}.\n`);
   return 0;
 }
