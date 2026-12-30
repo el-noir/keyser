@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.docker, pytest.mark.skipif(not docker_ready(), reason=
 
 def run(tmp_path: Path, agents: str, model: str) -> None:
     code = cli.main(["run", "--suite", "smoke", "--agents", agents, "--model", model, "-k", "2",
-                     "--core-dir", str(RIG / "tests" / "fake_core"), "--jobs-dir", str(tmp_path), "--", "-q"])
+                     "--agent-dir", str(RIG / "tests" / "fake_core"), "--jobs-dir", str(tmp_path), "--", "-q"])
     assert code == 0
 
 

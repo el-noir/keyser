@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Launcher: runs the CLI with the Bun that scripts/install-from-source.sh set up, or one already on PATH.
+set -euo pipefail
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+root="$(cd "$(dirname "$src")/../../.." && pwd)"
+if [ -x "$root/.bun/bin/bun" ]; then
+  bun="$root/.bun/bin/bun"
+elif command -v bun >/dev/null 2>&1; then
+  bun="bun"
+else
+  echo "ah: Bun is not installed. Run: bash $root/scripts/install-from-source.sh" >&2
+  exit 127
+fi
+exec "$bun" "$root/packages/cli/src/main.ts" "$@"

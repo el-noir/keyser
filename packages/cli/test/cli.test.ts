@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { data, sseServer, tmp } from "./helpers.ts";
+import { data, sseServer, tmp } from "../../core/test/helpers.ts";
 
 const AH = join(import.meta.dir, "..", "bin", "ah");
 let server: ReturnType<typeof sseServer> | undefined;
@@ -82,6 +82,7 @@ test("harness failures exit non-zero and still write summary.json", async () => 
   expect(usage.code).toBe(2);
   expect(usage.stderr).toContain("Give the task with --prompt-file or --prompt");
   expect((await ah(["--help"], cwd)).stdout).toContain("ah run");
+  expect((await ah(["--version"], cwd)).stdout).toMatch(/^ah \d+\.\d+\.\d+\n$/);
   const runHelp = await ah(["run", "--help"], cwd);
   expect(runHelp.code).toBe(0);
   expect(runHelp.stdout).toContain("--sandbox");

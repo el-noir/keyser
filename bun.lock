@@ -4,16 +4,34 @@
   "workspaces": {
     "": {
       "name": "@agent-harness/core",
-      "dependencies": {
-        "@anthropic-ai/sdk": "^1.25.0",
-      },
       "devDependencies": {
         "@types/bun": "^1.5.0",
         "typescript": "^5.6.0",
       },
     },
+    "packages/cli": {
+      "name": "@agent-harness/cli",
+      "version": "0.1.0",
+      "bin": {
+        "ah": "bin/ah",
+      },
+      "dependencies": {
+        "@agent-harness/core": "workspace:*",
+      },
+    },
+    "packages/core": {
+      "name": "@agent-harness/core",
+      "version": "0.1.0",
+      "dependencies": {
+        "@anthropic-ai/sdk": "^1.25.0",
+      },
+    },
   },
   "packages": {
+    "@agent-harness/cli": ["@agent-harness/cli@workspace:packages/cli"],
+
+    "@agent-harness/core": ["@agent-harness/core@workspace:packages/core"],
+
     "@anthropic-ai/sdk": ["@anthropic-ai/sdk@1.25.0", "", { "dependencies": { "@opentelemetry/api": "^1.4.1", "json-schema-to-ts": "^3.1.1", "standardwebhooks": ">=1.0.0 <1.4.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-+PBRxK7amKUKyBpP32pyTOZlStogmvBf36RBeBK5osjWmpCupq9Z6FrdN+UiIR6+KdwbCR6196UWH9YOJAiuQQ=="],
 
     "@babel/runtime": ["@babel/runtime@7.29.20", "", {}, "sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ=="],

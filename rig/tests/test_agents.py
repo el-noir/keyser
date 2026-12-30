@@ -41,8 +41,19 @@ def test_only_listed_variables_are_forwarded(monkeypatch):
 
 
 def test_core_agent_rejects_a_folder_without_install_script(tmp_path):
-    with pytest.raises(ValueError, match="install.sh"):
-        core_agent.CoreAgent(logs_dir=tmp_path, model_name="p/m", core_dir=str(tmp_path))
+    with pytest.raises(ValueError, match="install-from-source.sh"):
+        core_agent.CoreAgent(logs_dir=tmp_path, model_name="p/m", agent_dir=str(tmp_path))
+
+
+def test_only_the_agent_parts_are_staged_and_build_output_is_left_out(tmp_path):
+    repo = tmp_path / "repo"
+    for path in ("packages/cli/bin/ah", "packages/core/node_modules/x/index.js", "scripts/install-from-source.sh",
+                 "package.json", "rig/secret.txt", ".bun/bin/bun"):
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text("x")
+    staged = core_agent.stage_agent(repo, tmp_path / "staged")
+    found = sorted(str(p.relative_to(staged)) for p in staged.rglob("*") if p.is_file())
+    assert found == ["package.json", "packages/cli/bin/ah", "scripts/install-from-source.sh"]
 
 
 def test_omp_usage_sums_assistant_turns_only(tmp_path):
@@ -71,7 +82,7 @@ def test_omp_usage_is_none_without_assistant_turns(tmp_path):
 
 def command_for(agent: str, suite: dict, **overrides) -> list[str]:
     options = dict(suite_name="s", suite=suite, agent=agent, model="p/m", attempts=2, jobs_dir=Path("jobs"),
-                   stamp="x", core_dir=RIG / "tests" / "fake_core", concurrent=1, tasks=[], limit=None, extra=[])
+                   stamp="x", agent_dir=RIG / "tests" / "fake_core", concurrent=1, tasks=[], limit=None, extra=[])
     options.update(overrides)
     return cli.build_command(**options)
 
@@ -81,7 +92,7 @@ def test_builtin_agents_pass_through_and_custom_ones_use_import_paths():
     omp = command_for("omp", {"path": "tasks/smoke"})
     assert "harness_rig.agents.omp_agent:OmpAgent" in omp
     core = command_for("core", {"path": "tasks/smoke"})
-    assert any(part.startswith("core_dir=") and part.endswith("fake_core") for part in core)
+    assert any(part.startswith("agent_dir=") and part.endswith("fake_core") for part in core)
 
 
 def test_every_agent_gets_the_same_model_attempts_and_tasks():
@@ -94,7 +105,7 @@ def test_every_agent_gets_the_same_model_attempts_and_tasks():
 
 def test_core_without_a_folder_and_empty_suites_fail_loudly():
     with pytest.raises(SystemExit):
-        command_for("core", {"path": "tasks/smoke"}, core_dir=None)
+        command_for("core", {"path": "tasks/smoke"}, agent_dir=None)
     with pytest.raises(SystemExit):
         command_for("pi", {})
 

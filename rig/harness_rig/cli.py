@@ -51,7 +51,7 @@ def build_command(
     attempts: int,
     jobs_dir: Path,
     stamp: str,
-    core_dir: Path | None,
+    agent_dir: Path | None,
     concurrent: int,
     tasks: list[str],
     limit: int | None,
@@ -68,9 +68,9 @@ def build_command(
     if agent in CUSTOM_AGENTS:
         command += ["--agent", CUSTOM_AGENTS[agent]]
         if agent == "core":
-            if core_dir is None:
-                raise SystemExit("the core agent needs --core-dir")
-            command += ["--ak", f"core_dir={core_dir.resolve()}"]
+            if agent_dir is None:
+                raise SystemExit("the core agent needs --agent-dir")
+            command += ["--ak", f"agent_dir={agent_dir.resolve()}"]
     else:
         command += ["--agent", agent]
 
@@ -102,7 +102,7 @@ def run(args: argparse.Namespace) -> int:
             attempts=args.attempts,
             jobs_dir=args.jobs_dir,
             stamp=stamp,
-            core_dir=args.core_dir,
+            agent_dir=args.agent_dir,
             concurrent=args.concurrent,
             tasks=args.task or [],
             limit=args.limit,
@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("-n", "--concurrent", type=int, default=2, help="trials at once (default 2)")
     run_parser.add_argument("--task", action="append", help="only tasks matching this glob; repeatable")
     run_parser.add_argument("--limit", type=int, help="at most this many tasks")
-    run_parser.add_argument("--core-dir", type=Path, default=RIG_DIR.parent / "core")
+    run_parser.add_argument("--agent-dir", type=Path, default=RIG_DIR.parent)
     run_parser.add_argument("--jobs-dir", type=Path, default=RIG_DIR / "jobs")
     run_parser.add_argument("--dry-run", action="store_true", help="print the commands and stop")
     run_parser.add_argument("harbor_args", nargs="*", help="after --, passed to harbor unchanged")

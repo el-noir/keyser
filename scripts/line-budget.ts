@@ -1,9 +1,9 @@
-// Fails when the core grows past its line budget. A small core is a design commitment, and only a hard limit keeps it.
+// Fails when the engine in packages/core grows past its line budget. A small core is a design commitment, and only a hard limit keeps it.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const BUDGET = 5000;
-const root = join(import.meta.dir, "..", "src");
+const root = join(import.meta.dir, "..", "packages", "core", "src");
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

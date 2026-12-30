@@ -52,7 +52,7 @@ when it drops any. `--all-tasks` turns that off.
 | --- | --- |
 | `pi`, `claude-code`, `codex`, and the rest of `harbor agent list` | Harbor's built-in adapters |
 | `omp` | `harness_rig/agents/omp_agent.py`, installs the published omp package |
-| `core` | `harness_rig/agents/core_agent.py`, installs `../core` from this repo |
+| `core` | `harness_rig/agents/core_agent.py`, installs the agent in `../packages` from this repo |
 | `oracle`, `nop` | Harbor built-ins: the known solution, and doing nothing. Use them to check a task. |
 
 The core agent must meet [CONTRACT.md](CONTRACT.md).

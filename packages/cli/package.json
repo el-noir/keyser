@@ -1,0 +1,10 @@
+{
+  "name": "@agent-harness/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "ah": "bin/ah" },
+  "dependencies": {
+    "@agent-harness/core": "workspace:*"
+  }
+}
