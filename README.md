@@ -2,12 +2,33 @@
 
 A small, measured coding agent for the terminal, and the rig that scores it.
 
+## Install
+
+macOS and Linux:
+
 ```sh
-bash scripts/install-from-source.sh
-packages/cli/bin/ah          # the first run asks for a provider, a key and a default model, then opens a session
+curl -fsSL https://raw.githubusercontent.com/el-noir/agent-harness/main/install.sh | sh
 ```
 
-Start with the [quickstart](docs/quickstart.md).
+Windows, in PowerShell (no WSL needed):
+
+```powershell
+irm https://raw.githubusercontent.com/el-noir/agent-harness/main/install.ps1 | iex
+```
+
+Each one downloads a single program for your system from the [latest release](https://github.com/el-noir/agent-harness/releases/latest),
+checks it against the release's checksums and puts it on your `PATH`. Nothing else is installed. Then:
+
+```sh
+cd your-project
+ah          # the first run asks for a provider, a key and a default model, then opens a session
+```
+
+The [quickstart](docs/quickstart.md) covers the first run, updating, removing, and installing from source.
+
+## Status
+
+This is an early release. Read [what has and has not been tried](CHANGELOG.md) before you rely on it.
 
 ## What it looks like
 
@@ -37,7 +58,7 @@ palette. [The session](docs/session.md) describes every key and command.
 | [`packages/cli/`](packages/cli) | The `ah` command, one file per command |
 | [`packages/tui/`](packages/tui) | The full-screen session: transcript, composer, slash commands, approvals |
 | [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md), [the web](docs/web.md), [questions, task lists and background commands](docs/work.md), [MCP servers and skills](docs/mcp.md), [the browser](docs/browser.md), [code checks and helpers](docs/code.md) |
-| [`scripts/`](scripts) | Source install and the engine's line budget |
+| [`scripts/`](scripts) | Source install, the release build and the engine's line budget |
 | [`rig/`](rig) | The measuring rig: task sets, baseline agents, scoring report |
 
 Dependencies point one way: `core` imports nothing from `cli`, and `cli` is the only place that wires the parts
@@ -50,3 +71,10 @@ bun install
 bun run check                 # type check, tests, and the engine's 5,000-line budget
 cd rig && uv run pytest -q    # the rig's own tests
 ```
+
+To build the release programs yourself: `bun scripts/build-release.ts` writes one archive per system into `dist/`.
+Pushing a tag like `v0.1.0` runs the same build in CI, tries each program on its own system and publishes the release.
+
+## License
+
+[MIT](LICENSE)

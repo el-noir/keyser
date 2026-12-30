@@ -1,8 +1,15 @@
 // Model profiles: per-model behaviour as data. Code never checks a model by name; it reads a profile.
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { WIRES, type Usage, type Wire } from "./types.ts";
+import p0 from "../profiles/claude-fable.json" with { type: "json" };
+import p1 from "../profiles/claude-generic.json" with { type: "json" };
+import p2 from "../profiles/claude-haiku.json" with { type: "json" };
+import p3 from "../profiles/claude-opus.json" with { type: "json" };
+import p4 from "../profiles/claude-sonnet.json" with { type: "json" };
+import p5 from "../profiles/gemini.json" with { type: "json" };
+import p6 from "../profiles/gpt.json" with { type: "json" };
+import p7 from "../profiles/openai-compatible.json" with { type: "json" };
 
 export interface Profile {
   id: string;
@@ -63,9 +70,12 @@ export function parseProfile(text: string, source: string): Profile {
   return p;
 }
 
-const builtinDir = join(dirname(fileURLToPath(import.meta.url)), "..", "profiles");
+// The built-in profiles are imported, not read from disk, so they travel inside a compiled one-file program.
+const BUILTIN: [string, unknown][] = [["claude-fable.json", p0], ["claude-generic.json", p1], ["claude-haiku.json", p2], ["claude-opus.json", p3], ["claude-sonnet.json", p4], ["gemini.json", p5], ["gpt.json", p6], ["openai-compatible.json", p7]];
 
-export function loadBuiltinProfiles(dir = builtinDir): Profile[] {
+/** The built-in profiles in file-name order. Give a folder to read profiles from there instead. */
+export function loadBuiltinProfiles(dir?: string): Profile[] {
+  if (!dir) return BUILTIN.map(([name, data]) => parseProfile(JSON.stringify(data), name));
   return readdirSync(dir)
     .filter((f) => f.endsWith(".json"))
     .sort()

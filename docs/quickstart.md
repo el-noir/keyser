@@ -1,7 +1,39 @@
 # Quickstart
 
-`ah` is a coding agent for the terminal. It runs on macOS, Linux and Windows. Until the first release ships a one-line
-installer, install it from source.
+`ah` is a coding agent for the terminal. It runs on macOS, Linux and Windows.
+
+## Install
+
+macOS and Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/el-noir/agent-harness/main/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/el-noir/agent-harness/main/install.ps1 | iex
+```
+
+The installer downloads one program for your system from the latest release, checks it against the release's
+`SHA256SUMS` and stops if they differ. It installs to `~/.local/bin/ah`, or `%LOCALAPPDATA%\Programs\ah\ah.exe` on
+Windows, where it also adds that folder to your user `PATH`. It needs no administrator rights and installs nothing
+else: the program carries its own runtime.
+
+| Setting | What it does |
+| --- | --- |
+| `AH_VERSION=v0.1.0` | Install that release instead of the latest |
+| `AH_INSTALL_DIR=/some/folder` | Install there instead |
+| `AH_NO_PATH=1` | Windows: leave `PATH` alone |
+
+To update, run the installer again. To remove `ah`, delete that one file, and `~/.ah` if you also want your settings,
+saved keys and sessions gone.
+
+You can also download an archive by hand from the releases page: `ah-linux-x64`, `ah-linux-arm64` (and `-musl`
+builds for Alpine), `ah-darwin-arm64` for Apple silicon, `ah-darwin-x64` for Intel Macs and `ah-windows-x64`.
+The macOS programs are not signed by Apple. One downloaded by the installer runs as is; one downloaded in a browser
+may need `xattr -d com.apple.quarantine ah` first.
 
 ## Install from source
 
