@@ -233,7 +233,8 @@ export class Agent {
     const declined = new Map<string, ToolResult>();
     if (!this.opts.approve) return declined;
     for (const call of calls) {
-      if (this.opts.tools.find((t) => t.spec.name === call.name)?.readOnly !== false) continue;
+      const tool = this.opts.tools.find((t) => t.spec.name === call.name);
+      if (!tool || !(tool.asks ?? !tool.readOnly)) continue;
       const answer = await this.opts.approve(call);
       if (answer !== true) declined.set(call.id, { id: call.id, name: call.name, output: `The user declined this call, so it was not run. ${answer}`.trim(), isError: true });
     }
@@ -250,7 +251,7 @@ export class Agent {
   private pushResults(results: ToolResult[], ms: number): void {
     this.messages.push({ role: "tool", results });
     for (const r of results) {
-      this.trace.event("tool", { turn: this.turns, id: r.id, name: r.name, is_error: r.isError, output: r.output, batch_ms: ms });
+      this.trace.event("tool", { turn: this.turns, id: r.id, name: r.name, is_error: r.isError, output: r.output, ...(r.images ? { images: r.images.length } : {}), batch_ms: ms });
       this.opts.onToolResult?.(r);
     }
   }

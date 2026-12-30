@@ -1,0 +1,13 @@
+{
+  "name": "@agent-harness/tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@agent-harness/core": "workspace:*",
+    "@anthropic-ai/sdk": "^1.25.0"
+  }
+}

@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@agent-harness/core": "workspace:*",
-    "@agent-harness/tui": "workspace:*"
+    "@agent-harness/tui": "workspace:*",
+    "@agent-harness/tools": "workspace:*"
   }
 }

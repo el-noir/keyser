@@ -286,3 +286,35 @@ describe.skipIf(process.platform !== "win32")("PowerShell on Windows", () => {
     expect(existsSync(join(cwd, "survived"))).toBe(false);
   });
 });
+
+describe("pictures", () => {
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+  test("read returns a picture file as a picture for a model that can see", async () => {
+    const { cwd, call } = setup({ vision: true });
+    writeFileSync(join(cwd, "shot.png"), PNG);
+    const r = await call("read", { path: "shot.png" });
+    expect(r.isError).toBe(false);
+    expect(r.output).toBe("shot.png: PNG picture, 1 KB.");
+    expect(r.images).toEqual([{ mime: "image/png", data: PNG.toString("base64") }]);
+  });
+
+  test("a model that cannot see is told in words and sent no picture", async () => {
+    const { cwd, call } = setup();
+    writeFileSync(join(cwd, "shot.png"), PNG);
+    const r = await call("read", { path: "shot.png" });
+    expect(r.images).toBeUndefined();
+    expect(r.output).toBe("shot.png: PNG picture, 1 KB.\n[A picture was returned, but this model cannot see pictures.]");
+  });
+
+  test("a file named like a picture that is not one is read as what it is", async () => {
+    const { cwd, call } = setup({ vision: true });
+    writeFileSync(join(cwd, "notes.png"), "just text\n");
+    expect((await call("read", { path: "notes.png" })).output).toBe("just text");
+  });
+
+  test("a profile may name tools from outside the engine, and a typo is still caught", () => {
+    expect(toolsFor(profile({ tools: ["read", "web_search"] })).map((t) => t.spec.name)).toEqual(["read"]);
+    expect(() => toolsFor(profile({ tools: ["raed"] }))).toThrow('unknown tool "raed"');
+  });
+});

@@ -14,12 +14,14 @@ export interface Settings {
   approvals?: ApprovalMode;
   /** A command that must pass before the agent may call its work done, such as the project's tests. */
   check?: string;
+  /** Whether the agent may search the web and read web pages. On unless set to "off". */
+  web?: "on" | "off";
 }
 
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "sandbox", "approvals", "check"] as const;
+export const SETTING_KEYS = ["model", "sandbox", "approvals", "check", "web"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 
@@ -63,6 +65,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "check") {
       if (typeof value !== "string" || !value.trim()) throw new Error(`${where}: "check" must be a command, such as "bun test".`);
       out.check = value;
+    } else if (key === "web") {
+      if (value !== "on" && value !== "off") throw new Error(`${where}: "web" must be on or off.`);
+      out.web = value;
     } else {
       throw new Error(`${where}: unknown setting "${key}". Known settings: ${SETTING_KEYS.join(", ")}.`);
     }
@@ -95,6 +100,8 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
       loaded.warnings.push(`${file} sets approvals to "${settings.approvals}", which is ignored: a project file may only set it to "ask". Use --approvals or your own ${userFile}.`);
       delete settings.approvals;
     }
+    // A project may keep the agent off the web, but may not put it on against the user's own choice.
+    if (settings.web === "on") delete settings.web;
     // A check is a command that runs on your machine, so a repository you cloned must not be able to set one quietly.
     if (settings.check) {
       loaded.warnings.push(`${file} sets a check command (${settings.check}), which is ignored: a project file may not make ah run commands. If you trust it, run: ah config set check "${settings.check}"`);

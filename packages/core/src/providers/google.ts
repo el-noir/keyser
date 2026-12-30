@@ -18,6 +18,8 @@ export function toGoogleContents(messages: Message[]): Content[] {
       pushUser([{ text: m.text }]);
     } else if (m.role === "tool") {
       pushUser(m.results.map((r) => ({ functionResponse: { name: r.name, response: r.isError ? { error: r.output } : { output: r.output } } })));
+      const images = m.results.flatMap((r) => r.images ?? []);
+      if (images.length) pushUser(images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } })));
     } else if (m.raw?.wire === "google") {
       out.push({ role: "model", parts: m.raw.content as Part[] });
     } else {

@@ -6,7 +6,7 @@ import { runTui } from "@agent-harness/tui/app.ts";
 import { pickOne } from "@agent-harness/tui/prompt.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../claudecode.ts";
 import { providerStatus } from "./accounts.ts";
-import { loadAllowed, saveAllowed } from "../config/allowed.ts";
+import { loadAllowed, loadAllowedSites, saveAllowed, saveAllowedSites } from "../config/allowed.ts";
 import { loadSettings, saveUserSetting } from "../config/settings.ts";
 import { UsageError } from "../usage.ts";
 import { ask, readLine } from "../input.ts";
@@ -81,6 +81,8 @@ function full(session: Session, version: string): Promise<number> {
     saveMode: (mode) => saveUserSetting("approvals", mode),
     allowed: loadAllowed,
     setAllowed: saveAllowed,
+    allowedSites: loadAllowedSites,
+    setAllowedSites: saveAllowedSites,
   });
 }
 

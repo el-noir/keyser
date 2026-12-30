@@ -5,9 +5,9 @@ import { bashTool } from "./bash.ts";
 import { editTool, readTool, writeTool } from "./files.ts";
 import { capOutput } from "./output.ts";
 import { searchTool } from "./search.ts";
-import { ToolError, type Tool, type ToolContext } from "./types.ts";
+import { ToolError, type Tool, type ToolContext, type ToolOutput } from "./types.ts";
 
-export { ToolError, type Tool, type ToolContext };
+export { ToolError, type Tool, type ToolContext, type ToolOutput };
 
 export const ALL_TOOLS: Record<string, Tool> = {
   read: readTool,
@@ -17,12 +17,18 @@ export const ALL_TOOLS: Record<string, Tool> = {
   bash: bashTool,
 };
 
+/**
+ * Tools that live outside the engine, in packages/tools. A profile may name them, and a session that cannot offer one
+ * leaves it out: a headless run has nobody to `ask`, for example.
+ */
+export const OPTIONAL_TOOLS = ["web_search", "web_fetch"];
+
 /** The profile picks which tools are sent, and in what order. The order never changes within a session. */
-export function toolsFor(profile: Profile, registry: Record<string, Tool> = ALL_TOOLS): Tool[] {
-  return profile.tools.map((name) => {
+export function toolsFor(profile: Profile, registry: Record<string, Tool | undefined> = ALL_TOOLS): Tool[] {
+  return profile.tools.flatMap((name) => {
     const tool = registry[name];
-    if (!tool) throw new Error(`Profile ${profile.id} names unknown tool "${name}"`);
-    return tool;
+    if (!tool && !OPTIONAL_TOOLS.includes(name)) throw new Error(`Profile ${profile.id} names unknown tool "${name}"`);
+    return tool ?? [];
   });
 }
 
@@ -51,8 +57,13 @@ async function runOne(call: ToolCall, tools: Map<string, Tool>, ctx: ToolContext
   const invalid = validateInput(tool.spec.schema, call.input);
   if (invalid) return { ...base, output: invalid, isError: true };
   try {
-    const output = await tool.run(call.input, ctx);
-    return { ...base, output: capOutput(output, ctx.profile.toolOutputCap, ctx.spillDir, call.name) || "(no output)", isError: false };
+    const ran = await tool.run(call.input, ctx);
+    const out = typeof ran === "string" ? { text: ran } : ran;
+    const images = out.images?.length ? out.images : undefined;
+    // A model that cannot see is told so, instead of being sent a picture its provider would reject.
+    const blind = images && !ctx.profile.vision ? `\n[${images.length === 1 ? "A picture was" : `${images.length} pictures were`} returned, but this model cannot see pictures.]` : "";
+    const output = capOutput(out.text + blind, ctx.profile.toolOutputCap, ctx.spillDir, call.name) || "(no output)";
+    return { ...base, output, isError: false, ...(images && !blind ? { images } : {}) };
   } catch (err) {
     if (ctx.signal?.aborted) throw err;
     const message = err instanceof ToolError ? err.message : `Tool crashed: ${err instanceof Error ? err.message : String(err)}`;

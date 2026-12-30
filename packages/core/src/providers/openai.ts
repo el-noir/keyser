@@ -12,6 +12,9 @@ export function toOpenAiMessages(system: string, messages: Message[]): WireMessa
       out.push({ role: "user", content: m.text });
     } else if (m.role === "tool") {
       for (const r of m.results) out.push({ role: "tool", tool_call_id: r.id, content: r.isError ? `ERROR: ${r.output}` : r.output });
+      // A tool message carries text only, so pictures follow in a user message.
+      const images = m.results.flatMap((r) => r.images ?? []);
+      if (images.length) out.push({ role: "user", content: [{ type: "text", text: "The pictures returned by the tool calls above:" }, ...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))] });
     } else if (m.raw?.wire === "openai") {
       out.push(m.raw.content as WireMessage);
     } else {

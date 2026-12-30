@@ -9,11 +9,18 @@ export interface ToolCall {
   input: Record<string, unknown>;
 }
 
+/** A picture a tool returned, base64-encoded, for models that can see. */
+export interface ImagePart {
+  mime: string;
+  data: string;
+}
+
 export interface ToolResult {
   id: string;
   name: string;
   output: string;
   isError: boolean;
+  images?: ImagePart[];
 }
 
 export interface UserMessage {

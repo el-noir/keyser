@@ -141,7 +141,7 @@ function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
       withInstructions: (task) => task,
     },
     version: "0.0.0", save: () => {}, newSession: async () => {}, sessions: () => [], resume: async () => "", models: async () => [{ id: "test/model-a" }, { id: "test/model-b", note: "newest" }, { id: "other/big-one" }],
-    setModel: async () => {}, diff: async () => "", saveMode: () => "", allowed: () => [], setAllowed: () => {}, gateLine: () => "", unverifiedLine: () => "", initPrompt: "",
+    setModel: async () => {}, diff: async () => "", saveMode: () => "", allowed: () => [], setAllowed: () => {}, allowedSites: () => [], setAllowedSites: () => {}, gateLine: () => "", unverifiedLine: () => "", initPrompt: "",
     ...over,
   };
 }
@@ -184,6 +184,55 @@ test("/model opens a list with every usable model, narrows as you type, and swit
   await settle();
   expect(chosen).toBe("other/big-one");
   expect(t.drawn()).toContain("Now using other/big-one");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});
+
+test("web pages ask per site, and commands ask again after web content where nothing confines them", async () => {
+  const { isLocalSite, needsApproval, siteAllowed, siteOf } = await import("../src/approvals.ts");
+  expect(siteOf("https://Docs.Python.org/3/")).toBe("docs.python.org");
+  expect(siteOf("bun.sh/docs")).toBe("bun.sh");
+  expect(siteOf("http://")).toBeUndefined();
+  expect(siteAllowed("docs.python.org", ["python.org"])).toBe(true);
+  expect(siteAllowed("notpython.org", ["python.org"])).toBe(false);
+  expect(isLocalSite("localhost")).toBe(true);
+  expect(isLocalSite("127.0.0.1")).toBe(true);
+  expect(isLocalSite("example.com")).toBe(false);
+  // Never ask, no sandbox: free until something from the web has been read.
+  expect(needsApproval("full-auto", "bash", false, false)).toBe(false);
+  expect(needsApproval("full-auto", "bash", false, true)).toBe(true);
+  expect(needsApproval("full-auto", "bash", true, true)).toBe(false);
+  expect(needsApproval("full-auto", "edit", false, true)).toBe(false);
+});
+
+test("reading a page from a new site asks once, and 'always allow' saves the site", async () => {
+  const t = fakeTerminal();
+  let sites: string[] = [];
+  const host = fakeHost({ allowedSites: () => sites, setAllowedSites: (next) => { sites = next; } });
+  const done = runTui(host, t.terminal);
+  await settle();
+  const approve = host.session.ui.approve!;
+  const call = { id: "1", name: "web_fetch", input: { url: "https://docs.example.org/guide" } };
+  const answer = approve(call);
+  await settle();
+  expect(t.drawn()).toContain("The agent wants to read this web page:");
+  expect(t.drawn()).toContain("always allow docs.example.org");
+  t.type("a");
+  expect(await answer).toBe(true);
+  expect(sites).toEqual(["docs.example.org"]);
+  // The same site again, and this machine's own pages, go through without a question.
+  expect(await approve(call)).toBe(true);
+  expect(await approve({ id: "2", name: "web_fetch", input: { url: "http://localhost:3000/" } })).toBe(true);
+  // Never ask, no sandbox: a command waits once something from the web is in the conversation.
+  t.type("\x1b[Z");
+  await settle();
+  expect(await approve({ id: "3", name: "bash", input: { command: "ls" } })).toBe(true);
+  host.session.webSeen = true;
+  const guarded = approve({ id: "4", name: "bash", input: { command: "ls" } });
+  await settle();
+  expect(t.drawn()).toContain("read from the web in this conversation");
+  t.type("n");
+  expect(await guarded).toBe("");
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
 });

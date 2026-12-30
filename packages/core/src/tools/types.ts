@@ -1,6 +1,6 @@
 import type { Profile } from "../profile.ts";
 import type { Sandbox } from "../sandbox.ts";
-import type { ToolSpec } from "../types.ts";
+import type { ImagePart, ToolSpec } from "../types.ts";
 
 export interface ToolContext {
   cwd: string;
@@ -18,8 +18,15 @@ export interface Tool {
   spec: ToolSpec;
   /** Read-only tools may run in parallel with each other. */
   readOnly: boolean;
-  /** Returns the result text. Throw ToolError for failures the model should see and correct. */
-  run(input: Record<string, unknown>, ctx: ToolContext): Promise<string>;
+  /** Whether the user is asked before a call. Defaults to asking for every tool that is not read-only. */
+  asks?: boolean;
+  /** Returns the result text, with pictures if any. Throw ToolError for failures the model should see and correct. */
+  run(input: Record<string, unknown>, ctx: ToolContext): Promise<string | ToolOutput>;
+}
+
+export interface ToolOutput {
+  text: string;
+  images?: ImagePart[];
 }
 
 export class ToolError extends Error {}

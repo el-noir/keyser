@@ -15,9 +15,12 @@
     "write",
     "edit",
     "search",
-    "bash"
+    "bash",
+    "web_search",
+    "web_fetch"
   ],
   "toolOutputCap": 16000,
   "bashTimeoutSec": 120,
-  "bashMaxTimeoutSec": 1800
+  "bashMaxTimeoutSec": 1800,
+  "vision": true
 }

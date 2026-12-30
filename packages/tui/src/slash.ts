@@ -137,6 +137,7 @@ async function permissions(ctx: CommandContext): Promise<void> {
   const chosen = await pick("Permissions: when should the agent ask you first?", [
     ...modeChoices(sandboxed).map((c) => ({ ...c, label: `${c.value === ctx.mode() ? "◉" : "○"} ${c.label}` })),
     { value: "allowed", label: `  Commands you always allow (${allowed.length})`, description: allowed.length ? "review or remove them" : "none yet; add one from any permission question" },
+    { value: "sites", label: `  Websites the agent may read without asking (${host.allowedSites().length})`, description: host.allowedSites().length ? "review or remove them" : "none yet; add one when it asks to read a page" },
   ]);
   if (!chosen) return;
   if (chosen === "allowed") {
@@ -145,6 +146,14 @@ async function permissions(ctx: CommandContext): Promise<void> {
     if (!gone) return;
     host.setAllowed(allowed.filter((prefix) => prefix !== gone));
     return say(`"${gone}" will ask again from now on.`);
+  }
+  if (chosen === "sites") {
+    const sites = host.allowedSites();
+    if (!sites.length) return say('No website is always allowed yet. When the agent asks to read a page, choose "Yes, and always allow …" to add its site here.');
+    const gone = await pick("Stop always allowing which website?", sites.map((site) => ({ value: site, label: site, description: "enter removes it" })));
+    if (!gone) return;
+    host.setAllowedSites(sites.filter((site) => site !== gone));
+    return say(`${gone} will ask again from now on.`);
   }
   const next = chosen as ApprovalMode;
   if (next === "full-auto" && !sandboxed) {

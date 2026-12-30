@@ -17,13 +17,14 @@ Set up:
   ah login chatgpt --debug    Show each sign-in step, with codes and tokens hidden
   ah login claude             Sign in with a Claude plan in your browser (paste the code it shows)
   ah login claude-code        Sign in through your own installed Claude Code (experimental)
+  ah login search             Save a key for a web search service (Brave, Tavily, Exa, Firecrawl)
   ah logout <provider>        Remove a saved key
   ah providers                List providers and whether each has a key
   ah model [provider/model]   Choose your default model from a list (arrow keys), or name it
   ah models [provider]        List the models a provider serves
   ah init                     Write AGENTS.md for this project
   ah config                   Show every setting and the file that set it
-  ah config set <name> <val>  Change a setting: model, sandbox, approvals, check
+  ah config set <name> <val>  Change a setting: model, sandbox, approvals, check, web
   ah doctor                   Check the install and say how to fix what is wrong
   ah --version                Print the version
 
@@ -44,6 +45,7 @@ Options:
   --check <command>           The agent may only finish once this passes, such as "bun test"
   --gate                      Without a check command: send the agent back if it changed files and proved nothing
   --no-gate                   Turn the check off for this run
+  --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto
   --plain                     Line-by-line session without the full-screen interface
   --quiet                     Print only the final reply

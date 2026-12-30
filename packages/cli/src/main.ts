@@ -35,7 +35,7 @@ async function main(argv: string[]): Promise<number> {
     case "providers":
     case "login":
     case "logout":
-      return accounts(command, rest[0]);
+      return accounts(command, rest[0], rest[1]);
     case "run":
       return run(rest);
     case "chat":

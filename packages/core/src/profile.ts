@@ -16,6 +16,8 @@ export interface Profile {
   toolOutputCap: number;
   bashTimeoutSec: number;
   bashMaxTimeoutSec: number;
+  /** True when the model can be sent pictures. Tools that return one say so in words otherwise. */
+  vision?: boolean;
   /** Reasoning effort, passed in the form the wire understands. Omitted when unset. */
   effort?: string;
   /** Extra text appended to the system prompt for this model family. */

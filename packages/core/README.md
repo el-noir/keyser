@@ -1,6 +1,7 @@
 # core
 
-The engine: a small loop, five tools, and per-model behaviour kept in data files. It is written in TypeScript and
+The engine: a small loop, five tools, and per-model behaviour kept in data files. Tools beyond those five, such as
+web search, live in [`../tools`](../tools) and are named in the same profiles. It is written in TypeScript and
 runs on [Bun](https://bun.sh). It has no terminal code. The `ah` command that drives it lives in
 [`../cli`](../cli), and the rig measures the two together through [`rig/CONTRACT.md`](../../rig/CONTRACT.md).
 

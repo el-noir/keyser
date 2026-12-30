@@ -2,7 +2,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { canWrite } from "../sandbox.ts";
-import { ToolError, type Tool, type ToolContext } from "./types.ts";
+import { ToolError, type Tool, type ToolContext, type ToolOutput } from "./types.ts";
 
 const MAX_READ_LINES = 2000;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -29,11 +29,33 @@ async function loadText(path: string, shown: string): Promise<string> {
   return buf.toString("utf8");
 }
 
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/** The picture formats models accept, told apart by their first bytes, since a file's name can be wrong. */
+export function imageMime(buf: Uint8Array): string | undefined {
+  const starts = (...bytes: number[]) => bytes.every((b, i) => buf[i] === b);
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return "image/png";
+  if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (starts(0x47, 0x49, 0x46, 0x38)) return "image/gif";
+  if (starts(0x52, 0x49, 0x46, 0x46) && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) return "image/webp";
+  return undefined;
+}
+
+/** A picture file as something the model can look at, or undefined when the file is not a picture. */
+async function loadImage(path: string, shown: string): Promise<ToolOutput | undefined> {
+  if (!/\.(png|jpe?g|gif|webp)$/i.test(path)) return undefined;
+  const buf = await readFile(path).catch(() => undefined);
+  const mime = buf && imageMime(buf);
+  if (!buf || !mime) return undefined;
+  if (buf.length > MAX_IMAGE_BYTES) throw new ToolError(`${shown} is a ${Math.round(buf.length / 1024)} KB picture, over the ${MAX_IMAGE_BYTES / 1024 / 1024} MB limit. Shrink it first, for example with a bash image tool.`);
+  return { text: `${shown}: ${mime.slice(6).toUpperCase()} picture, ${Math.max(1, Math.round(buf.length / 1024))} KB.`, images: [{ mime, data: buf.toString("base64") }] };
+}
+
 export const readTool: Tool = {
   readOnly: true,
   spec: {
     name: "read",
-    description: `Read a text file. Returns up to ${MAX_READ_LINES} lines from offset (1-based line number).`,
+    description: `Read a text file, or look at a picture (PNG, JPEG, GIF, WebP). Text returns up to ${MAX_READ_LINES} lines from offset (1-based line number).`,
     schema: {
       type: "object",
       properties: {
@@ -47,6 +69,8 @@ export const readTool: Tool = {
   },
   async run(input, ctx) {
     const shown = String(input.path);
+    const image = await loadImage(abs(ctx.cwd, shown), shown);
+    if (image) return image;
     const text = await loadText(abs(ctx.cwd, shown), shown);
     if (text === "") return "(empty file)";
     // Windows line endings are hidden from the model; edit puts them back.
