@@ -1,0 +1,29 @@
+{
+  "id": "claude-sonnet",
+  "match": [
+    "claude-sonnet-*"
+  ],
+  "wire": "anthropic",
+  "effort": "high",
+  "price": {
+    "input": 2,
+    "output": 10,
+    "cacheRead": 0.1
+  },
+  "anthropic": {
+    "adaptiveThinking": true,
+    "fallbacks": "default",
+    "eagerToolStreaming": true
+  },
+  "maxOutputTokens": 64000,
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "search",
+    "bash"
+  ],
+  "toolOutputCap": 16000,
+  "bashTimeoutSec": 120,
+  "bashMaxTimeoutSec": 1800
+}

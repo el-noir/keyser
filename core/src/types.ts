@@ -1,0 +1,98 @@
+// Shared types. The conversation is append-only: nothing here is ever rewritten after it is sent.
+
+export type Wire = "anthropic" | "openai" | "google";
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+}
+
+export interface ToolResult {
+  id: string;
+  name: string;
+  output: string;
+  isError: boolean;
+}
+
+export interface UserMessage {
+  role: "user";
+  text: string;
+}
+
+export interface AssistantMessage {
+  role: "assistant";
+  text: string;
+  toolCalls: ToolCall[];
+  /** The provider's own content for this turn, replayed unchanged to the same wire (thinking blocks, signatures). */
+  raw?: { wire: Wire; content: unknown };
+}
+
+export interface ToolMessage {
+  role: "tool";
+  results: ToolResult[];
+}
+
+export type Message = UserMessage | AssistantMessage | ToolMessage;
+
+export type StopReason = "end" | "tool_use" | "max_tokens" | "pause" | "refusal";
+
+export interface Usage {
+  /** Input tokens billed at the full rate (not read from or written to the cache). */
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export const zeroUsage = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+
+export function addUsage(a: Usage, b: Usage): Usage {
+  return {
+    input: a.input + b.input,
+    output: a.output + b.output,
+    cacheRead: a.cacheRead + b.cacheRead,
+    cacheWrite: a.cacheWrite + b.cacheWrite,
+  };
+}
+
+export interface JsonSchema {
+  type: "object";
+  properties: Record<string, { type: "string" | "integer" | "boolean"; description?: string }>;
+  required: string[];
+  additionalProperties: false;
+}
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  schema: JsonSchema;
+}
+
+export interface ModelRequest {
+  system: string;
+  tools: ToolSpec[];
+  messages: Message[];
+}
+
+export interface ModelResponse {
+  message: AssistantMessage;
+  stop: StopReason;
+  usage: Usage;
+  /** The model that actually answered, as the provider reports it. */
+  model: string;
+  /** Provider detail worth keeping in the trace, such as a refusal category. */
+  detail?: string;
+}
+
+export interface Provider {
+  complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse>;
+}
+
+/** A provider failure that will not get better by retrying the same request. */
+export class ProviderError extends Error {
+  constructor(message: string, readonly status?: number, readonly retryable = false) {
+    super(message);
+    this.name = "ProviderError";
+  }
+}

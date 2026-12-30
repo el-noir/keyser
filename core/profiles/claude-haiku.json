@@ -1,0 +1,28 @@
+{
+  "id": "claude-haiku",
+  "match": [
+    "claude-haiku-*"
+  ],
+  "wire": "anthropic",
+  "effort": "medium",
+  "price": {
+    "input": 0.1,
+    "output": 0.5
+  },
+  "anthropic": {
+    "adaptiveThinking": true,
+    "fallbacks": false,
+    "eagerToolStreaming": true
+  },
+  "maxOutputTokens": 64000,
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "search",
+    "bash"
+  ],
+  "toolOutputCap": 16000,
+  "bashTimeoutSec": 120,
+  "bashMaxTimeoutSec": 1800
+}

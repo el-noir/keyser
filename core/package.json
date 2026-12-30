@@ -1,0 +1,20 @@
+{
+  "name": "@agent-harness/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "ah": "src/cli.ts" },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "budget": "bun scripts/line-budget.ts",
+    "check": "bun run typecheck && bun test && bun run budget"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "^5.6.0"
+  }
+}

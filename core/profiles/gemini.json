@@ -1,0 +1,18 @@
+{
+  "id": "gemini",
+  "match": [
+    "gemini-*"
+  ],
+  "wire": "google",
+  "maxOutputTokens": 32000,
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "search",
+    "bash"
+  ],
+  "toolOutputCap": 16000,
+  "bashTimeoutSec": 120,
+  "bashMaxTimeoutSec": 1800
+}

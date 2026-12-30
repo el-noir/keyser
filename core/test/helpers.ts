@@ -1,0 +1,70 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Profile } from "../src/profile.ts";
+import type { ModelRequest, ModelResponse, Provider, StopReason, ToolCall } from "../src/types.ts";
+
+export const tmp = (name = "ah-test-") => mkdtempSync(join(tmpdir(), name));
+
+export const profile = (over: Partial<Profile> = {}): Profile => ({
+  id: "test",
+  match: ["*"],
+  wire: "openai",
+  maxOutputTokens: 1000,
+  tools: ["read", "write", "edit", "search", "bash"],
+  toolOutputCap: 4000,
+  bashTimeoutSec: 10,
+  bashMaxTimeoutSec: 20,
+  ...over,
+});
+
+export interface Step {
+  text?: string;
+  calls?: Omit<ToolCall, "id">[];
+  stop?: StopReason;
+}
+
+/** A provider that replays a script and records every request it was sent. */
+export class ScriptedProvider implements Provider {
+  requests: ModelRequest[] = [];
+  private n = 0;
+  constructor(private steps: Step[], private hook?: (turn: number) => void) {}
+
+  async complete(req: ModelRequest): Promise<ModelResponse> {
+    this.requests.push(structuredClone(req));
+    const step = this.steps[this.n++];
+    if (!step) throw new Error("script ran out");
+    this.hook?.(this.n);
+    const toolCalls = (step.calls ?? []).map((c, i) => ({ ...c, id: `c${this.n}_${i}` }));
+    return {
+      message: { role: "assistant", text: step.text ?? "", toolCalls },
+      stop: step.stop ?? (toolCalls.length ? "tool_use" : "end"),
+      usage: { input: 100, output: 10, cacheRead: 50, cacheWrite: 5 },
+      model: "scripted",
+    };
+  }
+}
+
+/** Serves each queued response body once, as an SSE stream, and records request bodies. */
+export function sseServer(responses: (string[] | { status: number; body: string; headers?: Record<string, string> })[]) {
+  const bodies: Record<string, unknown>[] = [];
+  const headers: Headers[] = [];
+  const paths: string[] = [];
+  let n = 0;
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      bodies.push((await req.json()) as Record<string, unknown>);
+      headers.push(req.headers);
+      paths.push(new URL(req.url).pathname + new URL(req.url).search);
+      const r = responses[n++];
+      if (!r) return new Response("no more responses", { status: 500 });
+      if (!Array.isArray(r)) return new Response(r.body, { status: r.status, headers: r.headers });
+      return new Response(r.join(""), { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, bodies, headers, paths, stop: () => server.stop(true) };
+}
+
+export const data = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
+export const event = (type: string, obj: Record<string, unknown>) => `event: ${type}\ndata: ${JSON.stringify({ type, ...obj })}\n\n`;

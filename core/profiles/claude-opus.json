@@ -1,0 +1,29 @@
+{
+  "id": "claude-opus",
+  "match": [
+    "claude-opus-*"
+  ],
+  "wire": "anthropic",
+  "effort": "high",
+  "price": {
+    "input": 4,
+    "output": 20,
+    "cacheRead": 0.2
+  },
+  "anthropic": {
+    "adaptiveThinking": true,
+    "fallbacks": "default",
+    "eagerToolStreaming": true
+  },
+  "maxOutputTokens": 64000,
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "search",
+    "bash"
+  ],
+  "toolOutputCap": 16000,
+  "bashTimeoutSec": 120,
+  "bashMaxTimeoutSec": 1800
+}

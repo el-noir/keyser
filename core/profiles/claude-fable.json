@@ -1,0 +1,30 @@
+{
+  "id": "claude-fable",
+  "match": [
+    "claude-fable-*",
+    "claude-mythos-*"
+  ],
+  "wire": "anthropic",
+  "effort": "high",
+  "price": {
+    "input": 8,
+    "output": 40,
+    "cacheRead": 0.2
+  },
+  "anthropic": {
+    "adaptiveThinking": true,
+    "fallbacks": "default",
+    "eagerToolStreaming": true
+  },
+  "maxOutputTokens": 64000,
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "search",
+    "bash"
+  ],
+  "toolOutputCap": 16000,
+  "bashTimeoutSec": 120,
+  "bashMaxTimeoutSec": 1800
+}
