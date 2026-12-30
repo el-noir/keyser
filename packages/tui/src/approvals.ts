@@ -22,8 +22,6 @@ export function needsApproval(mode: ApprovalMode, tool: string, commandsSandboxe
   if (mode === "full-auto") return tool === "bash" && !commandsSandboxed && webSeen;
   if (mode === "ask") return true;
   if (FILE_TOOLS.has(tool)) return false;
-  // An outside tool acts beyond the project and beyond the sandbox, so only "never ask" lets it through.
-  if (tool === "tool_call") return true;
   // A command, or a tool this version does not know: free only when the sandbox holds it.
   return !commandsSandboxed;
 }

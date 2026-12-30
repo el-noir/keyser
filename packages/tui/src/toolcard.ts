@@ -24,37 +24,14 @@ export function callParts(name: string, input: Record<string, unknown>): [verb: 
     case "search":
       return ["Search", `${oneLine(input.pattern ?? input.glob ?? "")}${input.path ? ` in ${oneLine(input.path)}` : ""}`];
     case "bash":
-      return ["Run", `${oneLine(input.command)}${input.background === true ? "  (in the background)" : ""}`];
-    case "job":
-      return ["Job", `${oneLine(input.action)} ${oneLine(input.id)}`.trim()];
-    case "ask":
-      return ["Ask", oneLine(input.question)];
-    case "todo": {
-      const steps = todoRows(input.items);
-      return ["Plan", `${steps.filter((s) => s.mark === "x").length} of ${steps.length} done`];
-    }
+      return ["Run", oneLine(input.command)];
     case "web_search":
       return ["Web", oneLine(input.query)];
     case "web_fetch":
       return ["Fetch", oneLine(input.url)];
-    case "tool_search":
-      return ["Tools", oneLine(input.query) || "list all"];
-    case "tool_call":
-      return [oneLine(input.name).replace("__", " · "), oneLine(input.args) === "{}" ? "" : oneLine(input.args)];
-    case "skill":
-      return ["Skill", oneLine(input.name)];
     default:
       return [name, oneLine(JSON.stringify(input))];
   }
-}
-
-/** The steps of a task list as the model wrote it: `[ ]`, `[~]` and `[x]`. */
-export function todoRows(items: unknown): { mark: " " | "~" | "x"; text: string }[] {
-  return String(items ?? "").split("\n").flatMap((line) => {
-    const m = /^\s*(?:[-*]\s*)?\[(.?)\]\s*(.+?)\s*$/.exec(line);
-    if (!m) return [];
-    return [{ mark: /x/i.test(m[1]!) ? ("x" as const) : m[1]!.trim() ? ("~" as const) : (" " as const), text: m[2]! }];
-  });
 }
 
 /** What the call does, in a few words. */
@@ -122,9 +99,6 @@ export class ToolCard implements Component {
     const gutter = (row: string) => rows.push(`   ${dim("│")} ${row}`);
     const fit = (text: string) => truncateToWidth(text.replace(/\t/g, "  "), body);
     if (this.declined) return rows;
-    if (this.name === "todo") {
-      for (const row of clip(todoRows(this.input.items).map((s) => (s.mark === "x" ? dim(fit(`✓ ${s.text}`)) : s.mark === "~" ? bold(fit(`▸ ${s.text}`)) : fit(`○ ${s.text}`))), 20, (n) => dim(`… ${n} more steps`))) gutter(row);
-    }
     for (const row of clip(diffLines(this.name, this.input).map((d) => (d.sign === "+" ? green : red)(fit(`${d.sign} ${d.text}`))), MAX_LINES, (n) => dim(`… ${n} more lines`))) gutter(row);
     if (this.result?.isError) {
       for (const row of clip(this.result.output.trim().split("\n"), MAX_LINES, (n) => `… ${n} more lines`)) gutter(red(fit(row)));

@@ -250,17 +250,7 @@ describe("web_search", () => {
 test("the prompt and every always-on tool definition stay inside the prefix budget", async () => {
   const { buildSystemPrompt } = await import("@agent-harness/core/prompt.ts");
   const { ALL_TOOLS } = await import("@agent-harness/core/tools/index.ts");
-  const { shellTool } = await import("@agent-harness/core/tools/bash.ts");
-  const { defaultShell } = await import("@agent-harness/core/shell.ts");
-  const { JobManager, jobTool } = await import("../src/jobs.ts");
-  const { askTool } = await import("../src/ask.ts");
-  const { todoTool } = await import("../src/todo.ts");
-  const { McpHub, mcpTools } = await import("../src/mcp/hub.ts");
-  const { skillTool } = await import("../src/skills.ts");
-  const jobs = new JobManager("unused");
-  const skills = Array.from({ length: 5 }, (_, i) => ({ name: `skill-${i}`, description: "How this team does one kind of work, in a sentence", dir: "/s", body: "x" }));
-  const registry = { ...ALL_TOOLS, bash: shellTool(defaultShell(), jobs), job: jobTool(jobs), web_search: webSearchTool([]), web_fetch: webFetchTool(), ask: askTool(async () => undefined), todo: todoTool(), skill: skillTool(skills), ...mcpTools(new McpHub({ github: { command: "x" }, tracker: { command: "y" } })) };
-  const specs = Object.values(registry).map((t) => t.spec);
+  const specs = [...Object.values(ALL_TOOLS).map((t) => t.spec), webSearchTool([]).spec, webFetchTool().spec];
   const chars = buildSystemPrompt(profile(), "/work/project").length + JSON.stringify(specs).length;
   // About four characters to a token. The prefix is paid on every model call, so it is held to roughly 3,000 tokens.
   expect(chars / 4).toBeLessThan(3000);

@@ -1,6 +1,4 @@
 // `ah doctor`: checks the install and says how to fix what is wrong. `ah models` lives here too, as both ask the provider.
-import { loadSkills } from "@agent-harness/tools/skills.ts";
-import { loadMcpConfig, skillDirs } from "../config/mcp.ts";
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
 import { loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
 import { projectInstructions } from "@agent-harness/core/prompt.ts";
@@ -92,13 +90,6 @@ export async function doctor(args: string[], version: string): Promise<number> {
   } catch {
     // The settings problem is already reported above.
   }
-
-  const mcpConfig = loadMcpConfig(cwd);
-  for (const line of mcpConfig.notes) note(line);
-  const servers = Object.keys(mcpConfig.servers);
-  if (servers.length) ok(`MCP servers: ${servers.join(", ")} (ah mcp list checks that each starts)`);
-  const skills = loadSkills(skillDirs(cwd));
-  if (skills.length) ok(`skills: ${skills.map((s) => s.name).join(", ")}`);
 
   const instructions = [...projectInstructions(cwd, home).matchAll(/<project-instructions file="([^"]+)">/g)].map((m) => m[1]);
   if (instructions.length) ok(`instructions read here: ${instructions.join(", ")}`);

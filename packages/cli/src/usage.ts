@@ -18,8 +18,6 @@ Set up:
   ah login claude             Sign in with a Claude plan in your browser (paste the code it shows)
   ah login claude-code        Sign in through your own installed Claude Code (experimental)
   ah login search             Save a key for a web search service (Brave, Tavily, Exa, Firecrawl)
-  ah mcp                      List, add, remove or trust MCP servers that bring the agent more tools
-  ah skills                   List the skills the agent can load, and where to put one
   ah logout <provider>        Remove a saved key
   ah providers                List providers and whether each has a key
   ah model [provider/model]   Choose your default model from a list (arrow keys), or name it

@@ -33,7 +33,7 @@ async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined>
 }
 
 export function chat(args: string[], version = ""): Promise<number> {
-  return withSession(args, (session) => (!session.plain && !session.quiet && process.stdin.isTTY && process.stdout.isTTY ? full(session, version) : plain(session)), pick, { checkpoints: true, interactive: true });
+  return withSession(args, (session) => (!session.plain && !session.quiet && process.stdin.isTTY && process.stdout.isTTY ? full(session, version) : plain(session)), pick, { checkpoints: true });
 }
 
 /** What changed in the folder, for /diff: git's summary when this is a repository. */
@@ -83,8 +83,6 @@ function full(session: Session, version: string): Promise<number> {
     setAllowed: saveAllowed,
     allowedSites: loadAllowedSites,
     setAllowedSites: saveAllowedSites,
-    mcpStatus: session.mcpStatus,
-    skills: () => session.skillList,
   });
 }
 

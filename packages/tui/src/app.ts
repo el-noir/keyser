@@ -208,35 +208,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (answer === "yes" || answer === "remember" || answer === "always") return true;
     return answer === "note" ? noteInstead() : "";
   };
-  // The agent's own question: its choices, plus room for an answer it did not think of.
-  session.ui.ask = async (asked, options) => {
-    const question = new Panel(accent(bold("The agent has a question")), accent, () => [asked]);
-    working("Waiting for your answer");
-    const answer = await pick("", [...options.map((label, i) => ({ value: `o${i}`, label, ...(i === 0 ? { description: "recommended" } : {}) })), { value: "other", label: "Something else", description: "type your own answer" }], question);
-    working("Thinking");
-    cards.find((c) => !c.done && c.name === "ask")?.restart();
-    if (answer === undefined) return undefined;
-    if (answer !== "other") {
-      const chosen = options[Number(answer.slice(1))]!;
-      say(dim(`You chose: ${chosen}`));
-      return chosen;
-    }
-    say(dim("Type your answer, then press Enter."));
-    return new Promise<string>((resolve) => {
-      onNote = (text) => {
-        onNote = undefined;
-        showUser(text);
-        resolve(text);
-      };
-    });
-  };
   session.ui.approve = async (call: ToolCall) => {
     if (call.name === "web_fetch") return approveSite(call);
     const afterWeb = mode === "full-auto" && Boolean(session.webSeen);
-    // Outside tools are remembered one by one: a yes to reading issues is not a yes to closing them.
-    const outside = call.name === "tool_call" ? String(call.input.name ?? "") : undefined;
-    const key = outside === undefined ? call.name : `tool_call:${outside}`;
-    if ((always.has(key) && !afterWeb) || !needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen)) return true;
+    if ((always.has(call.name) && !afterWeb) || !needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen)) return true;
     if (call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
     const [verb, what] = callParts(call.name, call.input);
     const isCommand = call.name === "bash";
@@ -247,11 +222,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const diff = diffLines(call.name, call.input);
     const why = afterWeb
       ? "The agent has read from the web in this conversation, and this system has no sandbox, so commands wait for you even with asking off."
-      : mode === "ask" ? "You are in ask mode, so every change waits for you. Shift+Tab changes that." : outside !== undefined ? "Outside tools act beyond this folder and its sandbox, so each one waits for you." : "This system has no sandbox to hold commands in, so each one waits for you.";
+      : mode === "ask" ? "You are in ask mode, so every change waits for you. Shift+Tab changes that." : "This system has no sandbox to hold commands in, so each one waits for you.";
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
-      isCommand ? "The agent wants to run this command:" : outside !== undefined ? `The agent wants to use the outside tool ${bold(outside)} with:` : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
+      isCommand ? "The agent wants to run this command:" : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
       "",
-      ...(outside !== undefined ? [`  ${String(call.input.args ?? "{}").replace(/\s+/g, " ").slice(0, 400)}`] : []),
       ...(isCommand ? [`  ${dim("$")} ${bold(String(call.input.command ?? "").trim())}`] : diff.slice(0, 10).map((d) => `  ${(d.sign === "+" ? green : red)(`${d.sign} ${d.text}`)}`)),
       ...(diff.length > 10 ? [dim(`  … ${diff.length - 10} more lines`)] : []),
       "",
@@ -261,7 +235,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const answer = await pick("", [
       { value: "yes", label: "Yes, go ahead", description: "y" },
       ...(canRemember ? [{ value: "remember", label: `Yes, and always allow "${prefix}" from now on`, description: "a" }] : []),
-      ...(afterWeb ? [] : [{ value: "always", label: `Yes, and stop asking about ${isCommand ? "commands" : outside !== undefined ? "this tool" : `${call.name}s`} this session`, description: "s" }]),
+      ...(afterWeb ? [] : [{ value: "always", label: `Yes, and stop asking about ${isCommand ? "commands" : `${call.name}s`} this session`, description: "s" }]),
       { value: "no", label: "No, skip it", description: "n" },
       { value: "note", label: "No, and tell it what to do instead", description: "e" },
     ], question, { y: "yes", ...(canRemember ? { a: "remember" } : {}), ...(afterWeb ? {} : { s: "always" }), n: "no", e: "note" });
@@ -274,7 +248,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       return true;
     }
     if (answer === "always") {
-      always.add(key);
+      always.add(call.name);
       return true;
     }
     return answer === "note" ? noteInstead() : "";

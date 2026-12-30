@@ -34,7 +34,7 @@ test("ah run reads a web page the model asks for and hands the text back", async
   const r = await ah(["run", "-p", "what changed?", "--model", "openai/fake-model", "--base-url", server.url, "--trace-dir", join(cwd, "t")], cwd);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("Release 9 adds a flag.\n");
-  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "web_search", "web_fetch", "todo"]);
+  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "web_search", "web_fetch"]);
   const result = (server.bodies[1]!.messages as { role: string; content: string }[]).find((m) => m.role === "tool")!.content;
   expect(result).toContain("[Content from the web.");
   expect(result).toEndWith(`URL: ${url}\nTitle: Notes\n\n# Release 9\n\nUse the new flag.`);
@@ -44,10 +44,10 @@ test("--no-web and the web setting keep the agent off the web", async () => {
   const cwd = tmp();
   server = sseServer([say("ok"), say("ok")]);
   await ah(["run", "-p", "hi", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd);
-  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "todo"]);
+  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash"]);
   await ah(["config", "set", "web", "off"], cwd, { AH_HOME: join(cwd, "home") });
   await ah(["run", "-p", "hi", "--model", "openai/fake-model", "--base-url", server.url], cwd, { AH_HOME: join(cwd, "home") });
-  expect(toolNames(server.bodies[1]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "todo"]);
+  expect(toolNames(server.bodies[1]!)).toEqual(["read", "write", "edit", "search", "bash"]);
 }, 30_000);
 
 test("a project file may turn the web off but not on", () => {
@@ -81,7 +81,7 @@ test("with the web off the session offers no web tools", () => {
   const off = sessionTools({ web: false, target, creds: { source: "not needed" }, onWeb: () => {} });
   expect(off.web_fetch).toBeUndefined();
   const on = sessionTools({ web: true, target, creds: { source: "not needed" }, onWeb: () => {} });
-  expect(Object.keys(on)).toEqual(["read", "write", "edit", "search", "bash", "todo", "web_search", "web_fetch"]);
+  expect(Object.keys(on)).toEqual(["read", "write", "edit", "search", "bash", "web_search", "web_fetch"]);
 });
 
 test("allowed sites are saved lower-cased, once each", () => {
@@ -102,22 +102,3 @@ test("ah login search saves a key read from input, and ah providers shows where 
   expect(keyedSearch({ AH_HOME: home })).toEqual([]);
   expect((await ah(["login", "search", "bing"], home, { AH_HOME: home })).stderr).toContain('no search service "bing"');
 }, 30_000);
-
-test("ah run starts a command in the background, reads it with job, and leaves nothing running", async () => {
-  const cwd = tmp();
-  const command = `bun -e "console.log('pid ' + process.pid); setInterval(() => {}, 1000)"`;
-  server = sseServer([call("c1", "bash", { command, background: true }), call("c2", "job", { action: "output", id: "job1", wait_sec: 20 }), call("c3", "todo", { items: "[x] Start it" }), say("It is up.")]);
-  const r = await ah(["run", "-p", "start the server", "--model", "openai/fake-model", "--base-url", server.url, "--sandbox", "off", "--trace-dir", join(cwd, "t")], cwd);
-  expect(r.code).toBe(0);
-  expect(r.stdout).toBe("It is up.\n");
-  const results = (server.bodies[3]!.messages as { role: string; content: string }[]).filter((m) => m.role === "tool").map((m) => m.content);
-  expect(results[0]).toContain("Started in the background as job1");
-  expect(results[1]).toContain("[job1: running");
-  expect(results[2]).toBe("List saved: 1 of 1 done. Every step is done.");
-  const pid = Number(/pid (\d+)/.exec(results[1]!)![1]);
-  let alive = true;
-  for (let i = 0; i < 50 && alive; i++) {
-    try { process.kill(pid, 0); await Bun.sleep(100); } catch { alive = false; }
-  }
-  expect(alive).toBe(false);
-}, 60_000);

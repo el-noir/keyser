@@ -63,8 +63,7 @@ export class CompletionGate {
       this.dirty = true;
     } else if (call.name === "bash") {
       const command = String(call.input.command ?? "");
-      // Starting something in the background proves nothing yet, whichever way it goes later.
-      if (onlyLooks(command) || call.input.background === true || result.output.startsWith("The user declined")) return;
+      if (onlyLooks(command) || result.output.startsWith("The user declined")) return;
       this.dirty = true;
       if (result.isError) {
         this.failed = command;
