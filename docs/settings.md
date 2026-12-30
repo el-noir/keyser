@@ -11,6 +11,7 @@
 | `approvals` | `ask`, `auto-edit`, `full-auto` | When a session asks before the agent acts. See [The session](session.md) |
 | `lsp` | `on`, `off` | Whether language servers may start, for type errors after edits and the `lsp` tool. Unset: yes inside the sandbox, otherwise after asking once per project. See [Code checks and helpers](code.md) |
 | `budget` | US dollars, such as `0.50` | The most one task may cost. See [Proof, undo and replay](proof.md#a-budget-for-each-task) |
+| `turns` | a whole number such as `500`, or `off` | The most model calls one message may take. Unset means no limit in a session you are watching and 1000 for `keyser run` and other unattended runs. `--max-turns` sets it for one run. A project file may lower it but not lift it. Whatever the limit, a run that repeats the same step with the same result is told once and then stopped |
 | `animations` | `on`, `off` | Whether the interface moves: the spinner, the light across the working line, the welcome card arriving. On unless set to `off`. Also off when `NO_MOTION` or `KEYSER_NO_MOTION` is set, in CI, and when output is not a terminal |
 | `theme` | `terminal`, `night`, `ember`, `ocean`, `daylight`, `mono` | The colours of the interface. `terminal` follows your terminal's own palette; the named themes need a terminal that shows full colour |
 | `diff` | `auto`, `split`, `inline` | How an edit is drawn: old beside new, old above new, or beside when the window is wide enough |

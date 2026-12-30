@@ -75,6 +75,10 @@ const CUT_OFF_TEXT = "Your reply was cut off at the output limit. Continue exact
 const CUT_OFF_CALL = "This call was not run: your reply hit the output limit before the turn was complete. Send the call again. If the input was large, split the work into smaller calls.";
 /** Cut-off turns in a row before the run gives up, so a model that cannot fit its answer does not loop forever. */
 const MAX_CUT_OFFS = 3;
+/** The same step with the same result this many times in a row draws a warning to the model, and twice as many ends the run. */
+const STUCK_FAILING = 3;
+const STUCK_SAME = 8;
+const STUCK_NOTE = "You have made the same call several times in a row and got the same result each time. Repeating it will not change the outcome. Try a different approach, or stop and tell the user what is blocking you.";
 const BUDGET_NOTE = "This task has used four fifths of the budget the user set for it, and it will be stopped when the budget is reached. Wrap up now: finish the change you are in the middle of, leave the files in a working state, run the check that shows it works if one fits, and then reply with what is done and what is left. Do not start anything new.";
 
 export class Agent {
@@ -208,7 +212,10 @@ export class Agent {
     const { trace } = this;
     const opts = { ...this.opts, signal: signal && this.opts.signal ? AbortSignal.any([signal, this.opts.signal]) : (signal ?? this.opts.signal) };
     const startedAt = Date.now();
-    const maxTurns = opts.maxTurns ?? 200;
+    // Unattended runs get a high ceiling; a session someone is watching passes Infinity and relies on the stuck guard.
+    const maxTurns = opts.maxTurns ?? 1000;
+    let lastStep = "";
+    let repeats = 0;
     let turnsThisRun = 0;
     let cutOffs = 0;
     const costAtStart = this.cost() ?? 0;
@@ -353,6 +360,19 @@ export class Agent {
         // Results go back in the order the model asked, whether a call ran or was declined.
         const results = calls.map((c) => declined.get(c.id) ?? ran.find((r) => r.id === c.id)!);
         this.pushResults(results, Date.now() - toolsStarted);
+        // A model that makes the same calls and gets the same results is going nowhere. It is told once, then stopped,
+        // so a run without a turn limit cannot spend without end.
+        const step = JSON.stringify([calls.map((c) => [c.name, c.input]), results.map((r) => [r.isError, r.output])]);
+        repeats = step === lastStep ? repeats + 1 : 1;
+        lastStep = step;
+        const limit = results.every((r) => r.isError) ? STUCK_FAILING : STUCK_SAME;
+        if (repeats === limit) {
+          this.steer(STUCK_NOTE);
+          trace.event("stuck", { kind: "warning", repeats });
+        } else if (repeats >= limit * 2) {
+          trace.event("stuck", { kind: "stopped", repeats });
+          return end("error", `Stopped because the agent repeated the same step ${repeats} times with the same result (${calls.map((c) => c.name).join(", ")}). Nothing more was spent on it. Tell it what to try instead, or type "continue".`);
+        }
         if (opts.gate) for (const c of calls) opts.gate.observe(c, results.find((r) => r.id === c.id)!);
       }
     } catch (err) {

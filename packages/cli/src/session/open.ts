@@ -227,7 +227,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     if (!Number.isFinite(n) || n <= 0) throw new UsageError(`--${name} must be a positive number.`);
     return n;
   };
-  const maxTurns = numberFlag("max-turns");
+  // How many model calls one message may take. A person at the keyboard can stop it, so there the default is no
+  // limit; a run nobody is watching stops at 1000. The flag wins over the saved setting; "off" means no limit.
+  const watched = Boolean(opts.interactive) && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
+  const turnsWord = values["max-turns"] ?? settings.values.turns;
+  if (values["max-turns"] !== undefined && values["max-turns"] !== "off") numberFlag("max-turns");
+  const maxTurns = turnsWord === "off" ? Infinity : turnsWord !== undefined ? Number(turnsWord) : watched ? Infinity : 1000;
   const maxCostUsd = numberFlag("max-cost");
   // What one task may cost. The flag wins over the saved setting.
   let budget = numberFlag("budget") ?? (settings.values.budget ? Number(settings.values.budget) : undefined);

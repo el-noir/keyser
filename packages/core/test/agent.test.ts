@@ -108,6 +108,22 @@ describe("agent loop", () => {
     expect(roles(t.agent.messages)).toBe("user assistant assistant");
   });
 
+  test("a model that repeats the same failing step is told once, then stopped, even with no turn limit", async () => {
+    const stuck = Array.from({ length: 20 }, () => ({ calls: [{ name: "read", input: { path: "missing.txt" } }] }));
+    const t = make(stuck, { maxTurns: Infinity });
+    const result = await t.agent.run("go");
+    expect(result.status).toBe("error");
+    expect(result.error).toContain("repeated the same step 6 times");
+    expect(t.summary().turns).toBe(6);
+    // The warning reached the model after the third failure.
+    expect(t.agent.messages.some((m) => m.role === "user" && m.text.includes("same call several times"))).toBe(true);
+    expect(t.events().filter((e) => e.type === "stuck").map((e) => e.kind)).toEqual(["warning", "stopped"]);
+
+    // Different steps, or the same step with a different result, are not a loop.
+    const moving = Array.from({ length: 9 }, (_, i) => ({ calls: [{ name: "read", input: { path: `missing-${i}.txt` } }] }));
+    expect((await make([...moving, { text: "done" }], { maxTurns: Infinity }).agent.run("go")).status).toBe("done");
+  });
+
   test("stops at the turn limit, the cost limit, and on refusal", async () => {
     const loop = Array.from({ length: 10 }, () => ({ calls: [{ name: "bash", input: { command: "true" } }] }));
     const turns = make(loop, { maxTurns: 3 });
