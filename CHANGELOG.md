@@ -20,5 +20,5 @@ The first release, and an early one.
 - One-file programs for Linux, macOS and Windows with installers that verify checksums.
 - The measuring rig in `rig/`, which scores this agent and others on the same tasks.
 
-Signing in with a Claude plan from a program other than Anthropic's own may not be allowed by Anthropic's terms;
-an API key is the route that clearly is.
+`keyser login claude` signs in with a Claude plan. Anthropic's terms do not allow that from programs other than its
+own, and an account that does so can be limited. An API key carries no such risk.
