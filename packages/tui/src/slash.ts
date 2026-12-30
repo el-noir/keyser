@@ -119,7 +119,7 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "new",
-    description: "Start a new conversation",
+    description: "Start a new conversation (/clear does the same)",
     run: async (_arg, { host, say, clear, setFresh }) => {
       await host.newSession();
       clear();
@@ -223,7 +223,7 @@ async function permissions(ctx: CommandContext): Promise<void> {
 /** Splits "/model x/y" into the command and its argument. Undefined when the name is not a command. */
 export function parseCommand(line: string): { command: Command; arg: string } | undefined {
   const [, name = "", arg = ""] = /^\/(\S+)\s*(.*)$/s.exec(line.trim()) ?? [];
-  const command = COMMANDS.find((c) => c.name === name || (name === "exit" && c.name === "quit"));
+  const command = COMMANDS.find((c) => c.name === name || (name === "exit" && c.name === "quit") || (name === "clear" && c.name === "new"));
   return command ? { command, arg: arg.trim() } : undefined;
 }
 
