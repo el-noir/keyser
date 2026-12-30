@@ -70,6 +70,8 @@ function readSettings(path: string): Settings {
 function validate(data: Record<string, unknown>, where: string): Settings {
   const out: Settings = {};
   for (const [key, value] of Object.entries(data)) {
+    // "$schema" is for the user's editor (see schemas/ in the repository), not a setting.
+    if (key === "$schema") continue;
     if (key === "model") {
       if (typeof value !== "string" || !/^[^/\s]+\/\S+$/.test(value)) throw new Error(`${where}: "model" must be <provider>/<model>.`);
       out.model = value;
@@ -163,10 +165,13 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
 /** Writes one setting to the user's own file. `undefined` removes it. */
 export function saveUserSetting(key: SettingKey, value: string | undefined, env: Env = process.env): string {
   const path = userSettingsFile(env);
-  const current = readSettings(path) as Record<string, string | undefined>;
+  let current = readSettings(path) as Record<string, string | undefined>;
   if (value === undefined) delete current[key];
   else current[key] = value;
   validate(current, path);
+  // The editor's "$schema" line stays where the user put it, first in the file.
+  const schema = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>).$schema : undefined;
+  if (typeof schema === "string") current = { $schema: schema, ...current };
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   writeFileSync(path, JSON.stringify(current, null, 2) + "\n");
   return path;

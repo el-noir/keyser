@@ -118,7 +118,7 @@ test("skills are listed by name and description, loaded on demand, and a later f
   write("project", "release-notes", "---\r\nname: Release Notes\r\ndescription: How this project writes release notes\r\n---\r\nStart with breaking changes. See template.md.");
   writeFileSync(join(root, "project", "release-notes", "template.md"), "## Breaking");
   mkdirSync(join(root, "project", "not-a-skill"));
-  const skills = loadSkills([join(root, "home"), join(root, "project"), join(root, "missing")]);
+  const skills = loadSkills([join(root, "home"), join(root, "project"), join(root, "missing")], []);
   expect(skills.map((s) => `${s.name}: ${s.description}`)).toEqual(["plain: Review checklist", "release-notes: How this project writes release notes"]);
   const tool = skillTool(skills);
   expect(tool.readOnly).toBe(true);

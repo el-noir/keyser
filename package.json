@@ -6,6 +6,7 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "test": "bun test",
+    "test:e2e": "bun test tests",
     "typecheck": "tsc --noEmit",
     "budget": "bun scripts/line-budget.ts",
     "check": "bun run typecheck && bun test && bun run budget"

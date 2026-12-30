@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/el-noir/keyser/main/schemas/providers.schema.json",
   "ollama": { "wire": "openai", "baseUrl": "http://localhost:11434/v1" },
   "mylab": { "wire": "openai", "baseUrl": "http://gpu-box:8000/v1", "keyEnv": "MYLAB_KEY" }
 }

@@ -47,7 +47,7 @@ test("the MCP example lists both kinds of server", () => {
 });
 
 test("the skill example is found with its name and description", () => {
-  const skills = loadSkills([join(examples, "skills")]);
+  const skills = loadSkills([join(examples, "skills")], []);
   expect(skills.map((s) => s.name)).toEqual(["release-notes"]);
   expect(skills[0]!.description).toContain("release notes");
 });

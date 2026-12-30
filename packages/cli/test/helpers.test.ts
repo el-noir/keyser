@@ -37,7 +37,7 @@ test("keyser run hands a question to a helper with its own conversation and read
   expect(toolNames(server.bodies[0])).toContain("task");
   // The helper starts empty, is told what it is, and can only look.
   const helper = server.bodies[1] as Body;
-  expect(toolNames(helper)).toEqual(["read", "search"]);
+  expect(toolNames(helper)).toEqual(["read", "search", "skill"]);
   expect(helper.messages.filter((m) => m.role === "user").map((m) => m.content)).toEqual([HELPER_BRIEF + question]);
   expect(toolResults(server.bodies[2])[0]).toContain("The gate is in gate.ts");
   // Only the helper's findings reach the main conversation.

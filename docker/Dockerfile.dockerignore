@@ -1,0 +1,16 @@
+# What the build does not need. Everything else at the repository root is source the program is built from.
+.git
+.github
+.devcontainer
+**/node_modules
+**/test
+dist
+docs
+assets
+examples
+tests
+rig
+benchmarks
+docker
+*.md
+!skills/**/*.md

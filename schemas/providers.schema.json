@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/el-noir/keyser/main/schemas/providers.schema.json",
+  "title": "Keyser providers",
+  "description": "Your own model providers, in ~/.keyser/providers.json. Each key is the name you type before the slash in --model.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" }
+  },
+  "additionalProperties": {
+    "type": "object",
+    "required": ["wire"],
+    "additionalProperties": false,
+    "properties": {
+      "wire": {
+        "enum": ["anthropic", "openai", "responses", "google"],
+        "description": "The API the provider speaks. Most local and hosted servers speak openai."
+      },
+      "baseUrl": { "type": "string", "pattern": "^https?://", "description": "Where the API is. Needed for every wire but anthropic, unless baseUrlEnv is set." },
+      "baseUrlEnv": { "type": "string", "description": "An environment variable that, when set, replaces baseUrl." },
+      "keyEnv": { "type": "string", "description": "The environment variable holding the key. Leave it out for a server that needs no key." },
+      "auth": { "enum": ["chatgpt", "claude"], "description": "Sign-in instead of a key. Used by the built-in providers." }
+    }
+  }
+}

@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/el-noir/keyser/main/schemas/config.schema.json",
   "sandbox": "on",
   "approvals": "ask"
 }
