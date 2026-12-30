@@ -35,6 +35,10 @@ The [quickstart](docs/quickstart.md) covers the first run, updating, removing, a
 
 This is an early release: see the [changelog](CHANGELOG.md).
 
+Keyser works with API keys from Anthropic, OpenAI, Gemini, OpenRouter and others, and with a ChatGPT plan sign-in. It
+can also sign in with a Claude plan (`keyser login claude`), but Anthropic's terms do not allow that from programs other
+than its own, and an account that does so can be limited. See [providers](docs/providers.md).
+
 ## What it looks like
 
 A session: your message, each thing the agent did as a card with its diff or output, then its reply. The footer shows

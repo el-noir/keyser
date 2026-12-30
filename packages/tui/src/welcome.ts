@@ -12,7 +12,8 @@ export interface WelcomeFacts {
   safety: string;
 }
 
-const LOGO = [accent("▄▀█") + " " + accent2("█ █"), accent("█▀█") + " " + accent2("█▀█")];
+// A K made of a cursor bar and a prompt chevron, like the logo.
+const LOGO = [accent("█") + accent2("▄▀"), accent("█") + accent2("▀▄")];
 
 const TIPS: [string, string][] = [
   ["fix the failing test", "say what you want in plain words"],

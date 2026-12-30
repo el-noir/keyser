@@ -58,6 +58,9 @@ keyser run --model claude/<model> ...     # or claude/sonnet, opus, haiku; paid 
 keyser logout claude
 ```
 
+Anthropic's terms do not allow signing in to a Claude plan from programs other than its own, and an account that
+does so can be limited. An API key carries no such risk.
+
 `keyser login claude` runs `keyser`'s own OAuth sign-in against Anthropic, with PKCE and no client secret, the same flow
 Claude Code uses: it opens `claude.ai`, you approve, and paste back the authorization code shown. The access and
 refresh tokens are kept in `~/.keyser/claude.json`, readable only by you, and refreshed before they expire.
