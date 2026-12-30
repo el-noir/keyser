@@ -33,10 +33,10 @@ palette. [The session](docs/session.md) describes every key and command.
 | Folder | What it holds |
 | --- | --- |
 | [`packages/core/`](packages/core) | The engine: loop, tools, providers, model profiles, sandbox, trace. No terminal code |
-| [`packages/tools/`](packages/tools) | Tools beyond the engine's five: web search and page reading, questions to the user, task lists, background commands, MCP servers and skills. Kept out of the engine so its line budget holds |
+| [`packages/tools/`](packages/tools) | Tools beyond the engine's five: web search and page reading, questions to the user, task lists, background commands, MCP servers, skills and the browser. Kept out of the engine so its line budget holds |
 | [`packages/cli/`](packages/cli) | The `ah` command, one file per command |
 | [`packages/tui/`](packages/tui) | The full-screen session: transcript, composer, slash commands, approvals |
-| [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md), [the web](docs/web.md), [questions, task lists and background commands](docs/work.md), [MCP servers and skills](docs/mcp.md) |
+| [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md), [the web](docs/web.md), [questions, task lists and background commands](docs/work.md), [MCP servers and skills](docs/mcp.md), [the browser](docs/browser.md) |
 | [`scripts/`](scripts) | Source install and the engine's line budget |
 | [`rig/`](rig) | The measuring rig: task sets, baseline agents, scoring report |
 

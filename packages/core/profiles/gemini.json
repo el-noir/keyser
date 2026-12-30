@@ -14,6 +14,7 @@
     "job",
     "web_search",
     "web_fetch",
+    "browser",
     "ask",
     "todo",
     "skill",

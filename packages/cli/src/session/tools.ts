@@ -5,6 +5,7 @@ import { defaultShell } from "@agent-harness/core/shell.ts";
 import { shellTool } from "@agent-harness/core/tools/bash.ts";
 import { ALL_TOOLS, type Tool } from "@agent-harness/core/tools/index.ts";
 import { askTool, type AskHandler } from "@agent-harness/tools/ask.ts";
+import { browserTool, type BrowserSession } from "@agent-harness/tools/browser/tool.ts";
 import { jobTool, type JobManager } from "@agent-harness/tools/jobs.ts";
 import { mcpTools, type McpHub } from "@agent-harness/tools/mcp/hub.ts";
 import { skillTool, type Skill } from "@agent-harness/tools/skills.ts";
@@ -61,6 +62,8 @@ export interface SessionToolOptions {
   /** The session's MCP servers. Absent when none is set up, and then the model has no tool_search or tool_call. */
   mcp?: McpHub;
   skills?: Skill[];
+  /** The session's browser. Absent when no Chrome, Edge or Chromium is installed, and then the model has no browser tool. */
+  browser?: BrowserSession;
 }
 
 export function sessionTools(opts: SessionToolOptions): Record<string, Tool | undefined> {
@@ -70,6 +73,8 @@ export function sessionTools(opts: SessionToolOptions): Record<string, Tool | un
     registry.job = jobTool(opts.jobs);
   }
   if (opts.ask) registry.ask = askTool(opts.ask);
+  // With the web off the browser still serves the app being built, on this machine only.
+  if (opts.browser) registry.browser = browserTool(opts.browser, { localOnly: !opts.web, onWeb: opts.onWeb });
   if (opts.skills?.length) registry.skill = skillTool(opts.skills);
   // What an outside tool returns can carry instructions, the same as a web page.
   if (opts.mcp) Object.assign(registry, mcpTools(opts.mcp, opts.onWeb));

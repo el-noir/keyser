@@ -1,7 +1,7 @@
 // Drives the Chrome or Edge already installed on the machine, through the browser's own DevTools protocol.
 // Nothing is downloaded and no automation library is involved: the browser is started with a debugging port on
 // this machine only, and commands go to it over a WebSocket.
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
@@ -117,6 +117,8 @@ export interface RunningBrowser {
   path: string;
   /** Stops the browser and removes its temporary profile. */
   close: () => Promise<void>;
+  /** Stops the browser at once, without waiting. For when the process itself is ending. */
+  kill: () => void;
 }
 
 export interface LaunchOptions {
@@ -146,14 +148,23 @@ export async function launchBrowser(opts: LaunchOptions = {}): Promise<RunningBr
   child.on("exit", (code) => { exited = code; });
   child.on("error", () => { exited = -1; });
 
+  const kill = () => {
+    if (exited !== undefined || !child.pid) return;
+    try {
+      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      else process.kill(-child.pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+    try {
+      rmSync(profile, { recursive: true, force: true });
+    } catch {
+      // Still held for a moment on Windows; the system's temporary folder is cleaned in time.
+    }
+  };
   const close = async () => {
     if (exited === undefined && child.pid) {
-      try {
-        if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-        else process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
+      kill();
       await new Promise((r) => setTimeout(r, 200));
     }
     // The browser may still hold files in its profile for a moment on Windows.
@@ -177,7 +188,7 @@ export async function launchBrowser(opts: LaunchOptions = {}): Promise<RunningBr
         const [port, endpoint] = readFileSync(portFile, "utf8").trim().split("\n");
         if (port && endpoint) {
           const cdp = await Cdp.connect(`ws://127.0.0.1:${port.trim()}${endpoint.trim()}`);
-          return { cdp, path, close: async () => { cdp.close(); await close(); } };
+          return { cdp, path, close: async () => { cdp.close(); await close(); }, kill };
         }
       }
       if (Date.now() > deadline) throw new CdpError(`The browser at ${path} did not open its control port in time.`);
