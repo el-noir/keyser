@@ -235,3 +235,16 @@ test("each model offers only the effort levels it accepts", async () => {
   expect(levels("gpt-4o").levels).toEqual([]);
   expect(levels("some-local-model").levels).toEqual([]);
 });
+
+test("Claude with no key at all says how to save one, not the SDK's list of credential sources", async () => {
+  const names = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
+  const saved = names.map((name) => process.env[name]);
+  for (const name of names) delete process.env[name];
+  try {
+    const p = new AnthropicProvider("claude-opus-5-6", loadBuiltinProfiles().find((x) => x.id === "claude-opus")!, { baseUrl: "http://127.0.0.1:1" });
+    const failure = await p.complete({ system: "s", tools: [], messages: [{ role: "user", text: "hi" }] }, {}).then(() => undefined, (e: Error) => e.message);
+    expect(failure).toBe("No Anthropic API key was found. Save one with `ah login anthropic`, or set ANTHROPIC_API_KEY.");
+  } finally {
+    names.forEach((name, i) => { if (saved[i] !== undefined) process.env[name] = saved[i]; });
+  }
+});

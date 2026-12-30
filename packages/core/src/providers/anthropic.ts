@@ -146,7 +146,9 @@ export class AnthropicProvider implements Provider {
       };
     } catch (err) {
       if (err instanceof ProviderError) throw err;
-      if (err instanceof Anthropic.AuthenticationError) throw new ProviderError("Anthropic rejected the credentials. Run `ant auth login` or set ANTHROPIC_API_KEY.", 401);
+      if (err instanceof Anthropic.AuthenticationError) throw new ProviderError(this.isOAuth ? "Anthropic rejected the sign-in. Sign in again." : "Anthropic rejected the API key. Save a working one with `ah login anthropic`, or set ANTHROPIC_API_KEY.", 401);
+      // The SDK's own words when it was given no key and found none in its other sources.
+      if (err instanceof Error && err.message.includes("Could not resolve authentication method")) throw new ProviderError("No Anthropic API key was found. Save one with `ah login anthropic`, or set ANTHROPIC_API_KEY.", 401);
       if (err instanceof Anthropic.RateLimitError) throw new ProviderError(`Rate limited after retries: ${err.message}`, 429, true);
       if (err instanceof Anthropic.APIError) throw new ProviderError(`Anthropic API error ${err.status ?? ""}: ${err.message}`, err.status, (err.status ?? 0) >= 500);
       throw err;
