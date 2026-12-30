@@ -16,8 +16,11 @@
     "edit",
     "search",
     "bash",
+    "job",
     "web_search",
-    "web_fetch"
+    "web_fetch",
+    "ask",
+    "todo"
   ],
   "toolOutputCap": 16000,
   "bashTimeoutSec": 120,

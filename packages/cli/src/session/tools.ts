@@ -1,7 +1,12 @@
 // The tools a session offers beyond the engine's own five, and where web search gets its results.
 import type { ModelTarget, Credentials } from "@agent-harness/core/providers/registry.ts";
 import { loadSavedKeys } from "@agent-harness/core/providers/registry.ts";
+import { defaultShell } from "@agent-harness/core/shell.ts";
+import { shellTool } from "@agent-harness/core/tools/bash.ts";
 import { ALL_TOOLS, type Tool } from "@agent-harness/core/tools/index.ts";
+import { askTool, type AskHandler } from "@agent-harness/tools/ask.ts";
+import { jobTool, type JobManager } from "@agent-harness/tools/jobs.ts";
+import { todoTool, type TodoItem } from "@agent-harness/tools/todo.ts";
 import { webFetchTool } from "@agent-harness/tools/web/fetch.ts";
 import { SEARCH_SERVICES, claudeSearch, duckDuckGo, webSearchTool, type SearchSource } from "@agent-harness/tools/web/search.ts";
 
@@ -41,8 +46,25 @@ export function searchSources(target?: Pick<ModelTarget, "entry" | "model">, cre
 }
 
 /** Every tool this session can offer, by name. The model's profile picks which of them are sent. */
-export function sessionTools(opts: { web: boolean; target: Pick<ModelTarget, "entry" | "model">; creds: Credentials; onWeb: () => void }): Record<string, Tool | undefined> {
-  const registry: Record<string, Tool | undefined> = { ...ALL_TOOLS };
+export interface SessionToolOptions {
+  web: boolean;
+  target: Pick<ModelTarget, "entry" | "model">;
+  creds: Credentials;
+  onWeb: () => void;
+  /** Background jobs. Without one, `bash` only runs commands to completion. */
+  jobs?: JobManager;
+  /** Puts a question to the user. Absent where nobody can answer, such as `ah run`, and then the model has no `ask` tool. */
+  ask?: AskHandler;
+  onTodos?: (items: TodoItem[]) => void;
+}
+
+export function sessionTools(opts: SessionToolOptions): Record<string, Tool | undefined> {
+  const registry: Record<string, Tool | undefined> = { ...ALL_TOOLS, todo: todoTool(opts.onTodos) };
+  if (opts.jobs) {
+    registry.bash = shellTool(defaultShell(), opts.jobs);
+    registry.job = jobTool(opts.jobs);
+  }
+  if (opts.ask) registry.ask = askTool(opts.ask);
   if (opts.web) {
     registry.web_search = webSearchTool(searchSources(opts.target, opts.creds), opts.onWeb);
     registry.web_fetch = webFetchTool({ onFetched: opts.onWeb });

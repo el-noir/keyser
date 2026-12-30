@@ -250,7 +250,14 @@ describe("web_search", () => {
 test("the prompt and every always-on tool definition stay inside the prefix budget", async () => {
   const { buildSystemPrompt } = await import("@agent-harness/core/prompt.ts");
   const { ALL_TOOLS } = await import("@agent-harness/core/tools/index.ts");
-  const specs = [...Object.values(ALL_TOOLS).map((t) => t.spec), webSearchTool([]).spec, webFetchTool().spec];
+  const { shellTool } = await import("@agent-harness/core/tools/bash.ts");
+  const { defaultShell } = await import("@agent-harness/core/shell.ts");
+  const { JobManager, jobTool } = await import("../src/jobs.ts");
+  const { askTool } = await import("../src/ask.ts");
+  const { todoTool } = await import("../src/todo.ts");
+  const jobs = new JobManager("unused");
+  const registry = { ...ALL_TOOLS, bash: shellTool(defaultShell(), jobs), job: jobTool(jobs), web_search: webSearchTool([]), web_fetch: webFetchTool(), ask: askTool(async () => undefined), todo: todoTool() };
+  const specs = Object.values(registry).map((t) => t.spec);
   const chars = buildSystemPrompt(profile(), "/work/project").length + JSON.stringify(specs).length;
   // About four characters to a token. The prefix is paid on every model call, so it is held to roughly 3,000 tokens.
   expect(chars / 4).toBeLessThan(3000);
