@@ -12,13 +12,6 @@ security testing confirms a finding only by re-running the proof itself. New fea
 
 ## Next
 
-- **Overnight mode.** Hand Keyser a list of tasks and leave. It works through them inside your budget, carries on
-  after a dropped connection, a provider's rate limit or a restart, gives up on a task that is stuck, never takes a
-  step your permission setting would have asked about, and leaves a report with a receipt for each task.
-- **A "Proved by Keyser" badge** for shared receipts and replays, which links to the proof.
-
-## After that
-
 - **Plain-language mode.** Explanations in everyday words for people who do not write code, with the same proof
   underneath.
 - **Memory.** What Keyser learned about a project and how you like things done, kept between sessions in files

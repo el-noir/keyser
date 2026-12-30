@@ -2,6 +2,7 @@
 // Nothing here is the model's word. Every line comes from a command the harness ran and the exit code it saw.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { badgeMarkdown } from "./badge.ts";
 import { onlyLooks } from "@agent-harness/core/proof/gate.ts";
 
 export interface TraceEvent {
@@ -206,13 +207,14 @@ export function receiptText(r: Receipt): string {
   return ["Receipt", ...rows.flatMap((row) => row.lines.map((line, i) => `  ${(i ? "" : row.label).padEnd(width)}  ${line}`))].join("\n");
 }
 
-/** The receipt as Markdown, to paste into a pull request. */
-export function receiptMarkdown(r: Receipt): string {
+/** The receipt as Markdown, to paste into a pull request. Proved work ends with its badge unless `badge` is false. */
+export function receiptMarkdown(r: Receipt, badge = true): string {
   const out = [`### Proof receipt: ${HEADLINE[r.result]}${r.why ? ` (${r.why})` : r.result === "proved" ? ` (${checkedNote(r)})` : ""}`, "", `**Task:** ${r.task}`, "", "**Changed**", "", ...r.files.map((f) => `- \`${f.path}\` ${f.status}${f.added || f.removed ? ` (+${f.added ?? 0} -${f.removed ?? 0})` : ""}`), ""];
   if (r.proof) out.push("**Proof**", "", "```", `$ ${r.proof.command}`, "```", "", `- Before the change: **failed** (step ${r.proof.failedAt})`, "", "  ```", ...r.proof.failure.split("\n").map((l) => `  ${l}`), "  ```", `- After the change: **passed** (step ${r.proof.passedAt})`, "");
   if (r.check) out.push(`**Check:** \`${r.check.command}\` ${r.check.before ? `was ${r.check.before} before and ` : ""}${r.check.after} after, run by the harness (${r.check.seconds.toFixed(1)}s)`, "");
   if (r.ran.length) out.push("**Also ran**", "", ...r.ran.map((c) => `- ${c.passed ? "passed" : "**failed**"}: \`${c.command.replace(/\s+/g, " ")}\``), "");
   out.push(`_${r.model} · ${usage(r)} · ${r.time}_`, "");
+  if (badge && badgeMarkdown(r.result)) out.push(badgeMarkdown(r.result), "");
   return out.join("\n");
 }
 

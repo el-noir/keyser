@@ -16,6 +16,7 @@ Start working:
 
 Proof and history:
   keyser receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
+                                  (--md ends with a "Proved by Keyser" badge when it is proved; --no-badge leaves it out)
   keyser replay [-o file.html]    Save the last session here as one web page that plays it back, to share
 
 Security testing, for systems you have permission to test:
