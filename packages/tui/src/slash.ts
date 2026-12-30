@@ -253,6 +253,21 @@ export const COMMANDS: Command[] = [
     run: async (_arg, { host, say }) => say((await host.diff()) || "No changes."),
   },
   {
+    name: "budget",
+    description: "Limit what one task may cost: /budget 0.50, /budget off. Add \"save\" to keep it for every session",
+    run: (arg, { host, say }) => {
+      if (!host.budget || !host.setBudget) return say("A budget is not available in this session.");
+      const [word = "", extra] = arg.trim().split(/\s+/);
+      const now = host.budget();
+      const unpriced = now.priced ? "" : "\nThis model's price is not known, so the limit cannot be kept with it.";
+      if (!word) return say(`${now.usd === undefined ? "No budget is set: a task runs until it is done." : `Each task may cost up to $${now.usd.toFixed(2)}. The agent is told to wrap up at four fifths of it and is stopped at the limit.`}${unpriced}\nTo change: /budget <dollars>, or /budget off.`);
+      const usd = word === "off" ? undefined : Number(word.replace(/^\$/, ""));
+      if (usd !== undefined && !(usd > 0)) return say("Give an amount in US dollars, such as /budget 0.50, or /budget off.");
+      host.setBudget(usd, extra === "save");
+      say(`${usd === undefined ? "No budget now: a task runs until it is done." : `Each task may now cost up to $${usd.toFixed(2)}.`}${extra === "save" ? " Saved as your default." : " For this session; add \"save\" to keep it."}${usd === undefined ? "" : unpriced}`);
+    },
+  },
+  {
     name: "cost",
     description: "Show tokens and cost so far",
     run: (_arg, { say, usage }) => say(usage()),

@@ -32,6 +32,7 @@ export interface HostSession {
     approve?: (call: ToolCall) => Promise<true | string>;
     onGate?: (verdict: GateVerdict | "checking") => void;
     onCompact?: (result: import("@agent-harness/core/agent.ts").CompactResult | "working") => void;
+    onNotice?: (text: string) => void;
     ask?: (question: string, options: string[]) => Promise<string | undefined>;
   };
   withInstructions: (task: string) => string;
@@ -120,6 +121,10 @@ export interface TuiHost {
   receipt?: () => { proved: boolean; /** True only when a test was seen failing before the change and passing after it. */ testFirst?: boolean; rows: { label: string; lines: string[] }[]; markdown: string } | undefined;
   /** Writes the session as one web page that plays it back, and returns the file's path. */
   replay?: (path?: string) => string;
+  /** What one task may cost, and whether this model's price is known so the limit can be kept. */
+  budget?: () => { usd: number | undefined; priced: boolean };
+  /** Sets the limit for the tasks that follow, or lifts it. With `save`, it becomes the default for every session. */
+  setBudget?: (usd: number | undefined, save: boolean) => void;
   /** The security engagement the session is held to: its details, and its findings so far. Absent when the folder has none. */
   scope?: { name: string; locked: boolean; lines: () => string[]; findings: () => string[] };
   /** One line per MCP server: its tool count, or why it could not start. */

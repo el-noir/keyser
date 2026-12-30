@@ -70,3 +70,42 @@ export function arrived(born: number, ms: number, now: number = Date.now()): num
   if (!on) return 1;
   return Math.max(0, Math.min(1, (now - born) / ms));
 }
+
+const rgb = (c: readonly [number, number, number]) => `\x1b[38;2;${c[0]};${c[1]};${c[2]}m`;
+const blend = (from: readonly [number, number, number], to: readonly [number, number, number], t: number) => [0, 1, 2].map((i) => Math.round(from[i]! + (to[i]! - from[i]!) * t)) as unknown as [number, number, number];
+const REST = [88, 91, 112] as const;
+export const TONES = { work: [122, 162, 247], ok: [158, 206, 106], bad: [247, 118, 142] } as const;
+
+/**
+ * A light that travels along a line, such as the edge of the typing box, with a tail behind it. It says "the agent
+ * is working" without taking a row. Without full colour the light is a short bright run on a dim line.
+ */
+export function comet(line: string, tone: keyof typeof TONES = "work", now: number = Date.now()): string {
+  const cells = [...line];
+  if (!on || cells.length < 8) return `\x1b[2m${line}\x1b[22m`;
+  const lap = cells.length + 24;
+  const head = Math.floor(now / 28) % lap;
+  // A colour code is written only where the colour changes, so a still stretch of the line costs nothing to send.
+  let out = "";
+  let last = "";
+  for (let i = 0; i < cells.length; i++) {
+    const behind = head - i;
+    const glow = behind >= 0 && behind < 22 ? 1 - behind / 22 : 0;
+    const code = fullColour ? rgb(blend(REST, TONES[tone], glow * glow)) : glow > 0.6 ? "\x1b[22;1;36m" : "\x1b[22;39;2m";
+    if (code !== last) out += code;
+    last = code;
+    out += cells[i];
+  }
+  return `${out}\x1b[22;39m`;
+}
+
+/** A whole line lit in `tone` that fades back to rest over `ms`: the moment a task ends, well or badly. */
+export function fade(line: string, tone: keyof typeof TONES, born: number, ms: number, now: number = Date.now()): string {
+  const left = 1 - arrived(born, ms, now);
+  if (!on || left <= 0) return `\x1b[2m${line}\x1b[22m`;
+  if (fullColour) return `${rgb(blend(REST, TONES[tone], left))}${line}\x1b[39m`;
+  return `\x1b[${tone === "bad" ? 31 : tone === "ok" ? 32 : 36}m${line}\x1b[39m`;
+}
+
+/** The block that follows text while it is still being written. Nothing when motion is off. */
+export const caret = (now: number = Date.now()): string => (on ? (Math.floor(now / 400) % 2 ? " ▍" : " ▏") : "");

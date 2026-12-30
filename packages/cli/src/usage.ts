@@ -11,6 +11,7 @@ Start working:
   keyser -p "explain this file"   Answer once and exit, for scripts
   keyser run --prompt-file <path> The same from a file; never asks, never reads stdin
   keyser fix "the bug"            Fix a bug test-first: a test must fail before the change and pass after it
+  keyser best "the task" -n 3     Try it several ways side by side and keep the attempt that proves itself
 
 Proof and history:
   keyser receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
@@ -52,7 +53,8 @@ Options:
   --session <id>              Resume the session whose id starts with this
   --trace-dir <dir>           Where summary.json and events.jsonl go (default ~/.keyser/traces/<time>)
   --max-turns <n>             Most model calls (default 200)
-  --max-cost <usd>            Stop when the known cost reaches this
+  --budget <usd>              The most one task may cost. The agent is told to wrap up near it, and stopped at it
+  --max-cost <usd>            Stop when the known cost of the whole session reaches this
   --cwd <dir>                 Working directory (default: current)
   --profile <file>            Use this model profile instead of a built-in one
   --base-url <url>            Override the provider's API address
