@@ -114,3 +114,11 @@ test("ah login saves a key that later runs send, and ah logout removes it", asyn
   expect((await ah(["providers"], home, { AH_HOME: home })).stdout).toMatch(/groq\s+openai\s+no key \(GROQ_API_KEY\)/);
   expect((await ah(["login", "nobody"], home, { AH_HOME: home })).code).toBe(2);
 }, 30_000);
+
+test("opening the browser: Windows gets the whole address, not a folder window", async () => {
+    const { browserCommand } = await import("../src/commands/accounts.ts");
+    const url = "https://auth.example/authorize?client_id=a&state=b&code_challenge=c";
+    expect(browserCommand(url, "win32")).toEqual(["rundll32", "url.dll,FileProtocolHandler", url]);
+    expect(browserCommand(url, "darwin")).toEqual(["open", url]);
+    expect(browserCommand(url, "linux")).toEqual(["xdg-open", url]);
+  });
