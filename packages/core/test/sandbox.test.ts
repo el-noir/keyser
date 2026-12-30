@@ -173,8 +173,10 @@ describe.skipIf(process.platform !== "win32")("commands under the Windows write-
       expect(overwrite.code).not.toBe(0);
       expect(readFileSync(join(outside, "readable.txt"), "utf8")).toBe("can be read\n");
       const removal = await call(`Remove-Item '${ps(join(outside, "readable.txt"))}'`);
-      expect(removal.code).not.toBe(0);
-      expect(existsSync(join(outside, "readable.txt"))).toBe(true);
+      // What matters is that the file is still there; the output is in the comparison so a failure shows what happened.
+      expect({ kept: existsSync(join(outside, "readable.txt")), code: removal.code === 0 ? 0 : "failed", output: removal.output.slice(0, 300) }).toMatchObject({ kept: true, code: "failed" });
+      const moved = await call(`Move-Item '${ps(join(outside, "readable.txt"))}' '${ps(join(outside, "moved.txt"))}'`);
+      expect({ kept: existsSync(join(outside, "readable.txt")), output: moved.output.slice(0, 300) }).toMatchObject({ kept: true });
 
       const temp = await call("'t' | Set-Content (Join-Path $env:TEMP 'keyser-probe.txt'); Get-Content (Join-Path $env:TEMP 'keyser-probe.txt'); $env:HTTPS_PROXY");
       expect(temp.output).toContain("t");
