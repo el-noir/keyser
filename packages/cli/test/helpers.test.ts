@@ -65,7 +65,7 @@ test("with a language server for the project's language, an edit comes back with
   const env = { KEYSER_HOME: join(cwd, "home"), [pathKey]: `${bin}${delimiter}${process.env[pathKey] ?? ""}` };
   const edit = () => call("c1", "edit", { path: "main.go", old: "ok", new: "BUG" });
   server = sseServer([edit(), call("c2", "lsp", { action: "definition", path: "main.go", symbol: "start" }), say("Broken."), say("No lsp.")]);
-  const base = ["run", "--model", "openai/fake-model", "--base-url", server.url, "--no-web", "--sandbox", "off"];
+  const base = ["run", "--model", "openai/fake-model", "--base-url", server.url, "--no-web", "--no-gate", "--sandbox", "off"];
   // Nothing holds the server and nobody can be asked, so it runs only once the user has said yes.
   await keyser(["config", "set", "lsp", "on"], cwd, env);
   const r = await keyser([...base, "-p", "break it"], cwd, env);
@@ -77,4 +77,41 @@ test("with a language server for the project's language, an edit comes back with
   await keyser(["config", "set", "lsp", "off"], cwd, env);
   await keyser([...base, "-p", "again"], cwd, env);
   expect(toolNames(server.bodies[3])).not.toContain("lsp");
+}, 60_000);
+
+test("the finish check is on by default, and a setting or a flag turns it off", async () => {
+  const cwd = tmp();
+  let n = 0;
+  // New content each time: writing what is already there changes nothing, and then there is nothing to prove.
+  const script = () => [call("w1", "write", { path: "a.txt", content: `${++n}\n` }), say("Done."), say("Still done.")];
+  const args = ["run", "-p", "write a.txt", "--model", "openai/fake-model", "--base-url", "", "--no-web", "--sandbox", "off"];
+  const run = (extra: string[] = [], env: Record<string, string> = {}) => keyser(args.map((a, i) => (args[i - 1] === "--base-url" ? server!.url : a)).concat(extra), cwd, { KEYSER_HOME: join(cwd, "home"), ...env });
+
+  server = sseServer(script());
+  const on = await run();
+  expect(on.code).toBe(0);
+  // The agent stopped after a change with nothing run, so it was sent back once: three requests, not two.
+  expect(server.bodies.length).toBe(3);
+  expect(on.stdout).toBe("Still done.\n");
+  server.stop();
+
+  server = sseServer(script());
+  expect((await run(["--no-gate"])).stdout).toBe("Done.\n");
+  expect(server.bodies.length).toBe(2);
+  server.stop();
+
+  mkdirSync(join(cwd, ".keyser"), { recursive: true });
+  // A project file may not switch the check off.
+  writeFileSync(join(cwd, ".keyser", "config.json"), JSON.stringify({ gate: "off" }));
+  server = sseServer(script());
+  await run();
+  expect(server.bodies.length).toBe(3);
+  server.stop();
+
+  writeFileSync(join(cwd, ".keyser", "config.json"), "{}");
+  server = sseServer(script());
+  const set = await keyser(["config", "set", "gate", "off"], cwd, { KEYSER_HOME: join(cwd, "home") });
+  expect(set.code).toBe(0);
+  expect((await run()).stdout).toBe("Done.\n");
+  expect(server.bodies.length).toBe(2);
 }, 60_000);

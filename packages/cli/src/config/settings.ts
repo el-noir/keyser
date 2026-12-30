@@ -18,6 +18,8 @@ export interface Settings {
   effort?: string;
   /** Whether the agent may search the web and read web pages. On unless set to "off". */
   web?: "on" | "off";
+  /** The finish check: the agent is sent back when it changed files and proved nothing. On unless set to "off". */
+  gate?: "on" | "off";
   /** The most one task may cost, in US dollars, as a number in text such as "0.50". Unset means no limit. */
   budget?: string;
   /** Whether language servers may be started for type errors after edits and the lsp tool. Unset means: yes where the sandbox holds them, otherwise after asking. */
@@ -37,7 +39,7 @@ export interface Settings {
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "web", "lsp", "animations", "budget", "theme", "diff", "panel", "turns"] as const;
+export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "gate", "web", "lsp", "animations", "budget", "theme", "diff", "panel", "turns"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 export const THEME_NAMES = ["terminal", "night", "ember", "ocean", "daylight", "mono"];
@@ -87,6 +89,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "effort") {
       if (typeof value !== "string" || !/^[a-z]+$/.test(value)) throw new Error(`${where}: "effort" must be a level such as low, medium or high.`);
       out.effort = value;
+    } else if (key === "gate") {
+      if (value !== "on" && value !== "off") throw new Error(`${where}: "gate" must be on or off.`);
+      out.gate = value;
     } else if (key === "web") {
       if (value !== "on" && value !== "off") throw new Error(`${where}: "web" must be on or off.`);
       out.web = value;
@@ -145,6 +150,8 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
     }
     // A project may keep the agent off the web, but may not put it on against the user's own choice.
     if (settings.web === "on") delete settings.web;
+    // A project may not switch off the check that the user's work was proved.
+    if (settings.gate === "off") delete settings.gate;
     // A language server is a program that loads the project's code, so only the user can switch it on unasked.
     if (settings.lsp === "on") delete settings.lsp;
     // A project may lower what a task can cost, but not raise the limit the user set.

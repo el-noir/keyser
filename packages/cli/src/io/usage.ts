@@ -64,9 +64,9 @@ Options:
   --allow-net                 Let sandboxed commands use the network
   --allow-write <dir>         Also let the agent write here (repeatable)
   --check <command>           The agent may only finish once this passes, such as "bun test"
-  --gate                      Without a check command: send the agent back if it changed files and proved nothing
   --fail-first                Only accept work once a command failed before the change and passed after it
-  --no-gate                   Turn the check off for this run
+  --no-gate                   Turn the finish check off for this run. It is on by default: the agent is sent
+                              back if it changed files and then proved nothing
   --no-scope                  Ignore this folder's security engagement for this run
   --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto
