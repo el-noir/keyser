@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeDir } from "../../core/test/helpers.ts";
-import { defaultShell } from "@agent-harness/core/shell.ts";
+import { defaultShell } from "@agent-harness/core/sandbox/shell.ts";
 import { shellTool } from "@agent-harness/core/tools/bash.ts";
 import type { ToolContext } from "@agent-harness/core/tools/types.ts";
 import { askTool, parseOptions } from "../src/ask.ts";

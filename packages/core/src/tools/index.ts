@@ -1,5 +1,5 @@
 // Tool registry: definitions, input validation, and execution with read-only calls in parallel.
-import type { Profile } from "../profile.ts";
+import type { Profile } from "../model/profile.ts";
 import type { JsonSchema, ToolCall, ToolResult } from "../types.ts";
 import { bashTool } from "./bash.ts";
 import { editTool, readTool, writeTool } from "./files.ts";

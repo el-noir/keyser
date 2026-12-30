@@ -1,16 +1,16 @@
 // First-time setup in a terminal: one screen with a rail of steps, a way back from every step, errors that say what
 // to do, and a first task to start on. `setup.ts` keeps the numbered version for piped input.
 import { readdirSync } from "node:fs";
-import { createSandbox, holdsNetwork } from "@agent-harness/core/sandbox.ts";
+import { createSandbox, holdsNetwork } from "@agent-harness/core/sandbox/sandbox.ts";
 import { loadProviders, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
-import { modeChoices } from "@agent-harness/tui/approvals.ts";
-import { setMotion, wantsMotion } from "@agent-harness/tui/motion.ts";
-import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
-import { bold, dim, setTheme } from "@agent-harness/tui/theme.ts";
-import { BACK, Wizard } from "@agent-harness/tui/wizard.ts";
-import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, CLAUDE_CODE_MODELS, claudeCodeStatus } from "../claudecode.ts";
+import { modeChoices } from "@agent-harness/tui/session/approvals.ts";
+import { setMotion, wantsMotion } from "@agent-harness/tui/style/motion.ts";
+import { EFFORT_HELP } from "@agent-harness/tui/session/slash.ts";
+import { bold, dim, setTheme } from "@agent-harness/tui/style/theme.ts";
+import { BACK, Wizard } from "@agent-harness/tui/setup/wizard.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, CLAUDE_CODE_MODELS, claudeCodeStatus } from "../providers/claudecode.ts";
 import { loadSettings, saveUserSetting } from "../config/settings.ts";
-import { effortsFor, listModels } from "../models.ts";
+import { effortsFor, listModels } from "../providers/models.ts";
 import { keyRejected, providerStatus, signInWithChatgpt, signInWithClaude, signInWithClaudeCode } from "./accounts.ts";
 import { LOCAL, NAMES, NOTES, localServerUp, testModel } from "./setup.ts";
 

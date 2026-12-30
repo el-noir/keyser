@@ -2,8 +2,8 @@
 // On Windows the same tool runs Git Bash or PowerShell; see shell.ts.
 import { spawn } from "node:child_process";
 import { closeSync, openSync, writeSync } from "node:fs";
-import { wrapCommand, type Sandbox } from "../sandbox.ts";
-import { defaultShell, shellArgv, type Shell } from "../shell.ts";
+import { wrapCommand, type Sandbox } from "../sandbox/sandbox.ts";
+import { defaultShell, shellArgv, type Shell } from "../sandbox/shell.ts";
 import { ToolError, type Tool } from "./types.ts";
 import { spillPath } from "./output.ts";
 

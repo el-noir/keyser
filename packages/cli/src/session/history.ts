@@ -1,6 +1,6 @@
 // Going back: undo the last step, redo it, or return to an earlier message with the files and the conversation
 // as they were then. Built on the folder snapshots, so it covers what commands changed as well as file edits.
-import type { Agent } from "@agent-harness/core/agent.ts";
+import type { Agent } from "@agent-harness/core/loop/agent.ts";
 import type { Change, Snapshot, SnapshotStore } from "@agent-harness/tools/snapshots.ts";
 
 export interface WentBack {

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/keyser-logo-dark.svg">
-    <img src="docs/images/keyser-logo-light.svg" alt="Keyser" width="340">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/keyser-logo-dark.svg">
+    <img src="assets/keyser-logo-light.svg" alt="Keyser" width="340">
   </picture>
 </p>
 
@@ -31,13 +31,13 @@ cd your-project
 keyser          # the first run asks for a provider, a key and a default model, then opens a session
 ```
 
-The [quickstart](docs/quickstart.md) covers the first run, updating, removing, and installing from source.
+The [quickstart](docs/guides/quickstart.md) covers the first run, updating, removing, and installing from source.
 
 This is an early release: see the [changelog](CHANGELOG.md).
 
 Keyser works with API keys from Anthropic, OpenAI, Gemini, OpenRouter and others, and with a ChatGPT plan sign-in. It
 can also sign in with a Claude plan (`keyser login claude`), but Anthropic's terms do not allow that from programs other
-than its own, and an account that does so can be limited. See [providers](docs/providers.md).
+than its own, and an account that does so can be limited. See [providers](docs/guides/providers.md).
 
 ## What it looks like
 
@@ -45,51 +45,59 @@ Keyser does not ask you to take its word for the work. `keyser fix` makes it sho
 and passing after, and every task that changes files ends with a receipt built from what was recorded, not from
 what the model says.
 
-![A bug fixed test-first: the proof meter lights as the test fails, the code changes and the test passes](docs/images/demo.gif)
+![A bug fixed test-first: the proof meter lights as the test fails, the code changes and the test passes](assets/demo.gif)
 
 While it works, a proof meter under the working line lights up as each piece of evidence is seen: a command that
 failed first, a change, and the same command passing after. The receipt at the end reports the same evidence.
 
-![The receipt](docs/images/receipt.png)
+![The receipt](assets/receipt.png)
 
 `/replay` saves the whole session as one web page you can step through and share, and `/undo`, `/redo` and
 `/rewind` put the folder back to any earlier point, including what commands changed. See [proof, undo and
-replay](docs/proof.md).
+replay](docs/guides/proof.md).
 
-![A session replay in the browser](docs/images/replay.png)
+![A session replay in the browser](assets/replay.png)
 
 Before a command runs where no sandbox can hold it, the agent asks. One key answers, and "always allow" stops it
 asking about that command again.
 
-![The permission question](docs/images/permission-question.png)
+![The permission question](assets/permission-question.png)
 
 The first run is one screen: pick a provider, paste a key, choose a model, and start on a first task. Every step
 has a way back, and a wrong key or a failed test says what to do next.
 
-![First-time setup, from the provider to the first finished task](docs/images/onboarding.gif)
+![First-time setup, from the provider to the first finished task](assets/onboarding.gif)
 
 On a longer task, a panel gathers the files changed, the plan and the proof, and edits are drawn old beside new
 with the changed part of each line marked. `/theme` changes the colours.
 
-![A task with a plan: the edit old beside new, and the task panel above the typing box](docs/images/layout.gif)
+![A task with a plan: the edit old beside new, and the task panel above the typing box](assets/layout.gif)
 
 The pictures are the program's real output with a stand-in model behind it. Colours follow your terminal's own
-palette unless you pick a theme. [The session](docs/session.md) describes every key and command.
+palette unless you pick a theme. [The session](docs/guides/session.md) describes every key and command.
 
 ## Layout
 
 | Folder | What it holds |
 | --- | --- |
-| [`packages/core/`](packages/core) | The engine: loop, tools, providers, model profiles, sandbox, trace. No terminal code |
-| [`packages/tools/`](packages/tools) | Tools beyond the engine's five: web search and page reading, questions to the user, task lists, background commands, MCP servers, skills, the browser, language servers and helper agents. Kept out of the engine so its line budget holds |
+| [`packages/core/`](packages/core) | The engine: the loop, the five base tools, providers and sign-ins, model profiles, the sandbox, the proof check, the trace. No terminal code |
+| [`packages/tools/`](packages/tools) | The work tools: questions to the user, task lists, helper agents, background commands, skills, whole-folder undo |
+| [`packages/web/`](packages/web) | Web search and page reading |
+| [`packages/browser/`](packages/browser) | The browser the agent drives |
+| [`packages/lsp/`](packages/lsp) | Language servers: type errors after edits, code lookups |
+| [`packages/mcp/`](packages/mcp) | MCP servers |
+| [`packages/security/`](packages/security) | Authorised security testing: scope, the lock on commands, findings, evidence, reports |
+| [`packages/tui/`](packages/tui) | The full-screen session: screen and commands, components, first-time setup, themes and motion |
 | [`packages/cli/`](packages/cli) | The `keyser` command, one file per command |
-| [`packages/tui/`](packages/tui) | The full-screen session: transcript, composer, slash commands, approvals |
-| [`docs/`](docs) | [Index](docs/README.md), [architecture](docs/architecture.md), [releasing](docs/releasing.md), and user docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md), [the web](docs/web.md), [questions, task lists and background commands](docs/work.md), [MCP servers and skills](docs/mcp.md), [the browser](docs/browser.md), [proof, undo and replay](docs/proof.md), [security testing](docs/security-testing.md), [code checks and helpers](docs/code.md) |
+| [`profiles/`](profiles) | Model families and providers as data. A new model or endpoint is usually a JSON change |
+| [`themes/`](themes) | The colours of the named themes, one file each |
+| [`assets/`](assets) | The logo, and the pictures and clips shown here |
+| [`docs/`](docs) | [Index](docs/README.md), [architecture](docs/architecture/overview.md), [releasing](docs/reference/releasing.md), and user docs: [quickstart](docs/guides/quickstart.md), [providers](docs/guides/providers.md), [settings](docs/reference/settings.md), [sandbox](docs/reference/sandbox.md), [the web](docs/guides/web.md), [questions, task lists and background commands](docs/guides/work.md), [MCP servers and skills](docs/guides/mcp.md), [the browser](docs/guides/browser.md), [proof, undo and replay](docs/guides/proof.md), [security testing](docs/guides/security-testing.md), [code checks and helpers](docs/guides/code.md) |
 | [`examples/`](examples) | Settings, providers, MCP servers, a skill, project instructions and a CI job to copy. Each is loaded by a test |
 | [`scripts/`](scripts) | Source install, the release build and the engine's line budget |
 
-Dependencies point one way: `core` imports nothing from `cli`, and `cli` is the only place that wires the parts
-together.
+Dependencies point one way: `core` imports nothing from the other packages, and `cli` is the only place that wires
+the parts together.
 
 ## Develop
 

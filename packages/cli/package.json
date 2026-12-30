@@ -8,8 +8,13 @@
     "keyser": "bin/keyser"
   },
   "dependencies": {
+    "@agent-harness/browser": "workspace:*",
     "@agent-harness/core": "workspace:*",
+    "@agent-harness/lsp": "workspace:*",
+    "@agent-harness/mcp": "workspace:*",
+    "@agent-harness/security": "workspace:*",
+    "@agent-harness/tools": "workspace:*",
     "@agent-harness/tui": "workspace:*",
-    "@agent-harness/tools": "workspace:*"
+    "@agent-harness/web": "workspace:*"
   }
 }

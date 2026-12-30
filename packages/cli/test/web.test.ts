@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { saveKey } from "@agent-harness/core/providers/registry.ts";
 import { ahArgv, childEnv, data, sseServer, tmp } from "../../core/test/helpers.ts";
-import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
+import { findBrowser } from "@agent-harness/browser/cdp.ts";
 import { loadAllowedSites, saveAllowedSites } from "../src/config/allowed.ts";
 import { loadSettings } from "../src/config/settings.ts";
 import { keyedSearch, searchSources, sessionTools } from "../src/session/tools.ts";

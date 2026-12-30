@@ -2,25 +2,25 @@
 // In a terminal it opens the full interface; with --plain, or when input or output is piped, it reads line by line.
 import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
-import { runTui } from "@agent-harness/tui/app.ts";
-import { pickOne, when } from "@agent-harness/tui/prompt.ts";
-import { THEMES } from "@agent-harness/tui/theme.ts";
-import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../claudecode.ts";
+import { runTui } from "@agent-harness/tui/session/app.ts";
+import { pickOne, when } from "@agent-harness/tui/setup/prompt.ts";
+import { THEMES } from "@agent-harness/tui/style/theme.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../providers/claudecode.ts";
 import { providerStatus } from "./accounts.ts";
 import { loadAllowed, loadAllowedSites, saveAllowed, saveAllowedSites } from "../config/allowed.ts";
 import { loadSettings, saveUserSetting, type SettingKey } from "../config/settings.ts";
 import type { Message } from "@agent-harness/core/types.ts";
-import type { SettingRow } from "@agent-harness/tui/host.ts";
+import type { SettingRow } from "@agent-harness/tui/session/host.ts";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { UsageError } from "../usage.ts";
-import { ask, readLine } from "../input.ts";
-import { checkModelName, effortsFor, listModels } from "../models.ts";
-import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
+import { UsageError } from "../io/usage.ts";
+import { ask, readLine } from "../io/input.ts";
+import { checkModelName, effortsFor, listModels } from "../providers/models.ts";
+import { EFFORT_HELP } from "@agent-harness/tui/session/slash.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
-import { receiptMarkdown, receiptRows, receiptText } from "../receipt.ts";
+import { receiptMarkdown, receiptRows, receiptText } from "../proof/receipt.ts";
 import { writeReplay } from "./proof.ts";
 
 const HELP = `Type a message and press Enter. Commands:

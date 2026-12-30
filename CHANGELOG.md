@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The repository is laid out in more, smaller parts: web, browser, language servers, MCP and security testing are
+  packages of their own; model profiles, themes and pictures are folders at the root (`profiles/`, `themes/`,
+  `assets/`); the docs are grouped into guides, reference and architecture. Nothing changes for users.
+
 ## 0.3.0
 
 - No turn limit in a session you are watching; the old limit of 200 model calls a message is gone. Unattended

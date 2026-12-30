@@ -1,6 +1,6 @@
 // Anthropic Messages API through the official SDK. The SDK owns retries, credentials and stream assembly.
 import Anthropic from "@anthropic-ai/sdk";
-import type { Profile } from "../profile.ts";
+import type { Profile } from "../model/profile.ts";
 import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall } from "../types.ts";
 
 type Block = Record<string, unknown> & { type: string };

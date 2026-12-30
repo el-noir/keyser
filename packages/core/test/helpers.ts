@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Profile } from "../src/profile.ts";
+import type { Profile } from "../src/model/profile.ts";
 import type { ModelRequest, ModelResponse, Provider, StopReason, ToolCall } from "../src/types.ts";
 
 export const tmp = (name = "keyser-test-") => mkdtempSync(join(tmpdir(), name));

@@ -1,0 +1,14 @@
+{
+  "name": "@agent-harness/security",
+  "version": "0.1.0",
+  "description": "Authorised security testing: the scope, the proxy that enforces it, findings, evidence and reports.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@agent-harness/core": "workspace:*"
+  }
+}

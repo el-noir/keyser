@@ -1,5 +1,5 @@
 // Google Gemini generateContent over fetch (streaming).
-import type { Profile } from "../profile.ts";
+import type { Profile } from "../model/profile.ts";
 import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
 import { streamSse } from "./http.ts";
 

@@ -1,18 +1,18 @@
 // `keyser doctor`: checks the install and says how to fix what is wrong. `keyser models` lives here too, as both ask the provider.
-import { LspHub } from "@agent-harness/tools/lsp/client.ts";
-import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
+import { LspHub } from "@agent-harness/lsp/client.ts";
+import { findBrowser } from "@agent-harness/browser/cdp.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
 import { loadMcpConfig, skillDirs } from "../config/mcp.ts";
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
-import { loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
-import { projectInstructions } from "@agent-harness/core/prompt.ts";
+import { loadBuiltinProfiles } from "@agent-harness/core/model/profile.ts";
+import { projectInstructions } from "@agent-harness/core/loop/prompt.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
-import { createSandbox } from "@agent-harness/core/sandbox.ts";
-import { defaultShell } from "@agent-harness/core/shell.ts";
+import { createSandbox } from "@agent-harness/core/sandbox/sandbox.ts";
+import { defaultShell } from "@agent-harness/core/sandbox/shell.ts";
 import { loadSettings } from "../config/settings.ts";
-import { CLAUDE_CODE, CLAUDE_CODE_CHOICES } from "../claudecode.ts";
-import { listFailure, listModels } from "../models.ts";
-import { UsageError } from "../usage.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_CHOICES } from "../providers/claudecode.ts";
+import { listFailure, listModels } from "../providers/models.ts";
+import { UsageError } from "../io/usage.ts";
 import { providerStatus, searchStatus } from "./accounts.ts";
 
 export async function models(args: string[]): Promise<number> {
@@ -119,7 +119,7 @@ export async function doctor(args: string[], version: string): Promise<number> {
     const languages = new LspHub(cwd).available();
     if (lspSetting === "off") note("language servers are turned off (keyser config set lsp on)");
     else if (languages.length) ok(`language servers for this project: ${languages.join(", ")} (type errors after edits, and the lsp tool)`);
-    else note("no language server found for this project's languages, so edits are not type-checked as they are made (see docs/code.md)");
+    else note("no language server found for this project's languages, so edits are not type-checked as they are made (see docs/guides/code.md)");
   } catch {
     // The settings problem is already reported above.
   }

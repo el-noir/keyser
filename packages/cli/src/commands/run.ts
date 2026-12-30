@@ -1,7 +1,7 @@
 // `keyser run` and `keyser -p`: one task, headless. It never asks a question and never reads stdin. This is the command the rig measures.
 import { unverifiedLine, withSession } from "../session/open.ts";
-import { UsageError } from "../usage.ts";
-import { receiptText } from "../receipt.ts";
+import { UsageError } from "../io/usage.ts";
+import { receiptText } from "../proof/receipt.ts";
 
 export function run(args: string[]): Promise<number> {
   return withSession(args, async (session) => {

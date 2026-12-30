@@ -1,13 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
+import { findBrowser } from "@agent-harness/browser/cdp.ts";
 import { ahArgv, childEnv, data, sseServer, tmp } from "../../core/test/helpers.ts";
 import { loadMcpConfig, projectMcpFile, trust } from "../src/config/mcp.ts";
 
 const BROWSER = findBrowser() ? ["browser"] : [];
 const AH = ahArgv(join(import.meta.dir, "..", "bin"));
-const SERVER = join(import.meta.dir, "..", "..", "tools", "test", "fixtures", "mcp-server.ts");
+const SERVER = join(import.meta.dir, "..", "..", "mcp", "test", "fixtures", "mcp-server.ts");
 let server: ReturnType<typeof sseServer> | undefined;
 afterEach(() => { server?.stop(); server = undefined; });
 

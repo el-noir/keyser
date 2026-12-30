@@ -1,0 +1,15 @@
+{
+  "name": "ocean",
+  "about": "teal and sea green on a dark background",
+  "colours": {
+    "dim": [101, 123, 131],
+    "accent": [42, 195, 222],
+    "accent2": [115, 218, 202],
+    "red": [255, 117, 127],
+    "green": [115, 218, 162],
+    "yellow": [255, 199, 119],
+    "blue": [80, 160, 240],
+    "cyan": [42, 195, 222],
+    "magenta": [192, 153, 255]
+  }
+}

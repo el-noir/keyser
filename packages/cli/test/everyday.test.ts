@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ahArgv, childEnv, data, removeDir, tmp } from "../../core/test/helpers.ts";
 import { distance, nearCommand, nearFlag } from "../src/main.ts";
-import { when } from "../../tui/src/prompt.ts";
+import { when } from "@agent-harness/tui/setup/prompt.ts";
 
 const AH = ahArgv(join(import.meta.dir, "..", "bin"));
 const stops: (() => void)[] = [];

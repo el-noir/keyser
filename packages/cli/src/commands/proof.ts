@@ -2,9 +2,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { buildReceipt, readTrace, receiptMarkdown, receiptText, type Receipt } from "../receipt.ts";
-import { replayHtml, tracesFor } from "../replay.ts";
-import { UsageError } from "../usage.ts";
+import { buildReceipt, readTrace, receiptMarkdown, receiptText, type Receipt } from "../proof/receipt.ts";
+import { replayHtml, tracesFor } from "../proof/replay.ts";
+import { UsageError } from "../io/usage.ts";
 
 /** Writes the replay page for one trace and returns where it went. */
 export function writeReplay(traceDir: string, file: string): string {

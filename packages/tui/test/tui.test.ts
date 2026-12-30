@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
-import { commandPrefix, isAllowed, modeChoices, needsApproval, nextMode } from "../src/approvals.ts";
-import { Footer, shortPath } from "../src/footer.ts";
-import { welcome } from "../src/welcome.ts";
-import { recap, runTui, usageLine } from "../src/app.ts";
-import { BACK, Wizard, rail } from "../src/wizard.ts";
-import { setMotion } from "../src/motion.ts";
+import { commandPrefix, isAllowed, modeChoices, needsApproval, nextMode } from "../src/session/approvals.ts";
+import { Footer, shortPath } from "../src/components/footer.ts";
+import { welcome } from "../src/components/welcome.ts";
+import { recap, runTui, usageLine } from "../src/session/app.ts";
+import { BACK, Wizard, rail } from "../src/setup/wizard.ts";
+import { setMotion } from "../src/style/motion.ts";
 import type { Terminal } from "@earendil-works/pi-tui";
-import type { TuiHost } from "../src/host.ts";
-import { COMMANDS, parseCommand } from "../src/slash.ts";
-import { ToolCard, describeCall, diffLines } from "../src/toolcard.ts";
+import type { TuiHost } from "../src/session/host.ts";
+import { COMMANDS, parseCommand } from "../src/session/slash.ts";
+import { ToolCard, describeCall, diffLines } from "../src/components/toolcard.ts";
 
 const plain = (rows: string[]) => rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""));
 
@@ -191,7 +191,7 @@ test("/model opens a list with every usable model, narrows as you type, and swit
 });
 
 test("web pages ask per site, and commands ask again after web content where nothing confines them", async () => {
-  const { isLocalSite, needsApproval, siteAllowed, siteOf } = await import("../src/approvals.ts");
+  const { isLocalSite, needsApproval, siteAllowed, siteOf } = await import("../src/session/approvals.ts");
   expect(siteOf("https://Docs.Python.org/3/")).toBe("docs.python.org");
   expect(siteOf("bun.sh/docs")).toBe("bun.sh");
   expect(siteOf("http://")).toBeUndefined();
@@ -499,7 +499,7 @@ test("a task that changed files ends with its receipt, and /rewind puts an earli
 });
 
 test("motion is still text when off, and moves when on", async () => {
-  const { arrived, pulse, setMotion, shimmer, spinner, wantsMotion } = await import("../src/motion.ts");
+  const { arrived, pulse, setMotion, shimmer, spinner, wantsMotion } = await import("../src/style/motion.ts");
   expect(wantsMotion({}, false)).toBe(false);
   expect(wantsMotion({ NO_MOTION: "1" }, true)).toBe(false);
   expect(wantsMotion({ CI: "true" }, true)).toBe(false);
@@ -526,7 +526,7 @@ test("motion is still text when off, and moves when on", async () => {
 });
 
 test("the proof meter lights from what the tools returned", async () => {
-  const { ProofMeter } = await import("../src/proofmeter.ts");
+  const { ProofMeter } = await import("../src/components/proofmeter.ts");
   const plain = (rows: string[]) => rows.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
   const meter = new ProofMeter();
   expect(meter.render(80)).toEqual([]);
@@ -550,7 +550,7 @@ test("the proof meter lights from what the tools returned", async () => {
 });
 
 test("the travelling light keeps the line's text and is still when motion is off", async () => {
-  const { comet, fade, caret, setMotion } = await import("../src/motion.ts");
+  const { comet, fade, caret, setMotion } = await import("../src/style/motion.ts");
   const line = "─".repeat(40);
   const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
   setMotion(false);
@@ -615,7 +615,7 @@ test("setup is one screen: answers stay above the question, and going back takes
 });
 
 test("an edit is drawn old beside new when asked, with shared lines faint and the changed part marked", async () => {
-  const { editRows, sharedEnds } = await import("../src/toolcard.ts");
+  const { editRows, sharedEnds } = await import("../src/components/toolcard.ts");
   const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
   expect(sharedEnds("sum += i.price;", "sum += i.price * i.qty;")).toEqual([14, 1]);
   const input = { old: "let sum = 0;\nsum += i.price;", new: "let sum = 0;\nsum += i.price * i.qty;" };
@@ -629,8 +629,8 @@ test("an edit is drawn old beside new when asked, with shared lines faint and th
 });
 
 test("the task panel lists changed files, the plan and the proof, and stays out of the way until there is something", async () => {
-  const { TaskPanel } = await import("../src/taskpanel.ts");
-  const { ProofMeter } = await import("../src/proofmeter.ts");
+  const { TaskPanel } = await import("../src/components/taskpanel.ts");
+  const { ProofMeter } = await import("../src/components/proofmeter.ts");
   const strip = (rows: string[]) => rows.map((s) => s.replace(/\x1b\[[0-9;]*m/g, "").trimEnd());
   setMotion(false, {}, "linux");
   const meter = new ProofMeter();
@@ -657,7 +657,7 @@ test("the task panel lists changed files, the plan and the proof, and stays out 
 });
 
 test("a named theme brings its own colours where the terminal shows full colour, and falls back where it does not", async () => {
-  const { accent, green, setTheme, theme } = await import("../src/theme.ts");
+  const { accent, green, setTheme, theme } = await import("../src/style/theme.ts");
   expect(setTheme("ember", { COLORTERM: "truecolor" })).toBe("ember");
   expect(accent("x")).toBe("\x1b[38;2;254;128;25mx\x1b[39m");
   expect(setTheme("ember", {})).toBe("terminal");

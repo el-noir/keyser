@@ -6,7 +6,7 @@ import { nullTrace } from "@agent-harness/core/trace.ts";
 import type { ToolResult } from "@agent-harness/core/types.ts";
 import { mkdirSync } from "node:fs";
 import { delimiter } from "node:path";
-import { ClaudeCodeAgent, NOT_SIGNED_IN, PERMISSION_MODE, claudeCodeStatus, findClaude, installCommand, isClaudeCode, launch, mapTool } from "../src/claudecode.ts";
+import { ClaudeCodeAgent, NOT_SIGNED_IN, PERMISSION_MODE, claudeCodeStatus, findClaude, installCommand, isClaudeCode, launch, mapTool } from "../src/providers/claudecode.ts";
 import { accounts } from "../src/commands/accounts.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "keyser-cc-"));

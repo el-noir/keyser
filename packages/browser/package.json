@@ -1,0 +1,15 @@
+{
+  "name": "@agent-harness/browser",
+  "version": "0.1.0",
+  "description": "A browser the agent drives over the Chrome DevTools Protocol.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@agent-harness/core": "workspace:*",
+    "@agent-harness/web": "workspace:*"
+  }
+}

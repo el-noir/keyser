@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SnapshotStore } from "@agent-harness/tools/snapshots.ts";
-import { buildReceipt, receiptMarkdown, receiptText, type TraceEvent } from "../src/receipt.ts";
-import { redact, replayHtml, replaySteps } from "../src/replay.ts";
+import { buildReceipt, receiptMarkdown, receiptText, type TraceEvent } from "../src/proof/receipt.ts";
+import { redact, replayHtml, replaySteps } from "../src/proof/replay.ts";
 import { redoStep, rewindPoints, rewindTo, undoStep } from "../src/session/history.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "keyser-proof-"));

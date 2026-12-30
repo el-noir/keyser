@@ -10,12 +10,12 @@ import { run } from "./commands/run.ts";
 import { best } from "./commands/best.ts";
 import { receipt, replay } from "./commands/proof.ts";
 import { evidence, findings, report, scope } from "./commands/scope.ts";
-import { BRIDGE_WORD, runBridge } from "@agent-harness/tools/scope/bridge.ts";
+import { BRIDGE_WORD, runBridge } from "@agent-harness/security/bridge.ts";
 import { firstRun, setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
 import { loadSettings } from "./config/settings.ts";
-import { interactive } from "./input.ts";
-import { USAGE, UsageError } from "./usage.ts";
+import { interactive } from "./io/input.ts";
+import { USAGE, UsageError } from "./io/usage.ts";
 import pkg from "../package.json" with { type: "json" };
 
 const COMMANDS = ["fix", "best", "receipt", "replay", "scope", "findings", "report", "evidence", "providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
