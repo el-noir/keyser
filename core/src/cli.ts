@@ -109,7 +109,8 @@ async function accounts(command: "providers" | "login" | "logout", name: string 
 
 async function main(argv: string[]): Promise<number> {
   const command = argv[0];
-  if (!command || command === "--help" || command === "-h" || command === "help") {
+  // Help works after a command too (`ah run --help`); the rig reads it to see which flags this version has.
+  if (!command || command === "help" || argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(USAGE);
     return 0;
   }
