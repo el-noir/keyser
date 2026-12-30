@@ -44,7 +44,7 @@ lists the commands you chose to always allow.
 | Edit freely (`auto-edit`, the default) | Runs | Runs inside the [sandbox](sandbox.md). Asks where the system has none, which includes Windows |
 | Never ask (`full-auto`) | Runs | Runs |
 
-Reading and searching never ask. Shift+Tab steps through the three for the current session, and the footer always
+Reading and searching files never ask. Reading a web page asks once per site; see [The web](web.md). Shift+Tab steps through the three for the current session, and the footer always
 shows which one is on.
 
 When the agent does ask, you can answer:

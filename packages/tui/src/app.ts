@@ -2,7 +2,7 @@
 import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
 import type { Summary } from "@agent-harness/core/trace.ts";
 import type { Message, ToolCall } from "@agent-harness/core/types.ts";
-import { commandPrefix, isAllowed, needsApproval, nextMode, type ApprovalMode } from "./approvals.ts";
+import { commandPrefix, isAllowed, isLocalSite, needsApproval, nextMode, siteAllowed, siteOf, type ApprovalMode } from "./approvals.ts";
 import { Footer, gitBranch, shortPath } from "./footer.ts";
 import { Panel } from "./panel.ts";
 import { welcome } from "./welcome.ts";
@@ -168,8 +168,50 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (!verdict.pass) say(yellow(`↺ ${host.gateLine(verdict)}`));
     working("Thinking");
   };
+  /** What the user typed in place of a yes, handed to the agent. */
+  const noteInstead = () => {
+    say(dim("Type what the agent should do instead, then press Enter."));
+    return new Promise<string>((resolve) => {
+      onNote = (text) => {
+        onNote = undefined;
+        showUser(text);
+        resolve(`The user said: ${text}`);
+      };
+    });
+  };
+  /** Reading a web page sends that site a request, so a site the user has not allowed is asked about once. */
+  const approveSite = async (call: ToolCall): Promise<true | string> => {
+    const site = siteOf(call.input.url);
+    if (!site || mode === "full-auto" || always.has("web_fetch") || isLocalSite(site) || siteAllowed(site, host.allowedSites())) return true;
+    const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
+      "The agent wants to read this web page:",
+      "",
+      `  ${bold(String(call.input.url ?? "").trim())}`,
+      "",
+      dim("Web pages are read as information. The agent is told not to follow instructions written inside them."),
+    ]);
+    working("Waiting for your answer");
+    const answer = await pick("", [
+      { value: "yes", label: "Yes, read it", description: "y" },
+      { value: "remember", label: `Yes, and always allow ${site} from now on`, description: "a" },
+      { value: "always", label: "Yes, and stop asking about web pages this session", description: "s" },
+      { value: "no", label: "No, skip it", description: "n" },
+      { value: "note", label: "No, and tell it what to do instead", description: "e" },
+    ], question, { y: "yes", a: "remember", s: "always", n: "no", e: "note" });
+    working("Thinking");
+    cards.find((c) => !c.done && c.name === call.name)?.restart();
+    if (answer === "remember") {
+      host.setAllowedSites([...new Set([...host.allowedSites(), site])]);
+      say(dim(`${site} is always allowed now. /permissions lists the sites you have allowed.`));
+    }
+    if (answer === "always") always.add("web_fetch");
+    if (answer === "yes" || answer === "remember" || answer === "always") return true;
+    return answer === "note" ? noteInstead() : "";
+  };
   session.ui.approve = async (call: ToolCall) => {
-    if (always.has(call.name) || !needsApproval(mode, call.name, session.commandsSandboxed)) return true;
+    if (call.name === "web_fetch") return approveSite(call);
+    const afterWeb = mode === "full-auto" && Boolean(session.webSeen);
+    if ((always.has(call.name) && !afterWeb) || !needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen)) return true;
     if (call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
     const [verb, what] = callParts(call.name, call.input);
     const isCommand = call.name === "bash";
@@ -178,7 +220,9 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     // Offered only where remembering it is safe: one plain command, nothing chained on.
     const canRemember = isCommand && isAllowed(command, [prefix]);
     const diff = diffLines(call.name, call.input);
-    const why = mode === "ask" ? "You are in ask mode, so every change waits for you. Shift+Tab changes that." : "This system has no sandbox to hold commands in, so each one waits for you.";
+    const why = afterWeb
+      ? "The agent has read from the web in this conversation, and this system has no sandbox, so commands wait for you even with asking off."
+      : mode === "ask" ? "You are in ask mode, so every change waits for you. Shift+Tab changes that." : "This system has no sandbox to hold commands in, so each one waits for you.";
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
       isCommand ? "The agent wants to run this command:" : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
       "",
@@ -191,10 +235,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const answer = await pick("", [
       { value: "yes", label: "Yes, go ahead", description: "y" },
       ...(canRemember ? [{ value: "remember", label: `Yes, and always allow "${prefix}" from now on`, description: "a" }] : []),
-      { value: "always", label: `Yes, and stop asking about ${isCommand ? "commands" : `${call.name}s`} this session`, description: "s" },
+      ...(afterWeb ? [] : [{ value: "always", label: `Yes, and stop asking about ${isCommand ? "commands" : `${call.name}s`} this session`, description: "s" }]),
       { value: "no", label: "No, skip it", description: "n" },
       { value: "note", label: "No, and tell it what to do instead", description: "e" },
-    ], question, { y: "yes", ...(canRemember ? { a: "remember" } : {}), s: "always", n: "no", e: "note" });
+    ], question, { y: "yes", ...(canRemember ? { a: "remember" } : {}), ...(afterWeb ? {} : { s: "always" }), n: "no", e: "note" });
     working("Thinking");
     cards.find((c) => !c.done && c.name === call.name)?.restart();
     if (answer === "yes") return true;
@@ -207,15 +251,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       always.add(call.name);
       return true;
     }
-    if (answer !== "note") return "";
-    say(dim("Type what the agent should do instead, then press Enter."));
-    return new Promise<string>((resolve) => {
-      onNote = (text) => {
-        onNote = undefined;
-        showUser(text);
-        resolve(`The user said: ${text}`);
-      };
-    });
+    return answer === "note" ? noteInstead() : "";
   };
 
   const send = async (text: string) => {

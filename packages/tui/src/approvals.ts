@@ -16,8 +16,10 @@ const FILE_TOOLS = new Set(["write", "edit"]);
  * Whether a call that changes something needs the user's yes. Read-only tools never reach this.
  * `commandsSandboxed` is true when commands really run confined: no network, writes only inside the project.
  */
-export function needsApproval(mode: ApprovalMode, tool: string, commandsSandboxed: boolean): boolean {
-  if (mode === "full-auto") return false;
+export function needsApproval(mode: ApprovalMode, tool: string, commandsSandboxed: boolean, webSeen = false): boolean {
+  // Text from the web can carry instructions aimed at the agent. Where nothing confines commands, one that follows
+  // web content waits for the user even with asking turned off.
+  if (mode === "full-auto") return tool === "bash" && !commandsSandboxed && webSeen;
   if (mode === "ask") return true;
   if (FILE_TOOLS.has(tool)) return false;
   // A command, or a tool this version does not know: free only when the sandbox holds it.
@@ -52,4 +54,22 @@ export function isAllowed(command: string, allowed: string[]): boolean {
   const line = command.trim();
   if (!line || SHELL_JOINERS.test(line)) return false;
   return allowed.some((prefix) => line === prefix || line.startsWith(`${prefix} `));
+}
+
+/** The host a web_fetch call would contact, or undefined when the address is not one. */
+export function siteOf(url: unknown): string | undefined {
+  const text = String(url ?? "").trim();
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`).hostname.toLowerCase() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True for this machine's own addresses, such as a dev server the agent just started. */
+export const isLocalSite = (host: string) => host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host);
+
+/** True when the host, or a site it is part of, is on the list: "python.org" covers "docs.python.org". */
+export function siteAllowed(host: string, allowed: string[]): boolean {
+  return allowed.some((site) => host === site || host.endsWith(`.${site}`));
 }

@@ -29,7 +29,12 @@ export function toAnthropicMessages(messages: Message[]): WireMessage[] {
     if (m.role === "user") {
       pushUser([{ type: "text", text: m.text }]);
     } else if (m.role === "tool") {
-      pushUser(m.results.map((r) => ({ type: "tool_result", tool_use_id: r.id, content: r.output, is_error: r.isError })));
+      pushUser(m.results.map((r) => ({
+        type: "tool_result",
+        tool_use_id: r.id,
+        content: r.images ? [{ type: "text", text: r.output }, ...r.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } }))] : r.output,
+        is_error: r.isError,
+      })));
     } else if (m.raw?.wire === "anthropic") {
       out.push({ role: "assistant", content: m.raw.content as Block[] });
     } else {

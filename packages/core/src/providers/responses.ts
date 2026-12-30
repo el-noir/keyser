@@ -12,6 +12,9 @@ export function toResponsesInput(messages: Message[]): Item[] {
       out.push({ role: "user", content: m.text });
     } else if (m.role === "tool") {
       for (const r of m.results) out.push({ type: "function_call_output", call_id: r.id, output: r.isError ? `ERROR: ${r.output}` : r.output });
+      // A function output carries text only, so pictures follow in a user message.
+      const images = m.results.flatMap((r) => r.images ?? []);
+      if (images.length) out.push({ role: "user", content: [{ type: "input_text", text: "The pictures returned by the tool calls above:" }, ...images.map((i) => ({ type: "input_image", image_url: `data:${i.mime};base64,${i.data}` }))] });
     } else if (m.raw?.wire === "responses") {
       // The model's own items, reasoning included, go back exactly as they came.
       out.push(...(m.raw.content as Item[]));

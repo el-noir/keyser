@@ -17,6 +17,7 @@
       },
       "dependencies": {
         "@agent-harness/core": "workspace:*",
+        "@agent-harness/tools": "workspace:*",
         "@agent-harness/tui": "workspace:*",
       },
     },
@@ -24,6 +25,14 @@
       "name": "@agent-harness/core",
       "version": "0.1.0",
       "dependencies": {
+        "@anthropic-ai/sdk": "^1.25.0",
+      },
+    },
+    "packages/tools": {
+      "name": "@agent-harness/tools",
+      "version": "0.1.0",
+      "dependencies": {
+        "@agent-harness/core": "workspace:*",
         "@anthropic-ai/sdk": "^1.25.0",
       },
     },
@@ -40,6 +49,8 @@
     "@agent-harness/cli": ["@agent-harness/cli@workspace:packages/cli"],
 
     "@agent-harness/core": ["@agent-harness/core@workspace:packages/core"],
+
+    "@agent-harness/tools": ["@agent-harness/tools@workspace:packages/tools"],
 
     "@agent-harness/tui": ["@agent-harness/tui@workspace:packages/tui"],
 

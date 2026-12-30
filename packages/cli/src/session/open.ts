@@ -12,6 +12,7 @@ import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
 import { createSandbox, describeSandbox, type SandboxMode } from "@agent-harness/core/sandbox.ts";
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
+import { sessionTools } from "./tools.ts";
 import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
 import { zeroUsage, type Message, type ToolCall, type ToolResult } from "@agent-harness/core/types.ts";
 import { CheckpointStore } from "@agent-harness/core/checkpoint.ts";
@@ -73,6 +74,8 @@ export interface Session {
   /** The command that must pass before the agent may call its work done, when one is set. */
   check: string | undefined;
   approvals: ApprovalMode;
+  /** True once a web search or a web page has entered the conversation. Text from the web can carry instructions, so the interface is more careful with commands after it. */
+  webSeen: boolean;
   ui: SessionUi;
   /** Writes progress to stderr unless --quiet was given. */
   err: (text: string) => void;
@@ -114,6 +117,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       check: { type: "string" },
       gate: { type: "boolean", default: false },
       "no-gate": { type: "boolean", default: false },
+      "no-web": { type: "boolean", default: false },
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
@@ -139,6 +143,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // The proof check is opt-in: a check command, from the flag or the user's own settings, or --gate for the built-in rule.
   const check = values.check ?? settings.values.check;
   const gateOn = !values["no-gate"] && (Boolean(check) || values.gate);
+  const web = !values["no-web"] && settings.values.web !== "off";
   const numberFlag = (name: "max-turns" | "max-cost") => {
     if (values[name] === undefined) return undefined;
     const n = Number(values[name]);
@@ -226,7 +231,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         profile: target.profile,
         model,
         system: buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)),
-        tools: toolsFor(target.profile),
+        tools: toolsFor(target.profile, sessionTools({ web, target, creds, onWeb: () => { if (live) live.webSeen = true; } })),
         cwd,
         spillDir: join(traceDir, "outputs"),
         sandbox: sandbox.enabled ? sandbox : undefined,
@@ -273,6 +278,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     commandsSandboxed: sandbox.enabled && sandbox.backend !== "none",
     check: gateOn ? check : undefined,
     approvals,
+    webSeen: false,
     ui,
     err,
     endLine: () => {
@@ -293,6 +299,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       session.ownRules = next.ownRules;
       session.model = model ?? session.model;
       session.traceDir = traceDir;
+      // A new conversation has read nothing yet; a continued one may have.
+      if (!messages) session.webSeen = false;
     },
   };
   live = session;

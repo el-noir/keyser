@@ -25,6 +25,10 @@ export function callParts(name: string, input: Record<string, unknown>): [verb: 
       return ["Search", `${oneLine(input.pattern ?? input.glob ?? "")}${input.path ? ` in ${oneLine(input.path)}` : ""}`];
     case "bash":
       return ["Run", oneLine(input.command)];
+    case "web_search":
+      return ["Web", oneLine(input.query)];
+    case "web_fetch":
+      return ["Fetch", oneLine(input.url)];
     default:
       return [name, oneLine(JSON.stringify(input))];
   }

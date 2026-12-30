@@ -16,6 +16,8 @@ export interface HostSession {
   /** The command that must pass before the agent may call its work done, when one is set. */
   check: string | undefined;
   approvals: ApprovalMode;
+  /** True once a web search or page has entered the conversation. */
+  webSeen?: boolean;
   /** The interface puts its own display and approval hooks here. */
   ui: {
     onText: (delta: string) => void;
@@ -62,6 +64,9 @@ export interface TuiHost {
   /** Commands the user chose to always allow, as prefixes such as "git status". Kept for later sessions. */
   allowed: () => string[];
   setAllowed: (prefixes: string[]) => void;
+  /** Websites the agent may read without a question, as host names. Kept for later sessions. */
+  allowedSites: () => string[];
+  setAllowedSites: (hosts: string[]) => void;
   /** The words for a proof check that sent the agent back, and for a reply that was never verified. */
   gateLine: (verdict: GateVerdict) => string;
   unverifiedLine: (reason: NonNullable<GateVerdict["reason"]>) => string;

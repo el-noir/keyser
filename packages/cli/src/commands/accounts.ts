@@ -3,7 +3,10 @@ import { loadSession, login, logout, planUsageGranted } from "@agent-harness/cor
 import { loadSession as loadClaudeSession, login as claudeLogin, logout as claudeLogout } from "@agent-harness/core/auth/claude.ts";
 import { loadProviders, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_NOTICE, claudeCodeSignIn, claudeCodeSignOut, claudeCodeStatus, findClaude, installCommand, runInstaller } from "../claudecode.ts";
+import { SEARCH_SERVICES } from "@agent-harness/tools/web/search.ts";
+import { pickOne } from "@agent-harness/tui/prompt.ts";
 import { ask, askHidden, interactive } from "../input.ts";
+import { keyedSearch, searchKeyName } from "../session/tools.ts";
 import { UsageError } from "../usage.ts";
 
 /** One provider's sign-in state in words, and whether it can be used as it is. */
@@ -28,11 +31,39 @@ export function providerStatus(id: string, entry: ProviderEntry): { ready: boole
   return { ready: false, text: `no key (${entry.keyEnv})` };
 }
 
-export async function accounts(command: "providers" | "login" | "logout", name: string | undefined): Promise<number> {
+/** Where web search gets its results as things stand, in one line. */
+export function searchStatus(): string {
+  const keys = keyedSearch();
+  if (keys.length) return `${SEARCH_SERVICES[keys[0]!.service]!.label}, key ${keys[0]!.from === "saved" ? "saved by ah login search" : `from ${SEARCH_SERVICES[keys[0]!.service]!.keyEnv}`}`;
+  return "no search key: Claude's own search with an Anthropic API key, otherwise a keyless public search that can be unreliable (ah login search adds a key)";
+}
+
+/** `ah login search [service]` saves a key for a web search service; `ah logout search` removes every saved one. */
+async function searchAccount(command: "login" | "logout", wanted: string | undefined): Promise<number> {
+  if (command === "logout") {
+    for (const service of Object.keys(SEARCH_SERVICES)) saveKey(searchKeyName(service), undefined);
+    process.stderr.write("Removed the saved search keys. Web search falls back to a keyless public search.\n");
+    return 0;
+  }
+  let service = wanted;
+  if (!service) {
+    if (!interactive() || !process.stderr.isTTY) throw new UsageError(`Name a search service: ah login search <${Object.keys(SEARCH_SERVICES).join("|")}>.`);
+    service = await pickOne("Search", "Which web search service do you have a key for?", Object.entries(SEARCH_SERVICES).map(([id, def]) => ({ value: id, label: def.label, description: `key from ${def.signup}` })));
+    if (!service) return 1;
+  }
+  const def = SEARCH_SERVICES[service];
+  if (!def) throw new UsageError(`There is no search service "${service}". Choose one of: ${Object.keys(SEARCH_SERVICES).join(", ")}.`);
+  process.stderr.write(`Get a key at ${def.signup}\n`);
+  return saveKeyFromInput(searchKeyName(service), def.label);
+}
+
+export async function accounts(command: "providers" | "login" | "logout", name: string | undefined, extra?: string): Promise<number> {
   const providers = loadProviders();
+  if (name === "search" && command !== "providers") return searchAccount(command, extra);
   if (command === "providers") {
     for (const [id, entry] of Object.entries(providers)) process.stdout.write(`${id.padEnd(12)} ${entry.wire.padEnd(10)} ${providerStatus(id, entry).text}\n`);
     process.stdout.write(`${CLAUDE_CODE.padEnd(12)} ${"claude".padEnd(10)} ${claudeCodeStatus().text}\n`);
+    process.stdout.write(`\nweb search   ${searchStatus()}\n`);
     return 0;
   }
   // claude-code runs the user's own installed Claude Code; its sign-in is Claude Code's own, started from here.
@@ -188,13 +219,13 @@ export async function signInWithChatgpt(): Promise<number> {
 }
 
 /** Reads a key without showing it, and saves it. The key comes from input, never from an argument, so it stays out of shell history and process lists. */
-export async function saveKeyFromInput(name: string): Promise<number> {
-  let key = await askHidden(`Paste the API key for ${name} and press Enter (input is hidden): `);
+export async function saveKeyFromInput(name: string, shown = name): Promise<number> {
+  let key = await askHidden(`Paste the API key for ${shown} and press Enter (input is hidden): `);
   // An empty answer in a terminal is usually a stray Enter, so ask again instead of stopping.
   for (let tries = 1; key === "" && interactive() && tries < 3; tries++) {
     key = await askHidden("No key arrived. Paste it and press Enter, or press Ctrl+C to stop: ");
   }
   if (!key) throw new UsageError(`No key was given. Run \`ah login ${name}\` to try again.`);
-  process.stderr.write(`Saved the key for ${name} in ${saveKey(name, key)}.\n`);
+  process.stderr.write(`Saved the key for ${shown} in ${saveKey(name, key)}.\n`);
   return 0;
 }

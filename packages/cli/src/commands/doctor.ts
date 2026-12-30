@@ -8,7 +8,7 @@ import { defaultShell } from "@agent-harness/core/shell.ts";
 import { loadSettings } from "../config/settings.ts";
 import { listModels } from "../models.ts";
 import { UsageError } from "../usage.ts";
-import { providerStatus } from "./accounts.ts";
+import { providerStatus, searchStatus } from "./accounts.ts";
 
 export async function models(args: string[]): Promise<number> {
   const providers = loadProviders();
@@ -83,6 +83,13 @@ export async function doctor(args: string[], version: string): Promise<number> {
     note("Windows has no command sandbox yet. File writes are still limited to the project folder; commands are not.");
   } else if (sandbox.backend === "none") note("no command sandbox works here (bubblewrap on Linux, sandbox-exec on macOS). File writes are still limited to the project folder; commands are not. Inside a container this is expected.");
   else ok(`command sandbox: ${sandbox.backend}`);
+
+  try {
+    if (loadSettings(cwd).values.web === "off") note("web search and page reading are turned off (ah config set web on)");
+    else ok(`web search: ${searchStatus()}`);
+  } catch {
+    // The settings problem is already reported above.
+  }
 
   const instructions = [...projectInstructions(cwd, home).matchAll(/<project-instructions file="([^"]+)">/g)].map((m) => m[1]);
   if (instructions.length) ok(`instructions read here: ${instructions.join(", ")}`);

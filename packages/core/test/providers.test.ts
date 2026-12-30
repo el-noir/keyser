@@ -177,3 +177,43 @@ describe("anthropic wire", () => {
     ]);
   });
 });
+
+describe("pictures from tools", () => {
+  const image = { mime: "image/png", data: "QUJD" };
+  const history: Message[] = [
+    { role: "user", text: "look" },
+    { role: "assistant", text: "", toolCalls: [{ id: "c1", name: "read", input: { path: "a.png" } }] },
+    { role: "tool", results: [{ id: "c1", name: "read", output: "a.png: PNG picture, 1 KB.", isError: false, images: [image] }] },
+  ];
+
+  test("anthropic carries the picture inside the tool result", async () => {
+    const { toAnthropicMessages } = await import("../src/providers/anthropic.ts");
+    expect(toAnthropicMessages(history)[2]!.content).toEqual([
+      { type: "tool_result", tool_use_id: "c1", is_error: false, content: [{ type: "text", text: "a.png: PNG picture, 1 KB." }, { type: "image", source: { type: "base64", media_type: "image/png", data: "QUJD" } }] },
+    ]);
+  });
+
+  test("openai chat and responses send the picture in a user message after the tool result", async () => {
+    const { toOpenAiMessages } = await import("../src/providers/openai.ts");
+    const { toResponsesInput } = await import("../src/providers/responses.ts");
+    expect(toOpenAiMessages("S", history).slice(3)).toEqual([
+      { role: "tool", tool_call_id: "c1", content: "a.png: PNG picture, 1 KB." },
+      { role: "user", content: [{ type: "text", text: "The pictures returned by the tool calls above:" }, { type: "image_url", image_url: { url: "data:image/png;base64,QUJD" } }] },
+    ]);
+    expect(toResponsesInput(history).slice(2)).toEqual([
+      { type: "function_call_output", call_id: "c1", output: "a.png: PNG picture, 1 KB." },
+      { role: "user", content: [{ type: "input_text", text: "The pictures returned by the tool calls above:" }, { type: "input_image", image_url: "data:image/png;base64,QUJD" }] },
+    ]);
+  });
+
+  test("google sends the picture as inline data beside the function response", async () => {
+    const { toGoogleContents } = await import("../src/providers/google.ts");
+    expect(toGoogleContents(history)[2]).toEqual({ role: "user", parts: [{ functionResponse: { name: "read", response: { output: "a.png: PNG picture, 1 KB." } } }, { inlineData: { mimeType: "image/png", data: "QUJD" } }] });
+  });
+
+  test("a result without a picture is sent exactly as before", async () => {
+    const { toAnthropicMessages } = await import("../src/providers/anthropic.ts");
+    const plain: Message[] = [{ role: "tool", results: [{ id: "c1", name: "read", output: "text", isError: false }] }];
+    expect(toAnthropicMessages(plain)[0]!.content).toEqual([{ type: "tool_result", tool_use_id: "c1", content: "text", is_error: false }]);
+  });
+});
