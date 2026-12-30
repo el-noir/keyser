@@ -73,6 +73,7 @@ function settingRows(session: Session): SettingRow[] {
     { key: "approvals", label: "Asking", value: session.approvals },
     { key: "web", label: "Web", value: saved.web ?? "on", choices: onOff("the agent may search the web and read pages", "the agent stays off the web"), nextSession: true },
     { key: "sandbox", label: "Sandbox", value: saved.sandbox ?? "auto", choices: [{ value: "auto", description: "confine commands where this system can" }, { value: "on", description: "refuse to run without a sandbox" }, { value: "off", description: "run commands unconfined" }], nextSession: true },
+    { key: "animations", label: "Animations", value: saved.animations ?? "on", choices: onOff("the interface moves: spinner, light on the working line", "everything stays still"), nextSession: true },
     { key: "lsp", label: "Code checks", value: saved.lsp ?? "ask", choices: onOff("language servers may start, for type errors after edits", "never start language servers"), nextSession: true },
   ];
 }
@@ -93,6 +94,7 @@ function full(session: Session, version: string): Promise<number> {
   return runTui({
     session,
     version,
+    animations: loadSettings(session.cwd).values.animations !== "off",
     ...(session.task ? { firstTask: session.task } : {}),
     ...(session.resumed ? { resumedTitle: session.resumed.title } : {}),
     initPrompt: INIT_PROMPT,

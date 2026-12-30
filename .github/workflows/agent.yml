@@ -1,7 +1,7 @@
 name: agent
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: ["packages/**", "scripts/**", "package.json", "bun.lock", "tsconfig.json", ".github/workflows/agent.yml"]
   pull_request:
     paths: ["packages/**", "scripts/**", "package.json", "bun.lock", "tsconfig.json", ".github/workflows/agent.yml"]
