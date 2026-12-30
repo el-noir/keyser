@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+The greatest trick an agent ever pulled was making your bugs disappear.
+
 The first release, and an early one.
 
 ### What is in it

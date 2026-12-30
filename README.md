@@ -7,6 +7,8 @@
 
 # Keyser
 
+**The greatest trick an agent ever pulled was making your bugs disappear.**
+
 A small, measured coding agent for the terminal, and the rig that scores it. The command is `keyser`.
 
 ## Install
