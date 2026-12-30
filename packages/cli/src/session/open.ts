@@ -1,6 +1,6 @@
 // Everything `keyser run` and the interactive session share: the flags, the settings, the provider, the sandbox, the agent and its trace.
 import { readFileSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent, type CompactResult } from "@agent-harness/core/agent.ts";
 import { CLAUDE_CODE_EFFORTS, ClaudeCodeAgent, isClaudeCode } from "../claudecode.ts";
@@ -29,11 +29,23 @@ import { CompletionGate, type GateVerdict } from "@agent-harness/core/gate.ts";
 import { loadSettings, type ApprovalMode } from "../config/settings.ts";
 import { UsageError } from "../usage.ts";
 import { listSessions, newSessionId, sessionsDir, type SavedSession } from "./store.ts";
+import { SnapshotStore } from "@agent-harness/tools/snapshots.ts";
+import { buildReceipt, readTrace, saveReceipt, type Receipt } from "../receipt.ts";
+import { EvidenceLog } from "@agent-harness/tools/scope/evidence.ts";
+import { findingTool, loadFindings } from "@agent-harness/tools/scope/findings.ts";
+import { bridgeCommand } from "@agent-harness/tools/scope/bridge.ts";
+import { startScopeProxy } from "@agent-harness/tools/scope/proxy.ts";
+import { describeScope, inScope, loadScope, scopePrompt, targetText } from "@agent-harness/tools/scope/scope.ts";
+import { proxyEnv } from "@agent-harness/core/sandbox.ts";
+import { setCommandEnv } from "@agent-harness/core/tools/bash.ts";
+import { engagementFiles, findingLines } from "../commands/scope.ts";
+import { redoStep, rewindPoints, rewindTo, undoStep, type RewindPoint, type WentBack } from "./history.ts";
 
 /** One line for the user when the proof check sends the agent back to work. */
 export function gateLine(verdict: GateVerdict): string {
   if (verdict.reason === "check_failed") return "Not done yet: the check failed, so the agent was sent back to fix it.";
   if (verdict.reason === "failed_command") return "Not done yet: its last command failed, so the agent was sent back.";
+  if (verdict.reason === "no_failing_test") return "Not done yet: no test has failed before the change and passed after it, so the agent was sent back to prove it.";
   return "Not done yet: it changed files without running anything to prove they work, so the agent was sent back.";
 }
 
@@ -48,11 +60,12 @@ export function compactLine(result: CompactResult): string {
 export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): string {
   if (reason === "check_failed") return "Unverified: the check still fails. Treat this result as not working until you have looked.";
   if (reason === "failed_command") return "Unverified: the last command the agent ran failed.";
+  if (reason === "no_failing_test") return "Unverified: nothing was seen failing before the change and passing after it, so this fix is not proved.";
   return "Unverified: files were changed and nothing was run afterwards to prove they work.";
 }
 
 /** What a session needs from whatever does the work: keyser's own agent, or a stand-in that runs another program. */
-export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string; compact?: Agent["compact"] };
+export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string; compact?: Agent["compact"]; rewindTo?: Agent["rewindTo"] };
 
 /** What the session shows and asks. The plain printer is the default; the terminal interface replaces these. */
 export interface SessionUi {
@@ -113,6 +126,24 @@ export interface Session {
   err: (text: string) => void;
   /** Ends a streamed line that has no newline yet. */
   endLine: () => void;
+  /** The security engagement this session is held to, when the folder has one. */
+  scope: { name: string; locked: boolean; lines: () => string[]; findings: () => string[] } | undefined;
+  /** Turns test-first proof on or off for the runs that follow. A no-op where another program does the work. */
+  failFirst: (on: boolean) => void;
+  /** The proof receipt of the run that just ended: what changed and what shows it works. Undefined when nothing changed. */
+  receipt: () => Receipt | undefined;
+  /** Undoes the agent's last step that changed the folder, commands included. Undefined when there is nothing to undo. */
+  undo: () => WentBack | undefined;
+  /** Brings back what the last undo or rewind took away. */
+  redo: () => WentBack | undefined;
+  /** The earlier messages the folder and conversation can return to, newest first. Empty where snapshots are not available. */
+  rewindPoints: () => RewindPoint[];
+  /** Returns to the moment a message was sent. `text` is that message, to edit and send again. */
+  rewind: (id: number) => WentBack & { conversation: boolean; empty: boolean; text: string };
+  /** Says why whole-folder undo is not available here, when it is not. */
+  snapshotNote: () => string | undefined;
+  /** Keeps the undo history when the conversation moves to a new id. */
+  moveHistory: (from: string, to: string) => void;
   /** Puts the project's AGENTS.md or CLAUDE.md in front of the first message. */
   withInstructions: (task: string) => string;
   /**
@@ -149,8 +180,10 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       quiet: { type: "boolean", default: false },
       check: { type: "string" },
       gate: { type: "boolean", default: false },
+      "fail-first": { type: "boolean", default: false },
       "no-gate": { type: "boolean", default: false },
       "no-web": { type: "boolean", default: false },
+      "no-scope": { type: "boolean", default: false },
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
@@ -201,8 +234,17 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const mcp = Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers) : undefined;
   if (mcp) process.on("exit", () => mcp.close());
   const skills = loadSkills(skillDirs(cwd));
+  // A security engagement set for this folder holds the whole session to its targets: commands and the browser
+  // reach the network only through a proxy that lets nothing else out, and what they send is written down.
+  const engagementAt = engagementFiles(cwd);
+  const saved = values["no-scope"] ? undefined : loadScope(engagementAt.scope);
+  const engagement = saved?.active ? saved : undefined;
+  const evidence = engagement ? new EvidenceLog(engagementAt.evidence) : undefined;
+  const scopeProxy = engagement ? await startScopeProxy(() => engagement, evidence) : undefined;
+  if (scopeProxy) process.on("exit", () => scopeProxy.close());
+  let scopeLocked = false;
   // The browser is started only when the agent first uses it. Without one installed the tool is not offered.
-  const browser = findBrowser() ? new BrowserSession() : undefined;
+  const browser = findBrowser() ? new BrowserSession(scopeProxy ? { proxy: `http://127.0.0.1:${scopeProxy.port}` } : {}) : undefined;
   if (browser) process.on("exit", () => browser.kill());
   // Language servers, started the first time a file of their language is edited or asked about.
   let lsp: LspHub | undefined;
@@ -265,6 +307,21 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     return undefined;
   };
   let live: Session | undefined;
+  // One gate object per agent, always there, so test-first proof can be switched on for a single run.
+  let gate: CompletionGate | undefined;
+  let failFirst = values["fail-first"] && !values["no-gate"];
+  // Folder snapshots, one store per conversation. A model change keeps the store, so the undo history survives it.
+  const stores = new Map<string, SnapshotStore | undefined>();
+  let store: SnapshotStore | undefined;
+  /** What the user typed, by the text that was sent for it, which may carry the project's instructions in front. */
+  const typed = new Map<string, string>();
+  /** The whole message behind each point one can go back to. A point only keeps its first line. */
+  const sentAt = new WeakMap<object, string>();
+  const storeFor = (key: string | undefined) => {
+    if (!key) return undefined;
+    if (!stores.has(key)) stores.set(key, SnapshotStore.open(join(homeDir(), "snapshots", basename(sessionsDir(cwd)), key), cwd));
+    return stores.get(key);
+  };
   /** Builds an agent for one model. A failure is the harness's own, and the trace directory must still say so. */
   const build = async (model: string, traceDir: string, checkpointsFor?: string) => {
     const trace = new FileTrace(traceDir);
@@ -287,6 +344,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         onToolResult: (r) => ui.onToolResult(r),
         onDenied: (tool) => ui.onToolResult({ id: "", name: tool, output: "Claude Code did not allow this. Its own permission rules apply: allow it in Claude Code's settings, or choose a looser mode with /permissions.", isError: true }),
       });
+      gate = undefined;
+      store = undefined;
       return { agent, sandbox: createSandbox({ mode: "off", cwd, allowNet: true, extraWritable: [] }), ownRules: "Claude Code's own rules", effort, efforts };
     }
     try {
@@ -317,13 +376,20 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         extraWritable: [traceDir, ...(values["allow-write"] ?? []).map((d) => resolve(d))],
       });
       const confined = sandbox.enabled && sandbox.backend !== "none";
+      if (scopeProxy) {
+        scopeLocked = confined;
+        // Inside a sandbox the proxy is the only way out. Without one, commands are only pointed at it, which a
+        // program can ignore, so the session says plainly that the lock is not in force for commands.
+        if (confined) sandbox.via = { socket: scopeProxy.socket ?? "", port: scopeProxy.port, helper: bridgeCommand(scopeProxy.socket ?? "", scopeProxy.port) };
+        else setCommandEnv(proxyEnv(scopeProxy.port));
+      }
       // Where nothing holds the server and nobody can be asked, it is used only if the user already said yes.
       const lspUsable = confined || settings.values.lsp === "on" || canAsk || lspTrusted(cwd);
       if (settings.values.lsp !== "off" && lspUsable && target.profile.tools.includes("lsp")) {
         const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
         lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
       }
-      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox));
+      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)) + (engagement ? `\n\n${scopePrompt(engagement, confined)}` : "");
       const shared = {
         web, target, creds, jobs, skills,
         ...(lsp ? { lsp } : {}),
@@ -348,18 +414,23 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         agent.charge({ input: s.input_tokens - s.cache_read_tokens - s.cache_write_tokens, output: s.output_tokens, cacheRead: s.cache_read_tokens, cacheWrite: s.cache_write_tokens });
         return { text: result.text, status: result.status, turns: s.turns, ...(result.error ? { error: result.error } : {}) };
       };
+      const snapshots = storeFor(checkpointsFor);
+      const agentGate = new CompletionGate({ ...(gateOn && check ? { check } : {}), rule: gateOn && !check, failFirst });
       const agent: Agent = new Agent({
         provider,
         profile: target.profile,
         model,
         system,
-        tools: toolsFor(target.profile, sessionTools({
-          ...shared, helper,
-          ...(mcp ? { mcp } : {}),
-          ...(browser ? { browser } : {}),
-          onTodos: (items) => ui.onTodos?.(items),
-          ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
-        })),
+        tools: [
+          ...toolsFor(target.profile, sessionTools({
+            ...shared, helper,
+            ...(mcp ? { mcp } : {}),
+            ...(browser ? { browser } : {}),
+            onTodos: (items) => ui.onTodos?.(items),
+            ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
+          })),
+          ...(engagement ? [findingTool({ file: engagementAt.findings, scope: () => engagement, ...(evidence ? { log: evidence } : {}), ...(confined ? { sent: () => scopeProxy!.counts().allowed } : {}) })] : []),
+        ],
         cwd,
         spillDir: join(traceDir, "outputs"),
         sandbox: sandbox.enabled ? sandbox : undefined,
@@ -367,15 +438,35 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         maxTurns,
         maxCostUsd,
         signal: abort.signal,
-        ...(checkpointsFor ? { checkpoints: new CheckpointStore(join(homeDir(), "checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
+        // Whole-folder snapshots where git is installed; otherwise the file tools' own checkpoints.
+        ...(snapshots
+          ? {
+              onStep: (step: { kind: "run" | "tools"; messages: number; label: string }) => {
+                const text = typed.get(step.label) ?? step.label;
+                const taken = snapshots.take({ kind: step.kind, label: text, ...(step.kind === "run" ? { messages: step.messages } : {}) });
+                if (taken && step.kind === "run") sentAt.set(taken, text);
+              },
+            }
+          : checkpointsFor ? { checkpoints: new CheckpointStore(join(homeDir(), "checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
         // The hooks are looked up on each call, so an interface can take them over after the agent exists.
         onText: (delta) => ui.onText(delta),
-        onToolCall: (name, input) => ui.onToolCall(name, input),
+        onToolCall: (name, input) => {
+          // In an engagement, everything the agent does is on the record, not only what reached the network.
+          if (!["read", "search", "todo", "ask", "lsp"].includes(name)) evidence?.add("action", { tool: name, input });
+          ui.onToolCall(name, input);
+        },
         onToolResult: (r) => ui.onToolResult(r),
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
-        onCompact: (result) => ui.onCompact?.(result),
-        ...(gateOn ? { gate: new CompletionGate(check ? { check } : {}), onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict) } : {}),
+        onCompact: (result) => {
+          // The messages a point counted are gone after a summary; its files can still be restored.
+          if (result !== "working" && result.done) snapshots?.forgetConversation();
+          ui.onCompact?.(result);
+        },
+        gate: agentGate,
+        onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict),
       });
+      gate = agentGate;
+      store = snapshots;
       return { agent: agent as SessionAgent, sandbox, ownRules: undefined as string | undefined, effort: effort ?? efforts.default, efforts };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -391,6 +482,13 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // The full interface shows this in its status line instead.
   if (!first.ownRules && sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err("keyser: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
   if (resumed) first.agent.messages.push(...resumed.messages);
+  if (engagement) {
+    evidence?.add("start", { engagement: engagement.name, targets: engagement.targets.map(targetText), model: firstModel, locked: scopeLocked });
+    const open = inScope(engagement, engagement.targets[0]!.host, engagement.targets[0]!.port ?? 443);
+    if (!open.ok) err(`keyser: ${open.why}, so no target can be reached now. See: keyser scope\n`);
+    if (first.ownRules) err("keyser: the security engagement is NOT in force: another program does the work under its own rules.\n");
+    else if (!scopeLocked) err(`keyser: commands are not sandboxed in this session, so they are only pointed at the scope proxy and a program can ignore it. The browser is held to the targets. With the sandbox on, on Linux with bubblewrap or on macOS, commands are locked too.\n`);
+  }
   if (effortNote) err(`keyser: ${effortNote}\n`);
 
   const session: Session = {
@@ -404,7 +502,16 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     plain: values.plain,
     task: values["prompt-file"] ? readFileSync(values["prompt-file"], "utf8") : (values.prompt ?? (positionals.length ? positionals.join(" ") : undefined)),
     resumed,
-    sandboxNote: !sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : `sandbox on${sandbox.allowNet ? ", network allowed" : ", no network"}`,
+    sandboxNote: (!sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : `sandbox on${sandbox.via ? ", network locked to the engagement's targets" : sandbox.allowNet ? ", network allowed" : ", no network"}`) + (engagement && !sandbox.via ? `, engagement "${engagement.name}" not locked for commands` : ""),
+    scope: engagement && !first.ownRules ? {
+      name: engagement.name,
+      locked: scopeLocked,
+      lines: () => {
+        const counts = scopeProxy!.counts();
+        return [...describeScope(engagement), `lock         ${scopeLocked ? "on: commands and the browser can reach only the targets" : "browser only: commands are not sandboxed here, so they are pointed at the proxy but not held to it"}`, `this session ${counts.allowed} requests let through, ${counts.blocked} refused`, `evidence     ${engagementAt.evidence}`];
+      },
+      findings: () => findingLines(loadFindings(engagementAt.findings)),
+    } : undefined,
     commandsSandboxed: sandbox.enabled && sandbox.backend !== "none",
     check: gateOn ? check : undefined,
     approvals,
@@ -420,11 +527,47 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       if (midLine) err("\n");
       midLine = false;
     },
+    failFirst: (on) => {
+      failFirst = on && !values["no-gate"];
+      if (gate) gate.failFirst = failFirst;
+    },
+    receipt: () => {
+      if (session.ownRules) return undefined;
+      const start = store?.latest("run");
+      let files: Receipt["files"] | undefined;
+      try {
+        files = start && !store!.broken ? store!.changes(start) : undefined;
+      } catch {
+        files = undefined;
+      }
+      const receipt = buildReceipt(readTrace(session.traceDir), files);
+      if (receipt) saveReceipt(session.traceDir, receipt);
+      return receipt;
+    },
+    undo: () => {
+      if (store && !store.broken) return undoStep(store, session.agent);
+      const undone = session.agent.undo();
+      return undone && { title: undone.checkpoint.label, lines: [...undone.restored.map((p) => `restored ${relative(cwd, p)}`), ...undone.deleted.map((p) => `removed ${relative(cwd, p)}`)] };
+    },
+    redo: () => (store && !store.broken ? redoStep(store, session.agent) : undefined),
+    rewindPoints: () => (store && !store.broken ? rewindPoints(store) : []),
+    rewind: (point) => {
+      if (!store) throw new Error("Going back is not available in this session.");
+      const at = store.list().find((p) => p.id === point);
+      const text = (at && sentAt.get(at)) ?? at?.label ?? "";
+      return { ...rewindTo(store, session.agent, point), text };
+    },
+    snapshotNote: () => (session.ownRules ? "Claude Code does the work here under its own rules, so keyser recorded nothing to go back to." : store ? store.broken : "git is not installed, so only edits made with the agent's file tools can be undone, not what its commands changed."),
+    moveHistory: (from, to) => {
+      if (stores.has(from)) stores.set(to, stores.get(from));
+    },
     withInstructions: (task) => {
       // Claude Code reads the project's instruction files itself.
       if (session.ownRules) return task;
       const instructions = projectInstructions(cwd, homeDir());
-      return instructions ? `${instructions}\n\n${task}` : task;
+      const sent = instructions ? `${instructions}\n\n${task}` : task;
+      typed.set(sent, task);
+      return sent;
     },
     start: async ({ model, messages, checkpointsFor, effort }) => {
       if (effort !== undefined) wanted = effort === null ? undefined : { level: effort, forced: false };

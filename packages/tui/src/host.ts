@@ -37,6 +37,12 @@ export interface HostSession {
   withInstructions: (task: string) => string;
 }
 
+/** What going back did to the folder. */
+export interface WentBack {
+  title: string;
+  lines: string[];
+}
+
 export interface ModelChoice {
   id: string;
   /** A few words beside it in the list. */
@@ -96,6 +102,24 @@ export interface TuiHost {
   /** Websites the agent may read without a question, as host names. Kept for later sessions. */
   allowedSites: () => string[];
   setAllowedSites: (hosts: string[]) => void;
+  /** Undoes the agent's last step that changed the folder. Undefined when there is nothing to undo. */
+  undo?: () => WentBack | undefined;
+  /** Brings back what the last undo or rewind took away. */
+  redo?: () => WentBack | undefined;
+  /** The earlier messages the session can return to, newest first. */
+  rewindPoints?: () => { id: number; label: string; time: string; conversation: boolean }[];
+  /** Returns the folder, and the conversation where it still exists, to the moment a message was sent. */
+  rewind?: (id: number) => Promise<WentBack & { conversation: boolean; empty: boolean; text: string }>;
+  /** Why whole-folder undo is not available, when it is not. */
+  historyNote?: () => string | undefined;
+  /** Turns test-first proof on or off for the runs that follow. */
+  failFirst?: (on: boolean) => void;
+  /** The proof receipt of the run that just ended, as labelled rows. Undefined when the run changed nothing. */
+  receipt?: () => { proved: boolean; /** True only when a test was seen failing before the change and passing after it. */ testFirst?: boolean; rows: { label: string; lines: string[] }[]; markdown: string } | undefined;
+  /** Writes the session as one web page that plays it back, and returns the file's path. */
+  replay?: (path?: string) => string;
+  /** The security engagement the session is held to: its details, and its findings so far. Absent when the folder has none. */
+  scope?: { name: string; locked: boolean; lines: () => string[]; findings: () => string[] };
   /** One line per MCP server: its tool count, or why it could not start. */
   mcpStatus?: () => Promise<string[]>;
   /** The skills the agent can load, as "name: description". */

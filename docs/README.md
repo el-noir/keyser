@@ -14,6 +14,8 @@
 | [MCP servers and skills](mcp.md) | Bringing the agent more tools and instructions |
 | [The browser](browser.md) | Driving the Chrome or Edge already installed |
 | [Code checks and helpers](code.md) | Type errors after edits, code lookups, helper agents |
+| [Proof](proof.md) | The proof receipt, `keyser fix`, whole-folder undo and replay |
+| [Security testing](security-testing.md) | Authorised engagements: scope, findings, evidence and reports |
 
 Files to copy are in [`examples/`](../examples).
 
