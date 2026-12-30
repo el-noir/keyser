@@ -5,7 +5,7 @@ runs on [Bun](https://bun.sh). It has no terminal code. The `ah` command that dr
 [`../cli`](../cli), and the rig measures the two together through [`rig/CONTRACT.md`](../../rig/CONTRACT.md).
 
 It covers the loop, the tools, four model wire formats, model profiles, trace recording, and a sandbox that is
-on by default. The completion gate, anchored edits and the context manager come later, each behind
+on by default. Anchored edits and the context manager come later, each behind
 a measured gate on the rig.
 
 Using the agent is covered in [`docs/`](../../docs/quickstart.md).
@@ -37,6 +37,20 @@ Every run writes a trace directory (`--trace-dir`, default `~/.ah/traces/<time>`
 - **Errors are written for the model.** A failed edit says whether the text differs in whitespace or where its
   first line was found. A timeout says how to raise it.
 - **Steering.** `agent.steer(text)` queues a message that is delivered before the next model call.
+
+## Completion gate
+
+Pass a `CompletionGate` (`src/gate.ts`) to the `Agent` and the model's "I am done" is checked before it is accepted.
+
+- With a `check` command (the project's tests, say), that command must pass. If it fails, its output goes back to
+  the model and the run continues. It is skipped when nothing changed since it last passed.
+- Without one, the gate goes by what the run did: files changed with nothing run afterwards, or a last command
+  that failed. Commands that only look (`ls`, `cat`, `git diff`) do not count as verifying. Each complaint is
+  made once, and the model may answer that it cannot verify, and why.
+
+A run is sent back at most `maxPushbacks` times (default 3). If the gate is still unsatisfied the run ends as
+`done` with `unverified` set on the result and in the trace's `end` event, so nothing loops and nothing is hidden.
+Runs that change nothing cost no extra model call. `onGate` reports "checking" and each verdict for a screen.
 
 ## Checkpoints
 
