@@ -7,23 +7,19 @@ import { OpenAiProvider } from "./openai.ts";
 export interface ProviderOptions {
   baseUrl?: string;
   apiKey?: string;
-  env?: Record<string, string | undefined>;
 }
 
 export function createProvider(model: string, profile: Profile, opts: ProviderOptions = {}): Provider {
-  const env = opts.env ?? process.env;
+  const needUrl = () => {
+    if (!opts.baseUrl) throw new Error("This provider has no API address. Pass --base-url.");
+    return opts.baseUrl;
+  };
   switch (profile.wire) {
     case "anthropic":
       return new AnthropicProvider(model, profile, { baseUrl: opts.baseUrl, apiKey: opts.apiKey });
     case "openai":
-      return new OpenAiProvider(model, profile, {
-        baseUrl: opts.baseUrl ?? env.OPENAI_BASE_URL ?? "https://api.openai.com/v1",
-        apiKey: opts.apiKey ?? env.OPENAI_API_KEY,
-      });
+      return new OpenAiProvider(model, profile, { baseUrl: needUrl(), apiKey: opts.apiKey });
     case "google":
-      return new GoogleProvider(model, profile, {
-        baseUrl: opts.baseUrl ?? env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta",
-        apiKey: opts.apiKey ?? env.GEMINI_API_KEY ?? env.GOOGLE_API_KEY,
-      });
+      return new GoogleProvider(model, profile, { baseUrl: needUrl(), apiKey: opts.apiKey });
   }
 }

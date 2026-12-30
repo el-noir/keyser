@@ -5,19 +5,23 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent } from "./agent.ts";
-import { loadBuiltinProfiles, parseProfile, resolveProfile, type Profile } from "./profile.ts";
+import { loadBuiltinProfiles, parseProfile } from "./profile.ts";
 import { buildSystemPrompt, projectInstructions } from "./prompt.ts";
 import { createProvider } from "./providers/index.ts";
+import { loadProviders, resolveCredentials, resolveModel, saveKey } from "./providers/registry.ts";
 import { toolsFor } from "./tools/index.ts";
 import { FileTrace, summarize } from "./trace.ts";
-import { zeroUsage, type Wire } from "./types.ts";
+import { zeroUsage } from "./types.ts";
 
 const USAGE = `Usage:
   ah run  --model <provider>/<model> (--prompt-file <path> | --prompt <text>) [options]
   ah chat --model <provider>/<model> [options]
+  ah login <provider>         Save an API key (read from stdin) for a provider
+  ah logout <provider>        Remove a saved key
+  ah providers                List providers and whether each has a key
 
 Options:
-  --model <provider>/<model>  Provider is one of: ${"anthropic, openai, openrouter, deepseek, gemini"}
+  --model <provider>/<model>  See \`ah providers\` for the provider names
   --prompt-file <path>        File holding the task
   --prompt, -p <text>         The task as text
   --trace-dir <dir>           Where summary.json and events.jsonl go (default ~/.agent-harness/traces/<time>)
@@ -29,45 +33,47 @@ Options:
   --quiet                     Print only the final reply
 `;
 
-interface ProviderEntry {
-  wire: Wire;
-  baseUrl?: string;
-  keyEnv?: string;
-  baseUrlEnv?: string;
-}
-
-/** Providers the --model prefix can name. Each maps to one of the three wire formats. */
-export const PROVIDERS: Record<string, ProviderEntry> = {
-  anthropic: { wire: "anthropic" },
-  openai: { wire: "openai", baseUrl: "https://api.openai.com/v1", keyEnv: "OPENAI_API_KEY", baseUrlEnv: "OPENAI_BASE_URL" },
-  openrouter: { wire: "openai", baseUrl: "https://openrouter.ai/api/v1", keyEnv: "OPENROUTER_API_KEY" },
-  deepseek: { wire: "openai", baseUrl: "https://api.deepseek.com/v1", keyEnv: "DEEPSEEK_API_KEY" },
-  gemini: { wire: "google", keyEnv: "GEMINI_API_KEY", baseUrlEnv: "GEMINI_BASE_URL" },
-  google: { wire: "google", keyEnv: "GEMINI_API_KEY", baseUrlEnv: "GEMINI_BASE_URL" },
-};
-
-export interface ModelTarget {
-  provider: string;
-  entry: ProviderEntry;
-  /** The model id sent to the provider. */
-  model: string;
-  profile: Profile;
-}
-
-export function resolveModel(spec: string, profiles: Profile[], override?: Profile): ModelTarget {
-  const slash = spec.indexOf("/");
-  const provider = slash > 0 ? spec.slice(0, slash) : "";
-  const entry = PROVIDERS[provider];
-  if (!entry) throw new Error(`--model must be <provider>/<model>, with provider one of: ${Object.keys(PROVIDERS).join(", ")}. Got "${spec}".`);
-  const model = spec.slice(slash + 1);
-  // Profiles describe the model family, whichever provider serves it, so match on the last path segment.
-  const family = model.split("/").pop() ?? model;
-  const found = override ?? resolveProfile(family, profiles);
-  if (!found) throw new Error(`No profile matches model "${model}".`);
-  return { provider, entry, model, profile: { ...found, wire: entry.wire } };
-}
-
 class UsageError extends Error {}
+
+async function accounts(command: "providers" | "login" | "logout", name: string | undefined): Promise<number> {
+  const providers = loadProviders();
+  if (command === "providers") {
+    for (const [id, entry] of Object.entries(providers)) {
+      const c = resolveCredentials(id, entry);
+      const key = c.source === "environment" ? `key from ${entry.keyEnv}` : c.source === "saved" ? "key saved by ah login" : c.source === "not needed" ? "no key needed" : `no key (${entry.keyEnv})`;
+      process.stdout.write(`${id.padEnd(12)} ${entry.wire.padEnd(10)} ${key}\n`);
+    }
+    return 0;
+  }
+  if (!name || !providers[name]) throw new UsageError(`Name a provider: ${Object.keys(providers).join(", ")}.`);
+  if (command === "logout") {
+    saveKey(name, undefined);
+    process.stderr.write(`Removed the saved key for ${name}.\n`);
+    return 0;
+  }
+  if (!providers[name].keyEnv) throw new UsageError(`${name} needs no key.`);
+  // The key comes from stdin, never from an argument, so it stays out of shell history and process lists.
+  const tty = process.stdin.isTTY;
+  if (tty) {
+    process.stderr.write(`Paste the API key for ${name} and press Enter (input is hidden): `);
+    process.stdin.setRawMode(true);
+  }
+  let key = "";
+  for await (const chunk of process.stdin) {
+    key += String(chunk);
+    if (/[\r\n\u0003\u0004]/.test(key)) break;
+  }
+  if (tty) {
+    process.stdin.setRawMode(false);
+    process.stderr.write("\n");
+  }
+  process.stdin.pause();
+  if (key.includes("\u0003")) return 130;
+  key = key.replace(/[\r\n\u0004]/g, "").trim();
+  if (!key) throw new UsageError("No key was given.");
+  process.stderr.write(`Saved the key for ${name} in ${saveKey(name, key)}.\n`);
+  return 0;
+}
 
 async function main(argv: string[]): Promise<number> {
   const command = argv[0];
@@ -75,6 +81,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return 0;
   }
+  if (command === "providers" || command === "login" || command === "logout") return accounts(command, argv[1]);
   if (command !== "run" && command !== "chat") throw new UsageError(`Unknown command "${command}".`);
   const { values } = parseArgs({
     args: argv.slice(1),
@@ -100,21 +107,19 @@ async function main(argv: string[]): Promise<number> {
   // From here on a failure is the harness's own, and the trace directory must still say so.
   try {
     const override = values.profile ? parseProfile(readFileSync(values.profile, "utf8"), values.profile) : undefined;
-    const target = resolveModel(values.model, loadBuiltinProfiles(), override);
+    const target = resolveModel(values.model, loadBuiltinProfiles(), loadProviders(), override);
     const numberFlag = (name: "max-turns" | "max-cost") => {
       if (values[name] === undefined) return undefined;
       const n = Number(values[name]);
       if (!Number.isFinite(n) || n <= 0) throw new UsageError(`--${name} must be a positive number.`);
       return n;
     };
-    const env = process.env;
-    const provider = createProvider(target.model, target.profile, {
-      baseUrl: values["base-url"] ?? (target.entry.baseUrlEnv ? env[target.entry.baseUrlEnv] : undefined) ?? target.entry.baseUrl,
-      apiKey: target.entry.keyEnv ? env[target.entry.keyEnv] : undefined,
-    });
-    if (target.entry.keyEnv && !env[target.entry.keyEnv] && !values["base-url"] && !(target.entry.baseUrlEnv && env[target.entry.baseUrlEnv])) {
-      throw new Error(`${target.entry.keyEnv} is not set.`);
+    const creds = resolveCredentials(target.provider, target.entry, process.env, values["base-url"]);
+    // The Anthropic SDK has its own credential sources beyond the key, and a custom address may need no key at all.
+    if (creds.source === "missing" && target.entry.wire !== "anthropic" && !values["base-url"] && !(target.entry.baseUrlEnv && process.env[target.entry.baseUrlEnv])) {
+      throw new Error(`${target.entry.keyEnv} is not set. Set it, or run: ah login ${target.provider}`);
     }
+    const provider = createProvider(target.model, target.profile, { baseUrl: creds.baseUrl, apiKey: creds.apiKey });
 
     const abort = new AbortController();
     let interrupts = 0;
