@@ -291,6 +291,21 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     return answer === "note" ? noteInstead() : "";
   };
 
+  /** After a task that changed files: what changed and what shows it works, in a box of its own. */
+  const showReceipt = () => {
+    let receipt: ReturnType<NonNullable<TuiHost["receipt"]>>;
+    try {
+      receipt = host.receipt?.();
+    } catch {
+      return;
+    }
+    if (!receipt) return;
+    const colour = receipt.proved ? green : yellow;
+    const width = Math.max(...receipt.rows.map((r) => r.label.length));
+    block = undefined;
+    insert(new Panel(colour(bold(receipt.testFirst ?? receipt.proved ? "Receipt ✓" : "Receipt")), colour, () => receipt!.rows.flatMap((r) => r.lines.map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`))));
+  };
+
   const send = async (text: string) => {
     busy = true;
     block = undefined;
@@ -311,6 +326,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       else if (result.error) say(red(`${result.status}: ${result.error}`));
       else if (result.status !== "done") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
       if (result.unverified) say(yellow(`⚠ ${host.unverifiedLine(result.unverified)}`));
+      showReceipt();
       host.save(text);
     } catch (e) {
       say(red(e instanceof Error ? e.message : String(e)));
@@ -347,6 +363,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     setMode: (next) => {
       mode = session.approvals = next;
       refresh();
+    },
+    setInput: (text) => {
+      editor.setText(text);
+      tui.requestRender();
     },
     setFresh: (value) => {
       fresh = value;

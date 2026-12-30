@@ -10,6 +10,19 @@ Start working:
   keyser -r                       Pick an earlier session to resume
   keyser -p "explain this file"   Answer once and exit, for scripts
   keyser run --prompt-file <path> The same from a file; never asks, never reads stdin
+  keyser fix "the bug"            Fix a bug test-first: a test must fail before the change and pass after it
+
+Proof and history:
+  keyser receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
+  keyser replay [-o file.html]    Save the last session here as one web page that plays it back, to share
+
+Security testing, for systems you have permission to test:
+  keyser scope                    Show this folder's engagement: the targets, the dates, who gave permission
+  keyser scope set ...            Hold sessions here to named targets: --target <host> --authorized-by "<who>"
+  keyser scope add|on|off|clear   Add targets, switch the engagement off and on, or remove it
+  keyser findings                 List findings: confirmed ones had their proof re-run by keyser itself
+  keyser report [-f <format>]     Write the engagement report: md, html, pdf or sarif
+  keyser evidence                 Check the log of everything that was sent, and that nobody changed it
 
 Set up:
   keyser setup                    Pick a provider, sign in, and choose a default model
@@ -48,7 +61,9 @@ Options:
   --allow-write <dir>         Also let the agent write here (repeatable)
   --check <command>           The agent may only finish once this passes, such as "bun test"
   --gate                      Without a check command: send the agent back if it changed files and proved nothing
+  --fail-first                Only accept work once a command failed before the change and passed after it
   --no-gate                   Turn the check off for this run
+  --no-scope                  Ignore this folder's security engagement for this run
   --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto
   --plain                     Line-by-line session without the full-screen interface

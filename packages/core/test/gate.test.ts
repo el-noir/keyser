@@ -70,7 +70,7 @@ describe("completion gate", () => {
     expect(r.unverified).toBeUndefined();
     expect(t.userTexts()[1]).toContain("failed with exit code 2");
     expect(t.userTexts()[1]).toContain("missing ok");
-    expect(t.seen.at(-1)).toEqual({ pass: true });
+    expect(t.seen.at(-1)).toMatchObject({ pass: true });
   });
 
   test("a check that never passes stops after the limit and the run is reported unverified", async () => {
@@ -93,5 +93,47 @@ describe("completion gate", () => {
   test("looking is not verifying", () => {
     for (const c of ["ls -la", "cat a.txt | head -5", "git diff && git status", "grep -rn foo src; pwd"]) expect(onlyLooks(c)).toBe(true);
     for (const c of ["npm test", "cd app && bun test", "python main.py", "git commit -m x", "catalog build"]) expect(onlyLooks(c)).toBe(false);
+  });
+});
+
+describe("fail first", () => {
+  const test1 = { name: "write", input: { path: "t.sh", content: "grep -q fixed a.txt" } };
+  const fix = { name: "write", input: { path: "a.txt", content: "fixed" } };
+  const runTest = { name: "bash", input: { command: "bash t.sh" } };
+
+  test("a command that fails before the change and passes after it is the proof", async () => {
+    const t = make([{ calls: [test1] }, { calls: [runTest] }, { calls: [fix] }, { calls: [runTest] }, { text: "fixed" }], { rule: false, failFirst: true });
+    const r = await t.agent.run("a.txt is wrong");
+    expect(r.unverified).toBeUndefined();
+    expect(t.provider.requests).toHaveLength(5);
+    // The model is told the order of work up front, ahead of the task.
+    expect(t.userTexts()[0]).toMatch(/^Prove this test-first[\s\S]*a\.txt is wrong$/);
+  });
+
+  test("a fix with no failing test first is sent back, and ends unproved if none comes", async () => {
+    const t = make([{ calls: [fix] }, { calls: [{ name: "bash", input: { command: "grep -q fixed a.txt" } }] }, { text: "fixed" }, { text: "no test can be written" }], { rule: false, failFirst: true, maxPushbacks: 1 });
+    const r = await t.agent.run("a.txt is wrong");
+    expect(t.userTexts().at(-1)).toContain("no command has yet failed before your change and passed after it");
+    expect(r.unverified).toBe("no_failing_test");
+  });
+
+  test("a different command passing afterwards is not the proof", async () => {
+    const t = make([{ calls: [test1] }, { calls: [runTest] }, { calls: [fix] }, { calls: [{ name: "bash", input: { command: "bash t.sh && true" } }] }, { text: "fixed" }, { text: "still fixed" }], { rule: false, failFirst: true, maxPushbacks: 1 });
+    expect((await t.agent.run("a.txt is wrong")).unverified).toBe("no_failing_test");
+  });
+
+  test("with a check command, the check failing before the work and passing after is the proof", async () => {
+    const t = make([{ calls: [fix] }, { text: "fixed" }], { check: "grep -q fixed a.txt", failFirst: true });
+    const r = await t.agent.run("a.txt is wrong");
+    expect(r.unverified).toBeUndefined();
+    expect(t.provider.requests).toHaveLength(2);
+  });
+
+  test("a run that changes no files is not asked for a test, and a gate with nothing to check stays silent", async () => {
+    const t = make([{ text: "it is fine" }], { rule: false, failFirst: true });
+    expect((await t.agent.run("is a.txt wrong?")).unverified).toBeUndefined();
+    const off = make([{ calls: [fix] }, { text: "done" }], { rule: false });
+    expect((await off.agent.run("change a")).unverified).toBeUndefined();
+    expect(off.seen).toEqual([]);
   });
 });

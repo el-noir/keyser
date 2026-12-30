@@ -32,7 +32,12 @@ You can type while the agent works. A message sent then reaches it before its ne
 | `/new` | Start a new conversation. The current one stays saved |
 | `/resume` | Continue an earlier conversation from this folder |
 | `/compact` | Summarise the conversation so far, to make room in a long session |
-| `/undo` | Put back the files the agent changed in its last step |
+| `/undo`, `/redo` | Put the folder back to before the agent's last step, or bring that back |
+| `/rewind` | Go back to one of your earlier messages: the folder and the conversation |
+| `/fix <what is wrong>` | Fix a bug test-first: a test must fail before the change and pass after it |
+| `/receipt [md]` | Show the proof receipt of the last task again |
+| `/replay [file]` | Save this session as one web page that plays it back |
+| `/scope`, `/findings` | The [security engagement](security-testing.md) this session is held to, and its findings |
 | `/diff` | Show what has changed in this folder, from git |
 | `/cost` | Show tokens and cost so far |
 | `/init` | Have the agent write `AGENTS.md` for this project |
@@ -100,9 +105,9 @@ written the first time the provider refuses a request as too long, and the reque
 
 ## Undo
 
-`/undo` restores the files the agent wrote or edited in its most recent step, and removes files it created there. Run
-it again to go one step further back. The agent is told what was undone. Changes made by commands the agent ran are
-not tracked, so use git for those.
+`/undo` puts the whole folder back to before the agent's most recent step, including what its commands changed. Run
+it again to go one step further back, `/redo` to bring a step back, and `/rewind` to return to an earlier message.
+The agent is told what was undone. [Proof, undo and replay](proof.md) has the details and the limits.
 
 ## Effort
 

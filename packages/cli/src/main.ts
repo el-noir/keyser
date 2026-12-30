@@ -7,6 +7,9 @@ import { doctor, models } from "./commands/doctor.ts";
 import { init } from "./commands/init.ts";
 import { mcp, skills } from "./commands/mcp.ts";
 import { run } from "./commands/run.ts";
+import { receipt, replay } from "./commands/proof.ts";
+import { evidence, findings, report, scope } from "./commands/scope.ts";
+import { BRIDGE_WORD, runBridge } from "@agent-harness/tools/scope/bridge.ts";
 import { setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
 import { loadSettings } from "./config/settings.ts";
@@ -14,7 +17,7 @@ import { interactive } from "./input.ts";
 import { USAGE, UsageError } from "./usage.ts";
 import pkg from "../package.json" with { type: "json" };
 
-const COMMANDS = ["providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
+const COMMANDS = ["fix", "receipt", "replay", "scope", "findings", "report", "evidence", "providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
 
 /** How many single-letter changes turn one word into the other. */
 export function distance(a: string, b: string): number {
@@ -69,6 +72,21 @@ async function main(argv: string[]): Promise<number> {
       return accounts(command, rest[0], rest[1]);
     case "run":
       return run(rest);
+    case "fix":
+      // Headless when the task comes by flag, otherwise a session whose first message is the bug.
+      return rest.some((arg) => HEADLESS_FLAGS.includes(arg)) ? run(["--fail-first", ...rest]) : chat(["--fail-first", ...rest], pkg.version);
+    case "receipt":
+      return receipt(rest);
+    case "replay":
+      return replay(rest);
+    case "scope":
+      return scope(rest);
+    case "findings":
+      return findings(rest);
+    case "report":
+      return report(rest, pkg.version);
+    case "evidence":
+      return evidence(rest);
     case "chat":
       return chat(rest, pkg.version);
     case "setup":
@@ -104,7 +122,10 @@ async function main(argv: string[]): Promise<number> {
   return chat(argv, pkg.version);
 }
 
-if (import.meta.main) {
+// Inside the command sandbox of a security engagement the program is started again as the bridge to the scope
+// proxy. It then serves connections until the sandbox ends, and never returns to the command line.
+if (import.meta.main && process.argv[2] === BRIDGE_WORD) runBridge(process.argv[3]!, Number(process.argv[4]));
+else if (import.meta.main) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e) => {
