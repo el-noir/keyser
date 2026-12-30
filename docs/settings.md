@@ -16,7 +16,8 @@ ah config set model anthropic/claude-opus-5-6
 ah config unset sandbox
 ```
 
-`ah config set` writes your own file, `~/.ah/config.json`.
+`ah config set` writes your own file, `~/.ah/config.json`. `ah config get model` prints one value alone, for scripts, and exits 1 when
+it is not set. A model is checked when you set it: its provider must be one `ah providers` lists.
 
 ## Where a value comes from
 

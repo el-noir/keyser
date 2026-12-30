@@ -1,6 +1,8 @@
 // Asks a provider which models it serves. Used by `ah models`, `ah setup` and `ah doctor`.
 import { tokenFor } from "./auth.ts";
-import type { Credentials, ProviderEntry } from "@agent-harness/core/providers/registry.ts";
+import { loadProviders, type Credentials, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
+import { CLAUDE_CODE } from "./claudecode.ts";
+import { UsageError } from "./usage.ts";
 
 const ANTHROPIC_URL = "https://api.anthropic.com";
 
@@ -28,4 +30,23 @@ export async function listModels(entry: ProviderEntry, creds: Credentials, timeo
   const body = JSON.parse(text) as { data?: { id?: string }[]; models?: { name?: string }[] };
   const ids = body.data ? body.data.map((m) => m.id) : (body.models ?? []).map((m) => m.name?.replace(/^models\//, ""));
   return ids.filter((id): id is string => Boolean(id)).sort();
+}
+
+/** Stops a default model from being saved under a provider that does not exist, which would fail at the next start instead of now. */
+export function checkModelName(spec: string): void {
+  const slash = spec.indexOf("/");
+  if (slash <= 0 || slash === spec.length - 1) throw new UsageError("Name the model as <provider>/<model>, for example anthropic/claude-haiku-5-5.");
+  const known = [...Object.keys(loadProviders()), CLAUDE_CODE];
+  const provider = spec.slice(0, slash);
+  if (!known.includes(provider)) throw new UsageError(`There is no provider "${provider}". Providers: ${known.join(", ")}. Your own go in providers.json; see docs/providers.md.`);
+}
+
+/** Why a provider would not list its models, in words a person can act on. */
+export function listFailure(name: string, entry: ProviderEntry, creds: Credentials, err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const address = creds.baseUrl ?? entry.baseUrl ?? "";
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(address) && /ECONNREFUSED|Unable to connect|ConnectionRefused/i.test(message)) return `Nothing answers at ${address}. Start ${name} on this machine, then try again.`;
+  if (/HTTP 40[13] /.test(message)) return `${name} rejected the key (${message.slice(0, 120)}). Save a working one with: ah login ${name}`;
+  if (/timed out|TimeoutError/i.test(message)) return `${name} did not answer in time. Check your network, then try again.`;
+  return `${name} did not list its models: ${message}`;
 }

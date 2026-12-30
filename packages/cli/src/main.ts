@@ -14,6 +14,36 @@ import { interactive } from "./input.ts";
 import { USAGE, UsageError } from "./usage.ts";
 import pkg from "../package.json" with { type: "json" };
 
+const COMMANDS = ["providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
+
+/** How many single-letter changes turn one word into the other. */
+export function distance(a: string, b: string): number {
+  // rows[i][j]: changes to turn the first i letters of a into the first j of b. Swapping two neighbours counts as one.
+  const rows: number[][] = [Array.from({ length: b.length + 1 }, (_, j) => j)];
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      let best = Math.min(rows[i - 1]![j]! + 1, row[j - 1]! + 1, rows[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) best = Math.min(best, rows[i - 2]![j - 2]! + 1);
+      row.push(best);
+    }
+    rows.push(row);
+  }
+  return rows[a.length]![b.length]!;
+}
+
+/** The command a lone mistyped word was probably meant to be, such as "modle" for "model". Words of plain speech are left alone. */
+export function nearCommand(word: string): string | undefined {
+  if (!/^[a-z]{4,}$/.test(word) || COMMANDS.includes(word)) return undefined;
+  return COMMANDS.find((c) => c.length >= 4 && distance(word, c) === 1);
+}
+
+/** The flag an unknown one was probably meant to be. */
+export function nearFlag(flag: string): string | undefined {
+  const known = [...new Set(USAGE.match(/--[a-z][a-z-]+/g) ?? [])];
+  return known.map((k) => ({ k, d: distance(flag, k) })).filter((x) => x.d <= 2).sort((a, b) => a.d - b.d)[0]?.k;
+}
+
 /** Flags that mean "answer once and exit" when no command is named. */
 const HEADLESS_FLAGS = ["-p", "--prompt", "--prompt-file"];
 
@@ -60,6 +90,9 @@ async function main(argv: string[]): Promise<number> {
   }
   // No command: `ah -p "..."` answers once, anything else opens a session, with the words as its first message.
   if (argv.some((arg) => HEADLESS_FLAGS.includes(arg))) return run(argv);
+  // One word that is nearly a command is far more likely a slip than a message for the agent.
+  const meant = argv.length === 1 ? nearCommand(argv[0]!) : undefined;
+  if (meant) throw new UsageError(`There is no command "${argv[0]}". Did you mean \`ah ${meant}\`? To send the word to the agent as a message, run: ah chat ${argv[0]}`);
   // On a first run in a terminal, set up before opening the session.
   if (interactive() && !argv.includes("--model") && !loadSettings(process.cwd()).values.model) {
     const code = await setup();
@@ -73,7 +106,11 @@ if (import.meta.main) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e) => {
-      process.stderr.write(`ah: ${e instanceof Error ? e.message : String(e)}\n`);
+      let message = e instanceof Error ? e.message : String(e);
+      // The argument parser's own wording goes on about positional arguments; say which flag, and the one it resembles.
+      const unknown = (e as { code?: string })?.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'(-[^']*)'/.exec(message)?.[1]?.split("=")[0] : undefined;
+      if (unknown) message = `There is no option ${unknown}.${nearFlag(unknown) ? ` Did you mean ${nearFlag(unknown)}?` : ""}`;
+      process.stderr.write(`ah: ${message}\n`);
       if (e instanceof UsageError || (e as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")) process.stderr.write("\nRun `ah --help` for the commands and flags.\n");
       process.exit(2);
     },

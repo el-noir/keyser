@@ -3,6 +3,7 @@ import { relative } from "node:path";
 import type { Component } from "@earendil-works/pi-tui";
 import { APPROVAL_MODES, MODE_HELP, modeChoices, type ApprovalMode } from "./approvals.ts";
 import { Panel } from "./panel.ts";
+import { when } from "./prompt.ts";
 import type { TuiHost } from "./host.ts";
 import { bold, dim, yellow } from "./theme.ts";
 
@@ -20,6 +21,8 @@ export interface CommandContext {
   /** Marks the conversation as new (instructions are sent again) or continued. */
   setFresh: (fresh: boolean) => void;
   usage: () => string;
+  /** The last few exchanges of the conversation now loaded, one line each. */
+  recap: () => string[];
   quit: () => void;
 }
 
@@ -36,7 +39,7 @@ export const COMMANDS: Command[] = [
   {
     name: "help",
     description: "Show the commands and keys",
-    run: (_arg, { say }) => say([...COMMANDS.map((c) => `${bold(`/${c.name}`.padEnd(9))} ${c.description}`), "", KEYS, dim("A message typed while the agent works is delivered before its next step.")].join("\n")),
+    run: (_arg, { say }) => say([...COMMANDS.map((c) => `${bold(`/${c.name}`.padEnd(Math.max(...COMMANDS.map((x) => x.name.length)) + 2))} ${c.description}`), "", KEYS, dim("A message typed while the agent works is delivered before its next step.")].join("\n")),
   },
   {
     name: "model",
@@ -101,15 +104,16 @@ export const COMMANDS: Command[] = [
   {
     name: "resume",
     description: "Continue an earlier conversation from this folder",
-    run: async (_arg, { host, say, pick, clear, setFresh }) => {
+    run: async (_arg, { host, say, pick, clear, setFresh, recap }) => {
       const sessions = host.sessions();
       if (!sessions.length) return say("No saved conversations for this folder yet.");
-      const id = await pick("Continue which conversation?", sessions.slice(0, 50).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: s.updated.slice(0, 16).replace("T", " ") })));
+      const id = await pick("Continue which conversation?", sessions.slice(0, 50).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: when(s.updated) })));
       if (!id) return;
       const title = await host.resume(id);
       clear();
       setFresh(false);
-      say(`Continuing "${title}".`);
+      // The same few lines `ah -c` shows, so the user can see where the conversation stood.
+      say([dim(`Continuing "${title}".`), ...recap()].join("\n"));
     },
   },
   {
@@ -173,15 +177,7 @@ async function permissions(ctx: CommandContext): Promise<void> {
     return say(`${gone} will ask again from now on.`);
   }
   const next = chosen as ApprovalMode;
-  if (next === "full-auto" && !sandboxed) {
-    const warning = new Panel(yellow(bold("Commands will run unprotected")), yellow, () => [
-      "This system has no sandbox. With asking turned off, a command the agent runs can",
-      "change or delete anything your account can, and can use the network.",
-      "",
-      dim("File edits can still be undone with /undo. What commands change cannot."),
-    ]);
-    if ((await pick("", [{ value: "keep", label: "Keep asking before commands" }, { value: "off", label: "Turn asking off anyway" }], warning)) !== "off") return;
-  }
+  if (next === "full-auto" && !sandboxed && !(await confirmUnprotected(pick))) return;
   ctx.setMode(next);
   const scope = await pick(`${modeChoices(sandboxed).find((c) => c.value === next)!.label}. For how long?`, [
     { value: "session", label: "This session only" },
@@ -189,6 +185,17 @@ async function permissions(ctx: CommandContext): Promise<void> {
   ]);
   if (scope === "default") say(`Saved as your default in ${host.saveMode(next)}. Change it any time with /permissions.`);
   else say(`${modeChoices(sandboxed).find((c) => c.value === next)!.label}, until you leave. Shift+Tab also switches.`);
+}
+
+/** Asked before asking is turned off where no sandbox holds commands, however the user got there. True when they still want it off. */
+export async function confirmUnprotected(pick: CommandContext["pick"]): Promise<boolean> {
+  const warning = new Panel(yellow(bold("Commands will run unprotected")), yellow, () => [
+    "This system has no sandbox. With asking turned off, a command the agent runs can",
+    "change or delete anything your account can, and can use the network.",
+    "",
+    dim("File edits can still be undone with /undo. What commands change cannot."),
+  ]);
+  return (await pick("", [{ value: "keep", label: "Keep asking before commands" }, { value: "off", label: "Turn asking off anyway" }], warning)) === "off";
 }
 
 /** Splits "/model x/y" into the command and its argument. Undefined when the name is not a command. */

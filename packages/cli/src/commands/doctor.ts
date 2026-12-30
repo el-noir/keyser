@@ -10,7 +10,7 @@ import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent
 import { createSandbox } from "@agent-harness/core/sandbox.ts";
 import { defaultShell } from "@agent-harness/core/shell.ts";
 import { loadSettings } from "../config/settings.ts";
-import { listModels } from "../models.ts";
+import { listFailure, listModels } from "../models.ts";
 import { UsageError } from "../usage.ts";
 import { providerStatus, searchStatus } from "./accounts.ts";
 
@@ -19,7 +19,15 @@ export async function models(args: string[]): Promise<number> {
   const name = args[0] ?? loadSettings(process.cwd()).values.model?.split("/")[0];
   const entry = name ? providers[name] : undefined;
   if (!name || !entry) throw new UsageError(`Name a provider: ah models <provider>. Providers: ${Object.keys(providers).join(", ")}.`);
-  for (const id of await listModels(entry, resolveCredentials(name, entry))) process.stdout.write(`${name}/${id}\n`);
+  const creds = resolveCredentials(name, entry);
+  if (creds.source === "missing" && !(entry.baseUrlEnv && process.env[entry.baseUrlEnv])) throw new Error(`${name} has no key yet. Save one with: ah login ${name}`);
+  let ids: string[];
+  try {
+    ids = await listModels(entry, creds);
+  } catch (err) {
+    throw new Error(listFailure(name, entry, creds, err));
+  }
+  for (const id of ids) process.stdout.write(`${name}/${id}\n`);
   return 0;
 }
 

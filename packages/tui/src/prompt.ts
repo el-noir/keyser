@@ -71,3 +71,11 @@ export function setupBanner(): string {
 
 /** A finished setup step, in the same shape as an answered question. */
 export const stepDone = (step: string, text: string) => ` ${green("✓")} ${dim(step.padEnd(10))}${text}\n`;
+
+/** A saved time as the user's own clock shows it, such as "2026-03-09 14:05". Saved times are UTC, which reads hours off for most people. */
+export function when(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}

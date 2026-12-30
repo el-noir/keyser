@@ -1,5 +1,5 @@
 // Everything `ah run` and the interactive session share: the flags, the settings, the provider, the sandbox, the agent and its trace.
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent } from "@agent-harness/core/agent.ts";
@@ -138,6 +138,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
+  if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`--cwd ${values.cwd} is not a folder.`);
   const settings = loadSettings(cwd);
   for (const warning of settings.warnings) process.stderr.write(`ah: ${warning}\n`);
 
@@ -221,9 +222,10 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     },
     onToolResult: (r) => { if (r.isError) err(`  ! ${r.output.split("\n")[0]?.slice(0, 160)}\n`); },
     onGate: (verdict) => {
-      if (verdict === "checking") {
-        if (check) err(`${midLine ? "\n" : ""}> check: ${check}\n`);
-      } else if (!verdict.pass) err(`${midLine ? "\n" : ""}  ! ${gateLine(verdict)}\n`);
+      // Only a line that was written ends the reply's last line; a silent step must leave it open for the next writer.
+      const line = verdict === "checking" ? (check ? `> check: ${check}` : "") : verdict.pass ? "" : `  ! ${gateLine(verdict)}`;
+      if (!line) return;
+      err(`${midLine ? "\n" : ""}${line}\n`);
       midLine = false;
     },
   };

@@ -136,6 +136,8 @@ export class Agent {
     };
 
     opts.gate?.startRun();
+    // What was queued before this message was typed, such as a note sent during an interrupted run or an undo, comes first.
+    this.drainSteering();
     this.messages.push({ role: "user", text: task });
     trace.event("user", { text: task });
     trace.summary(this.summary("running", startedAt));

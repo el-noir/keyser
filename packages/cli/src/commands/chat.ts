@@ -3,14 +3,14 @@
 import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
 import { runTui } from "@agent-harness/tui/app.ts";
-import { pickOne } from "@agent-harness/tui/prompt.ts";
+import { pickOne, when } from "@agent-harness/tui/prompt.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../claudecode.ts";
 import { providerStatus } from "./accounts.ts";
 import { loadAllowed, loadAllowedSites, saveAllowed, saveAllowedSites } from "../config/allowed.ts";
 import { loadSettings, saveUserSetting } from "../config/settings.ts";
 import { UsageError } from "../usage.ts";
 import { ask, readLine } from "../input.ts";
-import { listModels } from "../models.ts";
+import { checkModelName, listModels } from "../models.ts";
 import { gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
@@ -23,11 +23,11 @@ const HELP = `Type a message and press Enter. Commands:
 async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined> {
   if (!sessions.length) return undefined;
   if (process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY) {
-    const id = await pickOne("Resume", "Continue which conversation?", sessions.slice(0, 100).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: s.updated.slice(0, 16).replace("T", " ") })));
+    const id = await pickOne("Resume", "Continue which conversation?", sessions.slice(0, 100).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: when(s.updated) })));
     return sessions.find((s) => s.id === id);
   }
   const shown = sessions.slice(0, 20);
-  shown.forEach((s, i) => process.stderr.write(`${String(i + 1).padStart(3)}  ${s.updated.slice(0, 16).replace("T", " ")}  ${s.title}\n`));
+  shown.forEach((s, i) => process.stderr.write(`${String(i + 1).padStart(3)}  ${when(s.updated)}  ${s.title}\n`));
   const answer = await ask(`Session to resume [1-${shown.length}]: `);
   return answer ? shown[Number(answer) - 1] : undefined;
 }
@@ -121,7 +121,7 @@ export async function model(args: string[]): Promise<number> {
     chosen = await pickOne("Model", "Which model should be your default?", choices.map((c) => ({ value: c.id, label: c.id, description: c.id === current ? `current${c.note ? ` · ${c.note}` : ""}` : c.note ?? "" })));
     if (!chosen) return 1;
   }
-  if (!chosen.includes("/")) throw new UsageError("Name the model as <provider>/<model>, for example anthropic/claude-haiku-5-5.");
+  checkModelName(chosen);
   process.stderr.write(`Default model is now ${chosen}. Saved in ${saveUserSetting("model", chosen)}.\n`);
   return 0;
 }
