@@ -19,35 +19,22 @@ else
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   echo "install.sh: downloading Bun $BUN_VERSION ($target)"
-  curl -fsSL --retry 3 -o "$tmp/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/$target.zip"
-  # Bun ships only as a zip, and bare task images often have no unzip. Try what is there before installing anything.
-  if have unzip; then
-    unzip -q "$tmp/bun.zip" -d "$tmp"
-  elif have python3; then
-    python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp/bun.zip" "$tmp"
-  elif have bsdtar; then
-    bsdtar -xf "$tmp/bun.zip" -C "$tmp"
-  elif have busybox && busybox unzip -q "$tmp/bun.zip" -d "$tmp" 2>/dev/null; then
-    :
+  # The npm registry serves Bun as a tarball, which needs only tar. GitHub's release is a zip, kept as the fallback.
+  if have tar && curl -fsSL --retry 3 -o "$tmp/bun.tgz" "https://registry.npmjs.org/@oven/$target/-/$target-$BUN_VERSION.tgz" && tar -xzf "$tmp/bun.tgz" -C "$tmp"; then
+    mkdir -p "$tmp/$target"
+    mv "$tmp/package/bin/bun" "$tmp/$target/bun"
   else
-    sudo=""
-    if [ "$(id -u)" != 0 ]; then
-      have sudo || { echo "install.sh: need unzip or python3 to unpack Bun, and cannot install one without root" >&2; exit 1; }
-      sudo="sudo"
-    fi
-    if have apt-get; then
-      $sudo apt-get update -qq && DEBIAN_FRONTEND=noninteractive $sudo apt-get install -y -qq unzip >/dev/null
-    elif have apk; then
-      $sudo apk add --no-cache unzip >/dev/null
-    elif have dnf; then
-      $sudo dnf install -y -q unzip
-    elif have yum; then
-      $sudo yum install -y -q unzip
+    curl -fsSL --retry 3 -o "$tmp/bun.zip" "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/$target.zip"
+    if have unzip; then
+      unzip -q "$tmp/bun.zip" -d "$tmp"
+    elif have python3; then
+      python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp/bun.zip" "$tmp"
+    elif have bsdtar; then
+      bsdtar -xf "$tmp/bun.zip" -C "$tmp"
     else
-      echo "install.sh: need unzip or python3 to unpack Bun" >&2
+      echo "install.sh: could not unpack Bun. Install tar, unzip or python3 and run this again." >&2
       exit 1
     fi
-    unzip -q "$tmp/bun.zip" -d "$tmp"
   fi
   mkdir -p "$core/.bun/bin"
   mv "$tmp/$target/bun" "$core/.bun/bin/bun"
