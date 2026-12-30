@@ -21,7 +21,7 @@ export const ALL_TOOLS: Record<string, Tool> = {
  * Tools that live outside the engine, in packages/tools. A profile may name them, and a session that cannot offer one
  * leaves it out: a headless run has nobody to `ask`, for example.
  */
-export const OPTIONAL_TOOLS = ["web_search", "web_fetch", "ask", "todo", "job"];
+export const OPTIONAL_TOOLS = ["web_search", "web_fetch", "ask", "todo", "job", "tool_search", "tool_call", "skill"];
 
 /** The profile picks which tools are sent, and in what order. The order never changes within a session. */
 export function toolsFor(profile: Profile, registry: Record<string, Tool | undefined> = ALL_TOOLS): Tool[] {

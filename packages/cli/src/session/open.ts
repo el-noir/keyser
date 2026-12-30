@@ -13,6 +13,9 @@ import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent
 import { createSandbox, describeSandbox, type SandboxMode } from "@agent-harness/core/sandbox.ts";
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
 import { JobManager } from "@agent-harness/tools/jobs.ts";
+import { McpHub } from "@agent-harness/tools/mcp/hub.ts";
+import { loadSkills } from "@agent-harness/tools/skills.ts";
+import { loadMcpConfig, skillDirs } from "../config/mcp.ts";
 import type { TodoItem } from "@agent-harness/tools/todo.ts";
 import { sessionTools } from "./tools.ts";
 import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
@@ -82,6 +85,10 @@ export interface Session {
   approvals: ApprovalMode;
   /** True once a web search or a web page has entered the conversation. Text from the web can carry instructions, so the interface is more careful with commands after it. */
   webSeen: boolean;
+  /** One line per MCP server, starting them if they have not started yet. Empty when none is set up. */
+  mcpStatus: () => Promise<string[]>;
+  /** The skills the agent can load, as "name: description". */
+  skillList: string[];
   ui: SessionUi;
   /** Writes progress to stderr unless --quiet was given. */
   err: (text: string) => void;
@@ -166,6 +173,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // Background jobs belong to this process: they are stopped when it ends, however it ends.
   const jobs = new JobManager(join(firstTraceDir, "jobs"));
   process.on("exit", () => jobs.stopAll());
+  // MCP servers and skills are fixed for the session, so the tool definitions that name them never change.
+  const mcpConfig = loadMcpConfig(cwd);
+  for (const note of mcpConfig.notes) process.stderr.write(`ah: ${note}\n`);
+  const mcp = Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers) : undefined;
+  if (mcp) process.on("exit", () => mcp.close());
+  const skills = loadSkills(skillDirs(cwd));
 
   const abort = new AbortController();
   let interrupts = 0;
@@ -244,7 +257,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         model,
         system: buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)),
         tools: toolsFor(target.profile, sessionTools({
-          web, target, creds, jobs,
+          web, target, creds, jobs, skills,
+          ...(mcp ? { mcp } : {}),
           onWeb: () => { if (live) live.webSeen = true; },
           onTodos: (items) => ui.onTodos?.(items),
           ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
@@ -296,6 +310,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     check: gateOn ? check : undefined,
     approvals,
     webSeen: false,
+    mcpStatus: async () => [...(mcp ? await mcp.status() : []), ...mcpConfig.notes],
+    skillList: skills.map((s) => `${s.name}: ${s.description}`),
     ui,
     err,
     endLine: () => {

@@ -276,3 +276,38 @@ test("a task list card shows each step with its state, and a background command 
   expect(describeCall("job", { action: "output", id: "job1" })).toBe("Job output job1");
   expect(describeCall("ask", { question: "Which database?" })).toBe("Ask Which database?");
 });
+
+test("an outside tool waits for a yes outside never-ask, and each one is remembered by itself", async () => {
+  expect(needsApproval("auto-edit", "tool_call", true)).toBe(true);
+  expect(needsApproval("full-auto", "tool_call", false)).toBe(false);
+  expect(describeCall("tool_call", { name: "tracker__create_issue", args: '{"title":"Crash"}' })).toBe('tracker · create_issue {"title":"Crash"}');
+  expect(describeCall("tool_search", { query: "" })).toBe("Tools list all");
+  expect(describeCall("skill", { name: "triage" })).toBe("Skill triage");
+  const t = fakeTerminal();
+  const host = fakeHost({ mcpStatus: async () => ["tracker: 4 tools"], skills: () => ["triage: How to file a bug here"] });
+  const done = runTui(host, t.terminal);
+  await settle();
+  const approve = host.session.ui.approve!;
+  const create = { id: "1", name: "tool_call", input: { name: "tracker__create_issue", args: '{"title":"Crash"}' } };
+  const first = approve(create);
+  await settle();
+  expect(t.drawn()).toContain("The agent wants to use the outside tool tracker__create_issue with:");
+  expect(t.drawn()).toContain('{"title":"Crash"}');
+  expect(t.drawn()).toContain("stop asking about this tool this session");
+  t.type("s");
+  expect(await first).toBe(true);
+  expect(await approve(create)).toBe(true);
+  const other = approve({ id: "2", name: "tool_call", input: { name: "tracker__close_issue", args: "{}" } });
+  await settle();
+  expect(t.drawn()).toContain("tracker__close_issue");
+  t.type("n");
+  expect(await other).toBe("");
+  for (const ch of "/mcp\r") t.type(ch);
+  await settle();
+  expect(t.drawn()).toContain("tracker: 4 tools");
+  for (const ch of "/skills\r") t.type(ch);
+  await settle();
+  expect(t.drawn()).toContain("triage: How to file a bug here");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});

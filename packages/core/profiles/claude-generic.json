@@ -20,7 +20,10 @@
     "web_search",
     "web_fetch",
     "ask",
-    "todo"
+    "todo",
+    "skill",
+    "tool_search",
+    "tool_call"
   ],
   "toolOutputCap": 16000,
   "bashTimeoutSec": 120,

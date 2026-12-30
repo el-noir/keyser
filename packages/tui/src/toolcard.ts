@@ -37,6 +37,12 @@ export function callParts(name: string, input: Record<string, unknown>): [verb: 
       return ["Web", oneLine(input.query)];
     case "web_fetch":
       return ["Fetch", oneLine(input.url)];
+    case "tool_search":
+      return ["Tools", oneLine(input.query) || "list all"];
+    case "tool_call":
+      return [oneLine(input.name).replace("__", " · "), oneLine(input.args) === "{}" ? "" : oneLine(input.args)];
+    case "skill":
+      return ["Skill", oneLine(input.name)];
     default:
       return [name, oneLine(JSON.stringify(input))];
   }

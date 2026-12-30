@@ -1,0 +1,319 @@
+// A small Model Context Protocol client: enough to start a server, list its tools and call one. It speaks the two
+// standard transports, a local program over stdin/stdout and a remote server over HTTP. Sign-in flows for remote
+// servers are not here; a remote server is reached with the headers its entry gives.
+import { spawn, type ChildProcess } from "node:child_process";
+import type { ImagePart } from "@agent-harness/core/types.ts";
+
+/** The newest protocol revision this client was written against. A server may answer with an older one. */
+export const PROTOCOL_VERSION = "2025-11-25";
+
+export interface StdioServer {
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+}
+export interface HttpServer {
+  url: string;
+  headers?: Record<string, string>;
+}
+export type McpServer = StdioServer | HttpServer;
+export const isHttp = (server: McpServer): server is HttpServer => typeof (server as HttpServer).url === "string";
+
+export interface McpTool {
+  name: string;
+  description: string;
+  schema: unknown;
+}
+
+export interface McpResult {
+  text: string;
+  images: ImagePart[];
+  isError: boolean;
+}
+
+export class McpError extends Error {}
+
+type Json = Record<string, unknown>;
+interface Transport {
+  /** Sends one message. `wantsReply` is false for notifications. */
+  send(message: Json, wantsReply: boolean): Promise<void>;
+  close(): void;
+  /** Extra words for an error, such as what the program printed before it died. */
+  detail(): string;
+}
+
+type Env = Record<string, string | undefined>;
+
+/** Replaces ${NAME} with the environment's value, so a token can stay out of the config file. */
+export function expand(value: string, env: Env): string {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => env[name] ?? "");
+}
+
+/** How to start `command` on this system. Windows cannot start a .cmd or .bat (which is what npx is) without its shell. */
+export function spawnPlan(command: string, args: string[], platform: string = process.platform, which: (name: string) => string | null = Bun.which): { file: string; args: string[]; shell: boolean } {
+  if (platform !== "win32") return { file: command, args, shell: false };
+  const found = which(command) ?? command;
+  if (!/\.(cmd|bat)$/i.test(found)) return { file: found, args, shell: false };
+  const quote = (s: string) => (/[\s"&|<>^()]/.test(s) ? `"${s.replaceAll('"', '\\"')}"` : s);
+  return { file: quote(found), args: args.map(quote), shell: true };
+}
+
+class StdioTransport implements Transport {
+  private child: ChildProcess;
+  private buffer = "";
+  private errors = "";
+  private ended: string | undefined;
+
+  constructor(server: StdioServer, env: Env, onMessage: (message: Json) => void, onEnd: (why: string) => void) {
+    const plan = spawnPlan(expand(server.command, env), (server.args ?? []).map((a) => expand(a, env)));
+    const childEnv: Env = { ...env };
+    for (const [key, value] of Object.entries(server.env ?? {})) childEnv[key] = expand(value, env);
+    this.child = spawn(plan.file, plan.args, { cwd: server.cwd, env: childEnv as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"], shell: plan.shell, windowsHide: true });
+    this.child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
+      this.buffer += chunk;
+      for (let nl = this.buffer.indexOf("\n"); nl >= 0; nl = this.buffer.indexOf("\n")) {
+        const line = this.buffer.slice(0, nl).trim();
+        this.buffer = this.buffer.slice(nl + 1);
+        if (!line) continue;
+        try {
+          onMessage(JSON.parse(line) as Json);
+        } catch {
+          // A server that prints something else on stdout is broken, but one stray line should not end the session.
+        }
+      }
+    });
+    this.child.stderr!.setEncoding("utf8").on("data", (chunk: string) => { this.errors = (this.errors + chunk).slice(-2000); });
+    this.child.stdin!.on("error", () => {});
+    const end = (why: string) => {
+      if (this.ended) return;
+      this.ended = why;
+      onEnd(why);
+    };
+    this.child.on("error", (err) => end((err as NodeJS.ErrnoException).code === "ENOENT" ? `the program "${server.command}" was not found` : err.message));
+    this.child.on("exit", (code, signal) => end(code === null ? `the server was stopped (${signal})` : `the server exited with code ${code}`));
+  }
+
+  async send(message: Json): Promise<void> {
+    if (this.ended) throw new McpError(this.ended);
+    this.child.stdin!.write(JSON.stringify(message) + "\n");
+  }
+
+  close(): void {
+    this.ended ??= "closed";
+    try {
+      this.child.stdin!.end();
+      this.child.kill();
+    } catch {
+      // Already gone.
+    }
+  }
+
+  detail(): string {
+    const last = this.errors.trim().split("\n").slice(-4).join("\n");
+    return last ? `\nIt printed:\n${last}` : "";
+  }
+}
+
+class HttpTransport implements Transport {
+  private sessionId: string | undefined;
+  private version: string | undefined;
+  private abort = new AbortController();
+
+  constructor(private server: HttpServer, private env: Env, private onMessage: (message: Json) => void, private fetcher: typeof fetch) {}
+
+  setVersion(version: string): void {
+    this.version = version;
+  }
+
+  private headers(): Record<string, string> {
+    const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    for (const [key, value] of Object.entries(this.server.headers ?? {})) headers[key.toLowerCase()] = expand(value, this.env);
+    if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
+    if (this.version) headers["mcp-protocol-version"] = this.version;
+    return headers;
+  }
+
+  async send(message: Json, wantsReply: boolean): Promise<void> {
+    const response = await this.fetcher(this.server.url, { method: "POST", headers: this.headers(), body: JSON.stringify(message), signal: this.abort.signal });
+    const session = response.headers.get("mcp-session-id");
+    if (session) this.sessionId = session;
+    if (!response.ok) {
+      const body = (await response.text().catch(() => "")).slice(0, 300);
+      const hint = response.status === 401 || response.status === 403 ? " The server wants a sign-in or token: add it under \"headers\" in the server's entry." : "";
+      throw new McpError(`the server answered HTTP ${response.status}.${hint}${body ? ` ${body}` : ""}`);
+    }
+    if (!wantsReply || response.status === 202) {
+      await response.body?.cancel().catch(() => {});
+      return;
+    }
+    const type = response.headers.get("content-type") ?? "";
+    if (type.includes("text/event-stream")) {
+      // The reply arrives as server-sent events, possibly after other messages. Read on without holding up the caller.
+      void this.readEvents(response).catch(() => {});
+      return;
+    }
+    const data = (await response.json()) as Json | Json[];
+    for (const item of Array.isArray(data) ? data : [data]) this.onMessage(item);
+  }
+
+  private async readEvents(response: Response): Promise<void> {
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer = (buffer + decoder.decode(value, { stream: true })).replaceAll("\r\n", "\n");
+      for (let gap = buffer.indexOf("\n\n"); gap >= 0; gap = buffer.indexOf("\n\n")) {
+        const event = buffer.slice(0, gap);
+        buffer = buffer.slice(gap + 2);
+        const data = event.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
+        if (!data) continue;
+        try {
+          this.onMessage(JSON.parse(data) as Json);
+        } catch {
+          // Not a message; skip it.
+        }
+      }
+    }
+  }
+
+  close(): void {
+    if (this.sessionId) void this.fetcher(this.server.url, { method: "DELETE", headers: this.headers() }).catch(() => {});
+    this.abort.abort();
+  }
+
+  detail(): string {
+    return "";
+  }
+}
+
+export interface McpClientOptions {
+  env?: Env;
+  fetch?: typeof fetch;
+  /** How long a request may take before it is given up, in milliseconds. */
+  timeoutMs?: number;
+  clientVersion?: string;
+}
+
+/** One connected server. */
+export class McpClient {
+  private transport: Transport | undefined;
+  private nextId = 1;
+  private pending = new Map<number, { resolve: (result: Json) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  private dead: string | undefined;
+  /** What the server said about itself when it connected. */
+  serverName = "";
+  instructions = "";
+
+  constructor(private server: McpServer, private options: McpClientOptions = {}) {}
+
+  private onMessage = (message: Json): void => {
+    if (typeof message.id === "number" && ("result" in message || "error" in message)) {
+      const waiting = this.pending.get(message.id);
+      if (!waiting) return;
+      this.pending.delete(message.id);
+      clearTimeout(waiting.timer);
+      const error = message.error as { message?: string } | undefined;
+      if (error) waiting.reject(new McpError(error.message ?? "the server refused the request"));
+      else waiting.resolve((message.result ?? {}) as Json);
+      return;
+    }
+    // A request from the server. This client offers it nothing beyond a ping.
+    if (message.id !== undefined && typeof message.method === "string") {
+      const reply = message.method === "ping" ? { result: {} } : { error: { code: -32601, message: `ah does not support ${message.method}` } };
+      void this.transport?.send({ jsonrpc: "2.0", id: message.id, ...reply }, false).catch(() => {});
+    }
+  };
+
+  private fail(why: string): void {
+    this.dead = why;
+    for (const waiting of this.pending.values()) {
+      clearTimeout(waiting.timer);
+      waiting.reject(new McpError(why + (this.transport?.detail() ?? "")));
+    }
+    this.pending.clear();
+  }
+
+  private request(method: string, params: Json, signal?: AbortSignal, timeoutMs = this.options.timeoutMs ?? 60_000): Promise<Json> {
+    if (this.dead) return Promise.reject(new McpError(this.dead + (this.transport?.detail() ?? "")));
+    const id = this.nextId++;
+    return new Promise<Json>((resolve, reject) => {
+      const done = () => signal?.removeEventListener("abort", onAbort);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        done();
+        void this.notify("notifications/cancelled", { requestId: id, reason: "timed out" });
+        reject(new McpError(`no answer to ${method} after ${Math.round(timeoutMs / 1000)}s`));
+      }, timeoutMs);
+      const onAbort = () => {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        void this.notify("notifications/cancelled", { requestId: id, reason: "interrupted" });
+        reject(new McpError("interrupted"));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.pending.set(id, { resolve: (r) => { done(); resolve(r); }, reject: (e) => { done(); reject(e); }, timer });
+      this.transport!.send({ jsonrpc: "2.0", id, method, params }, true).catch((err: unknown) => {
+        if (!this.pending.delete(id)) return;
+        clearTimeout(timer);
+        done();
+        reject(err instanceof McpError ? err : new McpError(err instanceof Error ? err.message : String(err)));
+      });
+    });
+  }
+
+  private async notify(method: string, params: Json = {}): Promise<void> {
+    await this.transport?.send({ jsonrpc: "2.0", method, params }, false).catch(() => {});
+  }
+
+  async connect(): Promise<void> {
+    const env = this.options.env ?? process.env;
+    let http: HttpTransport | undefined;
+    if (isHttp(this.server)) this.transport = http = new HttpTransport(this.server, env, this.onMessage, this.options.fetch ?? fetch);
+    else this.transport = new StdioTransport(this.server, env, this.onMessage, (why) => this.fail(why));
+    const hello = await this.request("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "ah", version: this.options.clientVersion ?? "0" } }, undefined, Math.min(this.options.timeoutMs ?? 30_000, 30_000));
+    if (typeof hello.protocolVersion === "string") http?.setVersion(hello.protocolVersion);
+    this.serverName = String((hello.serverInfo as Json | undefined)?.name ?? "");
+    this.instructions = typeof hello.instructions === "string" ? hello.instructions : "";
+    await this.notify("notifications/initialized");
+  }
+
+  async listTools(): Promise<McpTool[]> {
+    const tools: McpTool[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 50; page++) {
+      const result = await this.request("tools/list", cursor ? { cursor } : {});
+      for (const tool of (result.tools as Json[] | undefined) ?? []) {
+        if (typeof tool.name !== "string") continue;
+        tools.push({ name: tool.name, description: String(tool.description ?? tool.title ?? ""), schema: tool.inputSchema ?? { type: "object" } });
+      }
+      cursor = typeof result.nextCursor === "string" && result.nextCursor ? result.nextCursor : undefined;
+      if (!cursor) break;
+    }
+    return tools;
+  }
+
+  async callTool(name: string, args: Json, signal?: AbortSignal): Promise<McpResult> {
+    const result = await this.request("tools/call", { name, arguments: args }, signal, this.options.timeoutMs ?? 120_000);
+    const parts: string[] = [];
+    const images: ImagePart[] = [];
+    for (const block of (result.content as Json[] | undefined) ?? []) {
+      if (block.type === "text") parts.push(String(block.text ?? ""));
+      else if (block.type === "image" && typeof block.data === "string") images.push({ mime: String(block.mimeType ?? "image/png"), data: block.data });
+      else if (block.type === "resource_link") parts.push(`[resource: ${String(block.uri ?? "")}${block.name ? ` (${String(block.name)})` : ""}]`);
+      else if (block.type === "resource") {
+        const resource = (block.resource ?? {}) as Json;
+        parts.push(typeof resource.text === "string" ? resource.text : `[resource: ${String(resource.uri ?? "")}]`);
+      } else parts.push(`[${String(block.type)} content, which ah cannot show]`);
+    }
+    if (!parts.some((p) => p.trim()) && result.structuredContent !== undefined) parts.push(JSON.stringify(result.structuredContent, null, 2));
+    return { text: parts.join("\n").trim(), images, isError: result.isError === true };
+  }
+
+  close(): void {
+    this.fail("closed");
+    this.transport?.close();
+  }
+}

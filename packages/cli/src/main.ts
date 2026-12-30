@@ -5,6 +5,7 @@ import { chat, model } from "./commands/chat.ts";
 import { config } from "./commands/config.ts";
 import { doctor, models } from "./commands/doctor.ts";
 import { init } from "./commands/init.ts";
+import { mcp, skills } from "./commands/mcp.ts";
 import { run } from "./commands/run.ts";
 import { setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
@@ -52,6 +53,10 @@ async function main(argv: string[]): Promise<number> {
       return config(rest);
     case "init":
       return init(rest);
+    case "mcp":
+      return mcp(rest, pkg.version);
+    case "skills":
+      return skills();
   }
   // No command: `ah -p "..."` answers once, anything else opens a session, with the words as its first message.
   if (argv.some((arg) => HEADLESS_FLAGS.includes(arg))) return run(argv);

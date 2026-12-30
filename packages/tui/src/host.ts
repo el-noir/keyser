@@ -68,6 +68,10 @@ export interface TuiHost {
   /** Websites the agent may read without a question, as host names. Kept for later sessions. */
   allowedSites: () => string[];
   setAllowedSites: (hosts: string[]) => void;
+  /** One line per MCP server: its tool count, or why it could not start. */
+  mcpStatus?: () => Promise<string[]>;
+  /** The skills the agent can load, as "name: description". */
+  skills?: () => string[];
   /** The words for a proof check that sent the agent back, and for a reply that was never verified. */
   gateLine: (verdict: GateVerdict) => string;
   unverifiedLine: (reason: NonNullable<GateVerdict["reason"]>) => string;

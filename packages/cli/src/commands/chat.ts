@@ -83,6 +83,8 @@ function full(session: Session, version: string): Promise<number> {
     setAllowed: saveAllowed,
     allowedSites: loadAllowedSites,
     setAllowedSites: saveAllowedSites,
+    mcpStatus: session.mcpStatus,
+    skills: () => session.skillList,
   });
 }
 
