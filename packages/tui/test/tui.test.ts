@@ -495,3 +495,30 @@ test("a task that changed files ends with its receipt, and /rewind puts an earli
   expect(term.drawn()).toContain("Your message is in the box below");
   expect(term.drawn()).toContain("restored src/cart.ts");
 });
+
+test("motion is still text when off, and moves when on", async () => {
+  const { arrived, pulse, setMotion, shimmer, spinner, wantsMotion } = await import("../src/motion.ts");
+  expect(wantsMotion({}, false)).toBe(false);
+  expect(wantsMotion({ NO_MOTION: "1" }, true)).toBe(false);
+  expect(wantsMotion({ CI: "true" }, true)).toBe(false);
+  expect(wantsMotion({}, true, false)).toBe(false);
+  expect(wantsMotion({}, true)).toBe(true);
+
+  setMotion(false);
+  expect(shimmer("Thinking", 0)).toBe("Thinking");
+  expect(pulse(0)).toBe("○");
+  expect(spinner().frames).toHaveLength(1);
+  expect(arrived(0, 700, 10)).toBe(1);
+
+  setMotion(true, { COLORTERM: "truecolor" }, "linux");
+  expect(shimmer("Thinking", 0)).not.toBe(shimmer("Thinking", 550));
+  expect(shimmer("Thinking", 0).replace(/\x1b\[[0-9;]*m/g, "")).toBe("Thinking");
+  expect(pulse(0)).not.toBe(pulse(140 * 4));
+  expect(arrived(1000, 700, 1350)).toBe(0.5);
+
+  // The classic Windows console gets frames every font has.
+  setMotion(true, {}, "win32");
+  expect(spinner().frames).toEqual(["|", "/", "-", "\\"]);
+  expect(shimmer("Thinking", 0).replace(/\x1b\[[0-9;]*m/g, "")).toBe("Thinking");
+  setMotion(false);
+});
