@@ -21,8 +21,13 @@ export const BRIDGE_WORD = "__scope-bridge";
  * files to point at, so it is never started from a file of its own on disk.
  */
 export function bridgeCommand(socketPath: string, port: number): string[] {
+  return [...selfCommand(), BRIDGE_WORD, socketPath, String(port)];
+}
+
+/** The words that start this same program again: the built program by itself, or the runtime with the source file it was started from. */
+export function selfCommand(): string[] {
   const built = /^(\/\$bunfs\/|[A-Za-z]:[\\/]~BUN[\\/])/.test(Bun.main);
-  return [process.execPath, ...(built ? [] : [Bun.main]), BRIDGE_WORD, socketPath, String(port)];
+  return [process.execPath, ...(built ? [] : [Bun.main])];
 }
 
 if (import.meta.main) runBridge(process.argv[2]!, Number(process.argv[3]));

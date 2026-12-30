@@ -39,6 +39,7 @@ You can type while the agent works. A message sent then reaches it before its ne
 | `/replay [file]` | Save this session as one web page that plays it back |
 | `/scope`, `/findings` | The [security engagement](security-testing.md) this session is held to, and its findings |
 | `/diff` | Show what has changed in this folder, from git |
+| `/budget [dollars\|off]` | Limit what one task may cost. See [Proof, undo and replay](proof.md) |
 | `/cost` | Show tokens and cost so far |
 | `/init` | Have the agent write `AGENTS.md` for this project |
 | `/quit` | Leave. `keyser -c` continues where you stopped |
