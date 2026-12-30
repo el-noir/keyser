@@ -1,15 +1,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/keyser-logo-dark.svg">
-    <img src="docs/images/keyser-logo-light.svg" alt="Keyser, a coding agent for your terminal" width="440">
+    <img src="docs/images/keyser-logo-light.svg" alt="Keyser" width="340">
   </picture>
 </p>
 
-# Keyser
+<p align="center"><b>The greatest trick an agent ever pulled was making your bugs disappear.</b></p>
 
-**The greatest trick an agent ever pulled was making your bugs disappear.**
-
-A small, measured coding agent for the terminal, and the rig that scores it. The command is `keyser`.
+A small, measured coding agent for the terminal. The command is `keyser`.
 
 ## Install
 
@@ -70,17 +68,15 @@ palette. [The session](docs/session.md) describes every key and command.
 | [`packages/tui/`](packages/tui) | The full-screen session: transcript, composer, slash commands, approvals |
 | [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md), [the web](docs/web.md), [questions, task lists and background commands](docs/work.md), [MCP servers and skills](docs/mcp.md), [the browser](docs/browser.md), [code checks and helpers](docs/code.md) |
 | [`scripts/`](scripts) | Source install, the release build and the engine's line budget |
-| [`rig/`](rig) | The measuring rig: task sets, baseline agents, scoring report |
 
 Dependencies point one way: `core` imports nothing from `cli`, and `cli` is the only place that wires the parts
-together. The rig measures any agent that meets the contract in [`rig/CONTRACT.md`](rig/CONTRACT.md).
+together.
 
 ## Develop
 
 ```sh
 bun install
 bun run check                 # type check, tests, and the engine's 5,000-line budget
-cd rig && uv run pytest -q    # the rig's own tests
 ```
 
 To build the release programs yourself: `bun scripts/build-release.ts` writes one archive per system into `dist/`.
