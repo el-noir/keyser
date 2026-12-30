@@ -14,6 +14,7 @@ Start working:
 Set up:
   ah setup                    Pick a provider, sign in, and choose a default model
   ah login <provider>         Save an API key, or sign in with ChatGPT (ah login chatgpt)
+  ah login claude             Sign in with a Claude plan, through your own Claude Code (experimental)
   ah logout <provider>        Remove a saved key
   ah providers                List providers and whether each has a key
   ah models [provider]        List the models a provider serves

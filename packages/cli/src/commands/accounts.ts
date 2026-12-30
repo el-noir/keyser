@@ -1,7 +1,8 @@
 // `ah providers`, `ah login` and `ah logout`: saved keys and the ChatGPT sign-in.
 import { loadSession, login, logout, planUsageGranted } from "@agent-harness/core/auth/chatgpt.ts";
 import { loadProviders, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
-import { askHidden, interactive } from "../input.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_NOTICE, claudeCodeSignIn, claudeCodeSignOut, claudeCodeStatus, findClaude, installCommand, runInstaller } from "../claudecode.ts";
+import { ask, askHidden, interactive } from "../input.ts";
 import { UsageError } from "../usage.ts";
 
 /** One provider's sign-in state in words, and whether it can be used as it is. */
@@ -23,10 +24,17 @@ export async function accounts(command: "providers" | "login" | "logout", name: 
   const providers = loadProviders();
   if (command === "providers") {
     for (const [id, entry] of Object.entries(providers)) process.stdout.write(`${id.padEnd(12)} ${entry.wire.padEnd(10)} ${providerStatus(id, entry).text}\n`);
+    process.stdout.write(`${CLAUDE_CODE.padEnd(12)} ${"claude".padEnd(10)} ${claudeCodeStatus().text}\n`);
     return 0;
   }
+  // Claude plans go through the user's own Claude Code: its sign-in, started from here.
+  if (name === "claude" || name === CLAUDE_CODE) {
+    if (command === "login") return signInWithClaudeCode();
+    if (!findClaude()) throw new UsageError("Claude Code is not installed, so there is nothing to sign out of.");
+    return claudeCodeSignOut();
+  }
   const entry = name ? providers[name] : undefined;
-  if (!name || !entry) throw new UsageError(`Name a provider: ${Object.keys(providers).join(", ")}.`);
+  if (!name || !entry) throw new UsageError(`Name a provider: ${Object.keys(providers).join(", ")}, claude.`);
   if (entry.auth === "chatgpt") {
     if (command === "login") return signInWithChatgpt();
     const confirmed = await logout();
@@ -49,6 +57,55 @@ export async function accounts(command: "providers" | "login" | "logout", name: 
 export function browserCommand(url: string, platform: string = process.platform): string[] {
   if (platform === "win32") return ["rundll32", "url.dll,FileProtocolHandler", url];
   return [platform === "darwin" ? "open" : "xdg-open", url];
+}
+
+const note = (text: string) => process.stderr.write(text + "\n");
+
+/**
+ * `ah login claude`: gets the user signed in to their own Claude Code. If the program is missing it shows Anthropic's
+ * install command and runs it only after a yes. The sign-in itself is Claude Code's: ah starts `claude auth login`
+ * in this terminal and waits. It never sees, stores or sends the login.
+ */
+export async function signInWithClaudeCode(quiet = false): Promise<number> {
+  if (!quiet) note(`${CLAUDE_CODE_NOTICE.join("\n")}\n`);
+  if (!findClaude()) {
+    const install = installCommand();
+    note(`Claude Code is not installed on this computer. Anthropic's install command is:\n\n    ${install.shown}\n`);
+    if (!interactive()) {
+      note("Run it, then run `ah login claude` again.");
+      return 1;
+    }
+    const answer = (await ask("Run it now? It downloads and installs Claude Code from Anthropic. [y/N]: "))?.trim().toLowerCase();
+    if (answer !== "y" && answer !== "yes") {
+      note("Nothing was installed. Run the command above yourself, then `ah login claude` again.");
+      return 1;
+    }
+    const code = await runInstaller();
+    if (code !== 0 || !findClaude()) {
+      note(`\nThe installer ${code === 0 ? "finished, but ah cannot find the `claude` program yet" : `stopped with code ${code}`}. Open a new terminal and run \`claude --version\`. If that works, run \`ah login claude\` again; if not, see https://code.claude.com/docs/en/troubleshoot-install`);
+      return 1;
+    }
+    note("\nClaude Code is installed.");
+  }
+  let status = claudeCodeStatus();
+  if (!status.installed) {
+    note(`ah found a \`claude\` program at ${findClaude()} but it did not start. Run \`claude --version\` to see why.`);
+    return 1;
+  }
+  if (!status.signedIn) {
+    if (!interactive()) {
+      note("Claude Code is not signed in. Run `ah login claude` in a terminal, or run `claude auth login` yourself.");
+      return 1;
+    }
+    note("Starting Claude Code's own sign-in. Follow what it says; it opens your browser.\n");
+    if (!(await claudeCodeSignIn())) {
+      note("\nClaude Code still says it is not signed in. Run `ah login claude` to try again, or `claude auth login` to see its own messages.");
+      return 1;
+    }
+    status = claudeCodeStatus();
+  }
+  note("Claude Code is signed in. Use it with --model claude-code/sonnet (or opus, haiku), or pick it in `ah setup`.");
+  return 0;
 }
 
 /** Opens the browser for a ChatGPT sign-in and waits for it to finish. Returns the exit code. */

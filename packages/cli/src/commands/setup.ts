@@ -8,21 +8,31 @@ import { modeChoices } from "@agent-harness/tui/approvals.ts";
 import { pickOne, setupBanner, stepDone } from "@agent-harness/tui/prompt.ts";
 import { bold, dim } from "@agent-harness/tui/theme.ts";
 import { createSandbox } from "@agent-harness/core/sandbox.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTICE, ClaudeCodeAgent, claudeCodeStatus } from "../claudecode.ts";
+import { nullTrace } from "@agent-harness/core/trace.ts";
 import { ask, choose } from "../input.ts";
 import { listModels } from "../models.ts";
-import { providerStatus, saveKeyFromInput, signInWithChatgpt } from "./accounts.ts";
+import { providerStatus, saveKeyFromInput, signInWithChatgpt, signInWithClaudeCode } from "./accounts.ts";
 
 const say = (text: string) => process.stderr.write(text + "\n");
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/;
 /** Providers whose id is not the name people know them by. */
-const NAMES: Record<string, string> = { anthropic: "anthropic (Claude)", chatgpt: "chatgpt (your ChatGPT plan)", openai: "openai (GPT, API key)", gemini: "gemini (Google)" };
+const NAMES: Record<string, string> = { [CLAUDE_CODE]: "claude-code (runs your installed Claude Code)", anthropic: "anthropic (Claude)", chatgpt: "chatgpt (your ChatGPT plan)", openai: "openai (GPT, API key)", gemini: "gemini (Google)" };
 /** Said beside a provider in the list. Anthropic does not let other apps offer a Claude.ai account sign-in, so Claude is by API key. */
-const NOTES: Record<string, string> = { anthropic: "API key from console.anthropic.com; a Claude.ai plan cannot be used from other apps" };
+const NOTES: Record<string, string> = { [CLAUDE_CODE]: "sign in with your Claude plan, through Anthropic's own program · experimental", anthropic: "API key from console.anthropic.com" };
+/** Said in full when this route is chosen, so nobody picks it without knowing what it is. */
 /** How many models to print before asking the user to type a name. */
 const SHOWN = 30;
 
 /** Sends one tiny request, so a wrong key or model name shows up now and not in the middle of a task. */
 export async function testModel(model: string, timeoutMs = 60_000): Promise<string> {
+  if (model.startsWith(`${CLAUDE_CODE}/`)) {
+    // Asks the installed program one question, in the mode that changes nothing.
+    const agent = new ClaudeCodeAgent({ model, cwd: process.cwd(), trace: nullTrace, mode: () => "ask", allowed: () => [], signal: AbortSignal.timeout(timeoutMs) });
+    const result = await agent.run("Reply with the single word: ready");
+    if (result.status !== "done") throw new Error(result.error ?? `Claude Code stopped: ${result.status}`);
+    return result.text.trim();
+  }
   const providers = loadProviders();
   const target = resolveModel(model, loadBuiltinProfiles(), providers);
   const creds = resolveCredentials(target.provider, target.entry);
@@ -62,6 +72,9 @@ export async function setup(): Promise<number> {
     const up = local ? await localServerUp(entry) : false;
     return { id, entry, ready: local ? up : status.ready, text: local ? (up ? "running on this machine" : "local server, not running") : status.text };
   }));
+  // Claude through the user's own Claude Code. Always listed: choosing it can install the program and start its sign-in.
+  const cc = claudeCodeStatus();
+  rows.push({ id: CLAUDE_CODE, entry: { wire: "anthropic" } as ProviderEntry, ready: cc.signedIn, text: cc.text });
   rows.sort((a, b) => Number(b.ready) - Number(a.ready));
   let providerId: string | undefined;
   if (rich) {
@@ -77,8 +90,19 @@ export async function setup(): Promise<number> {
     return 1;
   }
 
+  const viaClaudeCode = row.id === CLAUDE_CODE;
+  if (viaClaudeCode) {
+    say(`\n ${CLAUDE_CODE_NOTICE.join("\n ")}\n`);
+    if (!row.ready) {
+      const code = await signInWithClaudeCode(true);
+      if (code !== 0) return code;
+      if (rich) process.stderr.write(stepDone("Sign-in", "done in Claude Code"));
+    }
+  }
   // Step 2: the key or the sign-in, only when it is missing.
-  if (!providerStatus(row.id, row.entry).ready) {
+  if (viaClaudeCode) {
+    // Nothing to do: the sign-in lives in Claude Code and ah never handles it.
+  } else if (!providerStatus(row.id, row.entry).ready) {
     say(rich ? `\n Sign in to ${row.id}.` : `\n2. Sign in to ${row.id}.`);
     const code = row.entry.auth === "chatgpt" ? await signInWithChatgpt() : await saveKeyFromInput(row.id);
     if (code !== 0) return code;
@@ -91,7 +115,7 @@ export async function setup(): Promise<number> {
   if (!rich) say("\n3. Which model should be the default?");
   let ids: string[] = [];
   try {
-    ids = await listModels(row.entry, resolveCredentials(row.id, row.entry));
+    ids = viaClaudeCode ? CLAUDE_CODE_MODELS : await listModels(row.entry, resolveCredentials(row.id, row.entry));
   } catch (err) {
     say(`   ${row.id} did not list its models (${err instanceof Error ? err.message : String(err)}).`);
   }

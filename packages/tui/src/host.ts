@@ -1,13 +1,14 @@
 // What the terminal interface needs from the program around it. The command line implements this, so the interface
 // knows nothing about settings files, saved sessions or providers.
-import type { Agent } from "@agent-harness/core/agent.ts";
 import type { GateVerdict } from "@agent-harness/core/gate.ts";
 import type { ToolCall, ToolResult } from "@agent-harness/core/types.ts";
 import type { ApprovalMode } from "./approvals.ts";
 
 export interface HostSession {
   /** The agent in use. The host replaces it when the model or the conversation changes. */
-  agent: Agent;
+  agent: Pick<import("@agent-harness/core/agent.ts").Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<import("@agent-harness/core/agent.ts").Agent["undo"]>; steerHint?: string };
+  /** Set when another program does the work under its own rules, in words for the status line. */
+  ownRules: string | undefined;
   model: string;
   cwd: string;
   sandboxNote: string;

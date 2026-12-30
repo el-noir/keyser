@@ -52,3 +52,39 @@ cap per app in ChatGPT Settings > Usage.
 
 Sign-in with a Claude.ai subscription is not offered. Anthropic's terms do not allow third-party apps to route
 requests through Pro or Max credentials, so Claude models need an API key or a cloud provider.
+
+## Claude through your installed Claude Code (experimental)
+
+If Claude Code is installed and you are signed in to it, `ah` can hand the work to it:
+
+```sh
+ah login claude                      # installs Claude Code if you agree, then starts its own sign-in
+ah --model claude-code/sonnet        # or opus, haiku, or default for Claude Code's own choice
+ah setup                             # the same, as a choice in the provider list
+ah logout claude                     # signs Claude Code out, with its own command
+```
+
+`ah login claude` does three things, in order. If the `claude` program is missing it shows Anthropic's install command
+and asks before running it. Then it starts Claude Code's own sign-in (`claude auth login`) in your terminal: Claude
+Code opens the browser and keeps the login. Then it asks Claude Code whether it is signed in, and says so.
+
+`ah` looks for the program on your `PATH` and in `~/.local/bin`, where Anthropic's installer puts it (`claude.exe` or
+`claude.cmd` on Windows). Set `AH_CLAUDE_BIN` to its full path if it lives somewhere else.
+
+What this is, plainly:
+
+- `ah` starts the `claude` program installed on your computer, as Anthropic published it, and shows its work in the
+  session. You sign in inside Claude Code. `ah` never sees, stores or sends that login, and has no Claude sign-in of
+  its own.
+- Claude Code does the work with its own tools and its own permission rules. `ah`'s sandbox, permission questions,
+  `/undo` and proof check do not apply. `ah`'s three modes are passed on as Claude Code's `default`, `acceptEdits` and
+  `bypassPermissions`, and commands you always allow in `ah` are passed on as allow rules.
+- A message typed while it works is sent with your next message, since Claude Code cannot take one mid-task this way.
+- Usage counts against your own Claude plan or key, whichever Claude Code is signed in with.
+
+Anthropic's [rules](https://code.claude.com/docs/en/legal-and-compliance) say an end user may sign in to the unmodified
+Claude Code with their own plan, and that a product running Claude Code must agree to Anthropic's Commercial Terms.
+Its Agent SDK page also says other products may not offer Claude.ai plan limits unless approved. How those apply to a
+program like this one is not fully clear, and Anthropic can restrict accounts without notice. An API key, with the
+`anthropic` provider, is the route its rules plainly allow.
+

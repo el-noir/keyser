@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent } from "@agent-harness/core/agent.ts";
+import { ClaudeCodeAgent, isClaudeCode } from "../claudecode.ts";
+import { loadAllowed } from "../config/allowed.ts";
 import { accessToken } from "@agent-harness/core/auth/chatgpt.ts";
 import { loadBuiltinProfiles, parseProfile } from "@agent-harness/core/profile.ts";
 import { buildSystemPrompt, projectInstructions } from "@agent-harness/core/prompt.ts";
@@ -32,6 +34,9 @@ export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): stri
   return "Unverified: files were changed and nothing was run afterwards to prove they work.";
 }
 
+/** What a session needs from whatever does the work: ah's own agent, or a stand-in that runs another program. */
+export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string };
+
 /** What the session shows and asks. The plain printer is the default; the terminal interface replaces these. */
 export interface SessionUi {
   onText: (delta: string) => void;
@@ -47,7 +52,9 @@ export interface Session {
   /** The id this conversation is saved under. */
   id: string;
   /** The agent in use. `start` replaces it. */
-  agent: Agent;
+  agent: SessionAgent;
+  /** Set when another program does the work under its own rules, in words for the status line. ah's sandbox, questions, undo and proof check do not apply then. */
+  ownRules: string | undefined;
   /** The model in use, as <provider>/<model>. */
   model: string;
   cwd: string;
@@ -170,10 +177,28 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     },
   };
 
+  let live: Session | undefined;
   /** Builds an agent for one model. A failure is the harness's own, and the trace directory must still say so. */
   const build = async (model: string, traceDir: string, checkpointsFor?: string) => {
     const trace = new FileTrace(traceDir);
     const startedAt = Date.now();
+    if (isClaudeCode(model)) {
+      // The user's installed Claude Code does the work, signed in by the user in that program. Nothing of ah's engine runs.
+      const agent: SessionAgent = new ClaudeCodeAgent({
+        model,
+        cwd,
+        trace,
+        ...(checkpointsFor ? { sessionKey: checkpointsFor } : {}),
+        mode: () => live?.approvals ?? approvals,
+        allowed: loadAllowed,
+        signal: abort.signal,
+        onText: (delta) => ui.onText(delta),
+        onToolCall: (name, input) => ui.onToolCall(name, input),
+        onToolResult: (r) => ui.onToolResult(r),
+        onDenied: (tool) => ui.onToolResult({ id: "", name: tool, output: "Claude Code did not allow this. Its own permission rules apply: allow it in Claude Code's settings, or choose a looser mode with /permissions.", isError: true }),
+      });
+      return { agent, sandbox: createSandbox({ mode: "off", cwd, allowNet: true, extraWritable: [] }), ownRules: "Claude Code's own rules" };
+    }
     try {
       const override = values.profile ? parseProfile(readFileSync(values.profile, "utf8"), values.profile) : undefined;
       const target = resolveModel(model, loadBuiltinProfiles(), loadProviders(), override);
@@ -216,7 +241,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
         ...(gateOn ? { gate: new CompletionGate(check ? { check } : {}), onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict) } : {}),
       });
-      return { agent, sandbox };
+      return { agent: agent as SessionAgent, sandbox, ownRules: undefined as string | undefined };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       trace.event("end", { status: "error", error: message });
@@ -229,12 +254,13 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const first = await build(firstModel, firstTraceDir, opts.checkpoints ? id : undefined);
   const sandbox = first.sandbox;
   // The full interface shows this in its status line instead.
-  if (sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err("ah: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
+  if (!first.ownRules && sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err("ah: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
   if (resumed) first.agent.messages.push(...resumed.messages);
 
   const session: Session = {
     id,
     agent: first.agent,
+    ownRules: first.ownRules,
     model: firstModel,
     cwd,
     traceDir: firstTraceDir,
@@ -253,6 +279,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       midLine = false;
     },
     withInstructions: (task) => {
+      // Claude Code reads the project's instruction files itself.
+      if (session.ownRules) return task;
       const instructions = projectInstructions(cwd, homeDir());
       return instructions ? `${instructions}\n\n${task}` : task;
     },
@@ -261,9 +289,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       const next = await build(model ?? session.model, traceDir, checkpointsFor);
       if (messages) next.agent.messages.push(...messages);
       session.agent = next.agent;
+      session.ownRules = next.ownRules;
       session.model = model ?? session.model;
       session.traceDir = traceDir;
     },
   };
+  live = session;
   return use(session);
 }

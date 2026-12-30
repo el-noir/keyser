@@ -1,6 +1,5 @@
 // The terminal interface: a transcript that fills as the agent works, a composer at the bottom, and a status line.
 import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component } from "@earendil-works/pi-tui";
-import type { Agent } from "@agent-harness/core/agent.ts";
 import type { Summary } from "@agent-harness/core/trace.ts";
 import type { Message, ToolCall } from "@agent-harness/core/types.ts";
 import { commandPrefix, isAllowed, needsApproval, nextMode, type ApprovalMode } from "./approvals.ts";
@@ -67,10 +66,10 @@ export function runTui(host: TuiHost): Promise<number> {
   let ticker: ReturnType<typeof setInterval> | undefined;
   let lastCtrlC = 0;
   const always = new Set<string>();
-  const spent = new Map<Agent, Summary>();
+  const spent = new Map<object, Summary>();
   let finish: (code: number) => void = () => {};
 
-  const status = new Footer(() => ({ model: session.model, mode, sandboxed: session.commandsSandboxed, folder: session.cwd, branch, usage: spent.size ? usageLine([...spent.values()]) : "" }));
+  const status = new Footer(() => ({ model: session.model, mode, sandboxed: session.commandsSandboxed, folder: session.cwd, branch, ownRules: session.ownRules, usage: spent.size ? usageLine([...spent.values()]) : "" }));
   tail = [editor, status];
   const setTail = (next: Component[]) => {
     for (const c of tail) tui.removeChild(c);
@@ -256,7 +255,7 @@ export function runTui(host: TuiHost): Promise<number> {
     },
     mode: () => mode,
     setMode: (next) => {
-      mode = next;
+      mode = session.approvals = next;
       refresh();
     },
     setFresh: (value) => {
@@ -287,7 +286,7 @@ export function runTui(host: TuiHost): Promise<number> {
     if (text.startsWith("/")) return void command(text);
     if (busy) {
       session.agent.steer(text);
-      return showUser(text, "(the agent sees this before its next step)");
+      return showUser(text, session.agent.steerHint ?? "(the agent sees this before its next step)");
     }
     void send(text);
   };
@@ -312,7 +311,7 @@ export function runTui(host: TuiHost): Promise<number> {
       return { consume: true };
     }
     if (matchesKey(data, "shift+tab")) {
-      mode = nextMode(mode);
+      mode = session.approvals = nextMode(mode);
       refresh();
       return { consume: true };
     }
@@ -325,7 +324,7 @@ export function runTui(host: TuiHost): Promise<number> {
 
   return new Promise<number>((resolve) => {
     finish = resolve;
-    const safety = mode === "full-auto" ? yellow("never asks before acting") : session.commandsSandboxed ? "commands run in a sandbox" : mode === "ask" ? "asks before every change" : "asks before each command";
+    const safety = session.ownRules ? `${session.ownRules} apply` : mode === "full-auto" ? yellow("never asks before acting") : session.commandsSandboxed ? "commands run in a sandbox" : mode === "ask" ? "asks before every change" : "asks before each command";
     tui.addChild(new Spacer(1));
     tui.addChild(welcome({ version: host.version, model: session.model, folder: shortPath(session.cwd), branch, safety }));
     if (host.resumedTitle) {
