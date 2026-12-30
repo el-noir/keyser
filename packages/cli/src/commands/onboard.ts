@@ -6,7 +6,7 @@ import { loadProviders, resolveCredentials, saveKey, type ProviderEntry } from "
 import { modeChoices } from "@agent-harness/tui/approvals.ts";
 import { setMotion, wantsMotion } from "@agent-harness/tui/motion.ts";
 import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
-import { bold, dim } from "@agent-harness/tui/theme.ts";
+import { bold, dim, setTheme } from "@agent-harness/tui/theme.ts";
 import { BACK, Wizard } from "@agent-harness/tui/wizard.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, CLAUDE_CODE_MODELS, claudeCodeStatus } from "../claudecode.ts";
 import { loadSettings, saveUserSetting } from "../config/settings.ts";
@@ -85,6 +85,7 @@ export interface SetupResult {
 /** The setup screen. `offerTask` is false for a plain `keyser setup`, which does not open a session afterwards. */
 export async function onboard(offerTask: boolean): Promise<SetupResult> {
   setMotion(wantsMotion(process.env, true, loadSettings(process.cwd()).values.animations !== "off"));
+  setTheme(loadSettings(process.cwd()).values.theme);
   const providers = loadProviders();
   const steps = offerTask ? STEPS : STEPS.slice(0, -1);
   const w = new Wizard(steps);

@@ -1,10 +1,10 @@
 // One tool call in the transcript: what the agent did, the change as a diff for edits, what a command printed, and
 // the first lines of the error when it failed.
 import { pulse } from "./motion.ts";
-import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
 import type { ToolResult } from "@agent-harness/core/types.ts";
-import { spread } from "./panel.ts";
-import { bold, cyan, dim, green, red } from "./theme.ts";
+import { pad, spread } from "./panel.ts";
+import { bold, cyan, dim, green, red, underline } from "./theme.ts";
 
 /** Most lines of a diff, an output or an error shown before the rest is summarised. */
 const MAX_LINES = 12;
@@ -75,6 +75,68 @@ export function diffLines(name: string, input: Record<string, unknown>): { sign:
   return [];
 }
 
+export type DiffStyle = "auto" | "split" | "inline";
+let diffStyle: DiffStyle = "auto";
+/** How an edit is drawn: old beside new, old above new, or beside when the window is wide enough. */
+export const setDiffStyle = (style: DiffStyle): void => {
+  diffStyle = style;
+};
+/** The narrowest card that still shows an edit as two columns. */
+const SPLIT_FROM = 96;
+
+/** Where two lines differ: how many characters they share at the start and at the end. */
+export function sharedEnds(a: string, b: string): [start: number, end: number] {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  return [start, end];
+}
+
+/** One side of a changed line, with the part that differs from its partner underlined. */
+function marked(text: string, other: string | undefined, width: number, colour: (text: string) => string): string {
+  const flat = text.replace(/\t/g, "  ");
+  if (other === undefined || visibleWidth(flat) > width || flat.length !== [...flat].length) return colour(truncateToWidth(flat, width));
+  const [start, end] = sharedEnds(flat, other.replace(/\t/g, "  "));
+  const middle = flat.slice(start, flat.length - end);
+  // Lines with nothing in common are not worth marking: the whole line is the change.
+  if (!middle || start + end < 4) return colour(flat);
+  return `${colour(flat.slice(0, start))}${colour(bold(underline(middle)))}${colour(flat.slice(flat.length - end))}`;
+}
+
+/** An edit as rows: old beside new when `split`, old above new otherwise. Lines that pair up show where they differ. */
+export function editRows(input: Record<string, unknown>, width: number, split: boolean): string[] {
+  const lines = (text: unknown) => (typeof text === "string" && text ? text.replace(/\n$/, "").split("\n") : []);
+  const before = lines(input.old);
+  const after = lines(input.new);
+  const paired = before.length === after.length;
+  // A line that is the same on both sides is context, not a change: it is drawn faint and without a sign.
+  const same = (i: number) => paired && before[i] === after[i];
+  const quiet = (line: string, room: number) => dim(`  ${truncateToWidth(line.replace(/\t/g, "  "), room)}`);
+  if (!split) {
+    if (paired && before.some((_, i) => same(i))) {
+      // Old and new line by line, so the lines they share are shown once.
+      return before.flatMap((line, i) => (same(i) ? [quiet(line, width - 2)] : [`${red("-")} ${marked(line, after[i], width - 2, red)}`, `${green("+")} ${marked(after[i]!, line, width - 2, green)}`]));
+    }
+    return [
+      ...before.map((line, i) => `${red("-")} ${marked(line, paired ? after[i] : undefined, width - 2, red)}`),
+      ...after.map((line, i) => `${green("+")} ${marked(line, paired ? before[i] : undefined, width - 2, green)}`),
+    ];
+  }
+  const column = Math.floor((width - 3) / 2);
+  const rows: string[] = [];
+  for (let i = 0; i < Math.max(before.length, after.length); i++) {
+    if (same(i)) {
+      rows.push(`${pad(quiet(before[i]!, column - 2), column)} ${dim("│")} ${quiet(after[i]!, column - 2)}`);
+      continue;
+    }
+    const left = before[i] === undefined ? "" : `${red("-")} ${marked(before[i]!, paired ? after[i] : undefined, column - 2, red)}`;
+    const right = after[i] === undefined ? "" : `${green("+")} ${marked(after[i]!, paired ? before[i] : undefined, column - 2, green)}`;
+    rows.push(`${pad(left, column)} ${dim("│")} ${right}`);
+  }
+  return rows;
+}
+
 function clip<T>(rows: T[], max: number, more: (hidden: number) => T): T[] {
   return rows.length <= max ? rows : [...rows.slice(0, max), more(rows.length - max)];
 }
@@ -87,7 +149,7 @@ export class ToolCard implements Component {
   private started = Date.now();
   private took = 0;
 
-  constructor(readonly name: string, private input: Record<string, unknown>) {}
+  constructor(readonly name: string, readonly input: Record<string, unknown>) {}
 
   finish(result: ToolResult): void {
     this.result = result;
@@ -111,6 +173,7 @@ export class ToolCard implements Component {
     const diff = diffLines(this.name, this.input);
     const added = diff.filter((d) => d.sign === "+").length;
     const removed = diff.length - added;
+    if (this.name === "todo") return "";
     if (diff.length) return [added ? green(`+${added}`) : "", removed ? red(`-${removed}`) : ""].filter(Boolean).join(" ");
     if (!this.result || this.result.isError) return "";
     if (this.name === "bash") return dim(seconds(this.took));
@@ -132,7 +195,11 @@ export class ToolCard implements Component {
     if (this.name === "todo") {
       for (const row of clip(todoRows(this.input.items).map((s) => (s.mark === "x" ? dim(fit(`✓ ${s.text}`)) : s.mark === "~" ? bold(fit(`▸ ${s.text}`)) : fit(`○ ${s.text}`))), 20, (n) => dim(`… ${n} more steps`))) gutter(row);
     }
-    for (const row of clip(diffLines(this.name, this.input).map((d) => (d.sign === "+" ? green : red)(fit(`${d.sign} ${d.text}`))), MAX_LINES, (n) => dim(`… ${n} more lines`))) gutter(row);
+    // Side by side only helps when both sides can be read whole; a long line is better off with the full width.
+    const widest = diffLines(this.name, this.input).reduce((n, d) => Math.max(n, visibleWidth(d.text.replace(/\t/g, "  "))), 0);
+    const split = diffStyle === "split" || (diffStyle === "auto" && room >= SPLIT_FROM && widest <= Math.floor((body - 3) / 2) - 2);
+    const diff = this.name === "edit" ? editRows(this.input, body, split) : diffLines(this.name, this.input).map((d) => green(fit(`${d.sign} ${d.text}`)));
+    for (const row of clip(diff, MAX_LINES, (n) => dim(`… ${n} more lines`))) gutter(row);
     if (this.result?.isError) {
       for (const row of clip(this.result.output.trim().split("\n"), MAX_LINES, (n) => `… ${n} more lines`)) gutter(red(fit(row)));
     } else if (this.result && this.name === "bash" && this.result.output.trim()) {

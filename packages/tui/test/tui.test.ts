@@ -613,3 +613,57 @@ test("setup is one screen: answers stay above the question, and going back takes
   expect(t.drawn()).toContain("14 characters");
   w.finish(["done"]);
 });
+
+test("an edit is drawn old beside new when asked, with shared lines faint and the changed part marked", async () => {
+  const { editRows, sharedEnds } = await import("../src/toolcard.ts");
+  const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+  expect(sharedEnds("sum += i.price;", "sum += i.price * i.qty;")).toEqual([14, 1]);
+  const input = { old: "let sum = 0;\nsum += i.price;", new: "let sum = 0;\nsum += i.price * i.qty;" };
+  const split = editRows(input, 70, true);
+  expect(split.map(strip)).toEqual([`  let sum = 0;${" ".repeat(19)} │   let sum = 0;`, `- sum += i.price;${" ".repeat(16)} │ + sum += i.price * i.qty;`]);
+  // Only the part that differs is underlined.
+  expect(split[1]).toContain("\x1b[4m * i.qty\x1b[24m");
+  expect(editRows(input, 70, false).map(strip)).toEqual(["  let sum = 0;", "- sum += i.price;", "+ sum += i.price * i.qty;"]);
+  // Sides of different lengths are not paired: all of the old, then all of the new.
+  expect(editRows({ old: "a", new: "b\nc" }, 40, false).map(strip)).toEqual(["- a", "+ b", "+ c"]);
+});
+
+test("the task panel lists changed files, the plan and the proof, and stays out of the way until there is something", async () => {
+  const { TaskPanel } = await import("../src/taskpanel.ts");
+  const { ProofMeter } = await import("../src/proofmeter.ts");
+  const strip = (rows: string[]) => rows.map((s) => s.replace(/\x1b\[[0-9;]*m/g, "").trimEnd());
+  setMotion(false, {}, "linux");
+  const meter = new ProofMeter();
+  const panel = new TaskPanel(meter, () => "1.5k in · 200 out");
+  expect(panel.render(100)).toEqual([]);
+  meter.saw("bash", true);
+  // With nothing changed yet, only the proof line shows.
+  expect(strip(panel.render(100))).toEqual(["   proof  ◆ failed first ─ ◇ changed ─ ◇ passes after"]);
+  panel.saw("todo", { items: "[x] look\n[~] fix it\n[ ] test" }, false);
+  panel.saw("edit", { path: "cart.js", old: "a", new: "b\nc" }, false);
+  panel.saw("write", { path: "new.js", content: "x\ny\n" }, false);
+  panel.saw("edit", { path: "bad.js", old: "a", new: "b" }, true);
+  meter.saw("edit", false);
+  const rows = strip(panel.render(100)).join("\n");
+  expect(rows).toContain("Files   ~ cart.js +2 -1 · + new.js +2");
+  expect(rows).not.toContain("bad.js");
+  expect(rows).toContain("1 of 3 · fix it");
+  expect(rows).toContain("Proof   ◆ failed first ─ ◆ changed ─ ◇ passes after");
+  expect(rows).toContain("Used    1.5k in · 200 out");
+  // Off, and in a narrow window, it is the proof line alone.
+  expect(panel.render(50)).toHaveLength(1);
+  panel.mode = "off";
+  expect(panel.render(100)).toHaveLength(1);
+});
+
+test("a named theme brings its own colours where the terminal shows full colour, and falls back where it does not", async () => {
+  const { accent, green, setTheme, theme } = await import("../src/theme.ts");
+  expect(setTheme("ember", { COLORTERM: "truecolor" })).toBe("ember");
+  expect(accent("x")).toBe("\x1b[38;2;254;128;25mx\x1b[39m");
+  expect(setTheme("ember", {})).toBe("terminal");
+  expect(accent("x")).toBe("\x1b[36mx\x1b[39m");
+  expect(setTheme("mono", {})).toBe("mono");
+  expect(green("x")).toBe("x");
+  expect(setTheme(undefined, {})).toBe("terminal");
+  expect(theme()).toBe("terminal");
+});

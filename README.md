@@ -68,8 +68,13 @@ has a way back, and a wrong key or a failed test says what to do next.
 
 ![First-time setup, from the provider to the first finished task](docs/images/onboarding.gif)
 
+On a longer task, a panel gathers the files changed, the plan and the proof, and edits are drawn old beside new
+with the changed part of each line marked. `/theme` changes the colours.
+
+![A task with a plan: the edit old beside new, and the task panel above the typing box](docs/images/layout.gif)
+
 The pictures are the program's real output with a stand-in model behind it. Colours follow your terminal's own
-palette. [The session](docs/session.md) describes every key and command.
+palette unless you pick a theme. [The session](docs/session.md) describes every key and command.
 
 ## Layout
 

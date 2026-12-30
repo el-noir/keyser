@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Themes: `/theme` and the `theme` setting choose between your terminal's own colours, `night`, `ember`, `ocean`,
+  `daylight` and `mono`.
+- Edits are drawn old beside new when the window is wide enough, with the changed part of each line marked. The
+  `diff` setting fixes it to `split` or `inline`.
+- A task panel above the typing box shows the files changed, the plan, the proof and what the session has used
+  while the agent works. The `panel` setting turns it on, off or back to auto.
 - First-time setup is one screen with a rail of steps, a way back from every step, a key that is checked before
   it is saved, failures explained by what to do next, and a first task to start on.
 - Windows: commands now run with a write-restricted token, so they can write only in the project folder and

@@ -24,14 +24,21 @@ export interface Settings {
   lsp?: "on" | "off";
   /** Whether the interface moves: the spinner, the light on the working line, the welcome card arriving. On unless set to "off". */
   animations?: "on" | "off";
+  /** The colours of the interface: "terminal" (the default) follows the terminal's own palette. */
+  theme?: string;
+  /** How an edit is drawn: old beside new ("split"), old above new ("inline"), or beside when the window is wide ("auto"). */
+  diff?: "auto" | "split" | "inline";
+  /** The panel of files, plan and proof while the agent works: "auto" shows it once there is something in it. */
+  panel?: "auto" | "on" | "off";
 }
 
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "web", "lsp", "animations", "budget"] as const;
+export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "web", "lsp", "animations", "budget", "theme", "diff", "panel"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
+export const THEME_NAMES = ["terminal", "night", "ember", "ocean", "daylight", "mono"];
 
 type Env = Record<string, string | undefined>;
 
@@ -88,6 +95,15 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "animations") {
       if (value !== "on" && value !== "off") throw new Error(`${where}: "animations" must be on or off.`);
       out.animations = value;
+    } else if (key === "theme") {
+      if (typeof value !== "string" || !THEME_NAMES.includes(value)) throw new Error(`${where}: "theme" must be one of ${THEME_NAMES.join(", ")}.`);
+      out.theme = value;
+    } else if (key === "diff") {
+      if (value !== "auto" && value !== "split" && value !== "inline") throw new Error(`${where}: "diff" must be auto, split or inline.`);
+      out.diff = value;
+    } else if (key === "panel") {
+      if (value !== "auto" && value !== "on" && value !== "off") throw new Error(`${where}: "panel" must be auto, on or off.`);
+      out.panel = value;
     } else {
       throw new Error(`${where}: unknown setting "${key}". Known settings: ${SETTING_KEYS.join(", ")}.`);
     }
