@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/el-noir/keyser/main/schemas/mcp.schema.json",
   "mcpServers": {
     "files": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."] },
     "tracker": { "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer ${TRACKER_TOKEN}" } }

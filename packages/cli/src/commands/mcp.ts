@@ -105,11 +105,8 @@ export async function mcp(args: string[], version: string): Promise<number> {
 export function skills(): number {
   const dirs = skillDirs(process.cwd());
   const found = loadSkills(dirs);
-  if (!found.length) {
-    out("No skills yet. A skill is a folder with a SKILL.md that starts with:\n\n---\nname: release-notes\ndescription: How we write release notes\n---\n\nPut it in one of:");
-    for (const dir of [...dirs].reverse()) out(`  ${dir}`);
-    return 0;
-  }
-  for (const skill of found) out(`${skill.name}: ${skill.description}\n  ${skill.dir}`);
+  for (const skill of found) out(`${skill.name}: ${skill.description}\n  ${skill.dir || "comes with keyser"}`);
+  out("\nA skill is a folder with a SKILL.md that starts with a name and a description. One of yours with the same name replaces one that comes with keyser. Put it in one of:");
+  for (const dir of [...dirs].reverse()) out(`  ${dir}`);
   return 0;
 }

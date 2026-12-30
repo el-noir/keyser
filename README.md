@@ -91,9 +91,13 @@ palette unless you pick a theme. [The session](docs/guides/session.md) describes
 | [`packages/cli/`](packages/cli) | The `keyser` command, one file per command |
 | [`profiles/`](profiles) | Model families and providers as data. A new model or endpoint is usually a JSON change |
 | [`themes/`](themes) | The colours of the named themes, one file each |
+| [`skills/`](skills) | The skills that come inside every copy of Keyser: code review, debugging, commit messages, release notes, security review. Add one with a Markdown file |
+| [`schemas/`](schemas) | JSON schemas for the settings, MCP and provider files, so an editor completes and checks them |
 | [`assets/`](assets) | The logo, and the pictures and clips shown here |
 | [`docs/`](docs) | [Index](docs/README.md), [architecture](docs/architecture/overview.md), [releasing](docs/reference/releasing.md), and user docs: [quickstart](docs/guides/quickstart.md), [providers](docs/guides/providers.md), [settings](docs/reference/settings.md), [sandbox](docs/reference/sandbox.md), [the web](docs/guides/web.md), [questions, task lists and background commands](docs/guides/work.md), [MCP servers and skills](docs/guides/mcp.md), [the browser](docs/guides/browser.md), [proof, undo and replay](docs/guides/proof.md), [security testing](docs/guides/security-testing.md), [code checks and helpers](docs/guides/code.md) |
 | [`examples/`](examples) | Settings, providers, MCP servers, a skill, project instructions and a CI job to copy. Each is loaded by a test |
+| [`tests/`](tests) | Tests that run the real `keyser` command the way a person does, with a stand-in model |
+| [`docker/`](docker) | A container image that gives Keyser one project folder and nothing else of your machine |
 | [`scripts/`](scripts) | Source install, the release build and the engine's line budget |
 
 Dependencies point one way: `core` imports nothing from the other packages, and `cli` is the only place that wires
