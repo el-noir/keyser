@@ -1,0 +1,132 @@
+// Anthropic Messages API through the official SDK. The SDK owns retries, credentials and stream assembly.
+import Anthropic from "@anthropic-ai/sdk";
+import type { Profile } from "../profile.ts";
+import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall } from "../types.ts";
+
+type Block = Record<string, unknown> & { type: string };
+type WireMessage = { role: "user" | "assistant"; content: Block[] };
+
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+
+/** Canonical history to wire messages. Consecutive user-side entries merge into one user message, tool results first. */
+export function toAnthropicMessages(messages: Message[]): WireMessage[] {
+  const out: WireMessage[] = [];
+  const pushUser = (blocks: Block[]) => {
+    const last = out[out.length - 1];
+    if (last?.role === "user") last.content.push(...blocks);
+    else out.push({ role: "user", content: blocks });
+  };
+  for (const m of messages) {
+    if (m.role === "user") {
+      pushUser([{ type: "text", text: m.text }]);
+    } else if (m.role === "tool") {
+      pushUser(m.results.map((r) => ({ type: "tool_result", tool_use_id: r.id, content: r.output, is_error: r.isError })));
+    } else if (m.raw?.wire === "anthropic") {
+      out.push({ role: "assistant", content: m.raw.content as Block[] });
+    } else {
+      const blocks: Block[] = [];
+      if (m.text) blocks.push({ type: "text", text: m.text });
+      for (const c of m.toolCalls) blocks.push({ type: "tool_use", id: c.id, name: c.name, input: c.input });
+      out.push({ role: "assistant", content: blocks });
+    }
+  }
+  return out;
+}
+
+const STOP: Record<string, StopReason> = {
+  end_turn: "end",
+  stop_sequence: "end",
+  tool_use: "tool_use",
+  max_tokens: "max_tokens",
+  pause_turn: "pause",
+  server_timeout: "pause",
+  refusal: "refusal",
+};
+
+export function buildAnthropicBody(model: string, profile: Profile, req: ModelRequest): Record<string, unknown> {
+  const a = profile.anthropic ?? {};
+  const body: Record<string, unknown> = {
+    model,
+    max_tokens: profile.maxOutputTokens,
+    system: req.system,
+    tools: req.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.schema,
+      ...(a.eagerToolStreaming ? { eager_input_streaming: true } : {}),
+    })),
+    messages: toAnthropicMessages(req.messages),
+    // Caches the whole prefix up to the newest block. The prefix never changes, so every later call reads it.
+    cache_control: { type: "ephemeral" },
+  };
+  if (a.adaptiveThinking) body.thinking = { type: "adaptive" };
+  if (profile.effort) body.output_config = { effort: profile.effort };
+  if (a.fallbacks) {
+    body.betas = [FALLBACK_BETA];
+    body.fallbacks = a.fallbacks === "default" ? "default" : a.fallbacks.map((m) => ({ model: m }));
+  }
+  return body;
+}
+
+export class AnthropicProvider implements Provider {
+  private client: Anthropic;
+
+  constructor(private model: string, private profile: Profile, opts: { baseUrl?: string; apiKey?: string } = {}) {
+    this.client = new Anthropic({
+      ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
+      ...(opts.baseUrl ? { baseURL: opts.baseUrl } : {}),
+      maxRetries: 4,
+    });
+  }
+
+  async complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse> {
+    const body = buildAnthropicBody(this.model, this.profile, req);
+    const useBeta = Array.isArray(body.betas);
+    try {
+      // The body is built as plain data from the profile, so it is cast at this one boundary.
+      const onText = opts.onText;
+      let finalMessage: Promise<unknown>;
+      if (useBeta) {
+        const stream = this.client.beta.messages.stream(body as never, { signal: opts.signal });
+        if (onText) stream.on("text", (delta) => onText(delta));
+        finalMessage = stream.finalMessage();
+      } else {
+        const stream = this.client.messages.stream(body as never, { signal: opts.signal });
+        if (onText) stream.on("text", (delta) => onText(delta));
+        finalMessage = stream.finalMessage();
+      }
+      const final = (await finalMessage) as {
+        content: Block[];
+        stop_reason: string | null;
+        stop_details?: { category?: string | null; explanation?: string | null } | null;
+        model: string;
+        usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+      };
+      const stopName = final.stop_reason ?? "end_turn";
+      const stop = STOP[stopName];
+      if (!stop) throw new ProviderError(`The model stopped with "${stopName}"`, undefined, false);
+      const toolCalls: ToolCall[] = final.content
+        .filter((b) => b.type === "tool_use")
+        .map((b) => ({ id: String(b.id), name: String(b.name), input: (b.input ?? {}) as Record<string, unknown> }));
+      const text = final.content.filter((b) => b.type === "text").map((b) => String(b.text)).join("");
+      return {
+        message: { role: "assistant", text, toolCalls, raw: { wire: "anthropic", content: final.content } },
+        stop,
+        model: final.model,
+        usage: {
+          input: final.usage.input_tokens,
+          output: final.usage.output_tokens,
+          cacheRead: final.usage.cache_read_input_tokens ?? 0,
+          cacheWrite: final.usage.cache_creation_input_tokens ?? 0,
+        },
+        ...(final.stop_details?.category ? { detail: `refusal category: ${final.stop_details.category}` } : {}),
+      };
+    } catch (err) {
+      if (err instanceof ProviderError) throw err;
+      if (err instanceof Anthropic.AuthenticationError) throw new ProviderError("Anthropic rejected the credentials. Run `ant auth login` or set ANTHROPIC_API_KEY.", 401);
+      if (err instanceof Anthropic.RateLimitError) throw new ProviderError(`Rate limited after retries: ${err.message}`, 429, true);
+      if (err instanceof Anthropic.APIError) throw new ProviderError(`Anthropic API error ${err.status ?? ""}: ${err.message}`, err.status, (err.status ?? 0) >= 500);
+      throw err;
+    }
+  }
+}

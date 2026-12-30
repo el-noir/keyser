@@ -1,0 +1,21 @@
+{
+  "id": "openai-compatible",
+  "match": [
+    "*"
+  ],
+  "wire": "openai",
+  "maxOutputTokens": 16000,
+  "openai": {
+    "maxTokensParam": "max_tokens"
+  },
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "search",
+    "bash"
+  ],
+  "toolOutputCap": 16000,
+  "bashTimeoutSec": 120,
+  "bashMaxTimeoutSec": 1800
+}

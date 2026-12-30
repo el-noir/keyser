@@ -1,0 +1,117 @@
+// Google Gemini generateContent over fetch (streaming).
+import type { Profile } from "../profile.ts";
+import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
+import { streamSse } from "./http.ts";
+
+type Part = Record<string, unknown>;
+type Content = { role: "user" | "model"; parts: Part[] };
+
+export function toGoogleContents(messages: Message[]): Content[] {
+  const out: Content[] = [];
+  const pushUser = (parts: Part[]) => {
+    const last = out[out.length - 1];
+    if (last?.role === "user") last.parts.push(...parts);
+    else out.push({ role: "user", parts });
+  };
+  for (const m of messages) {
+    if (m.role === "user") {
+      pushUser([{ text: m.text }]);
+    } else if (m.role === "tool") {
+      pushUser(m.results.map((r) => ({ functionResponse: { name: r.name, response: r.isError ? { error: r.output } : { output: r.output } } })));
+    } else if (m.raw?.wire === "google") {
+      out.push({ role: "model", parts: m.raw.content as Part[] });
+    } else {
+      const parts: Part[] = [];
+      if (m.text) parts.push({ text: m.text });
+      for (const c of m.toolCalls) parts.push({ functionCall: { name: c.name, args: c.input } });
+      out.push({ role: "model", parts });
+    }
+  }
+  return out;
+}
+
+export function buildGoogleBody(profile: Profile, req: ModelRequest): Record<string, unknown> {
+  return {
+    systemInstruction: { parts: [{ text: req.system }] },
+    tools: [
+      {
+        functionDeclarations: req.tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          // Gemini takes an OpenAPI subset that has no additionalProperties.
+          parameters: { type: "object", properties: t.schema.properties, required: t.schema.required },
+        })),
+      },
+    ],
+    contents: toGoogleContents(req.messages),
+    generationConfig: { maxOutputTokens: profile.maxOutputTokens, ...(profile.google?.extraGenerationConfig ?? {}) },
+  };
+}
+
+const STOP: Record<string, StopReason> = { STOP: "end", MAX_TOKENS: "max_tokens", SAFETY: "refusal", PROHIBITED_CONTENT: "refusal", RECITATION: "refusal", BLOCKLIST: "refusal", SPII: "refusal" };
+
+interface Chunk {
+  candidates?: { content?: { parts?: Part[] }; finishReason?: string }[];
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number };
+  modelVersion?: string;
+  promptFeedback?: { blockReason?: string };
+  error?: { message?: string };
+}
+
+export class GoogleProvider implements Provider {
+  constructor(private model: string, private profile: Profile, private opts: { baseUrl: string; apiKey?: string; backoffMs?: number }) {}
+
+  async complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse> {
+    const parts: Part[] = [];
+    let finish: string | undefined;
+    let model = this.model;
+    let usage: Usage = zeroUsage();
+    let blocked: string | undefined;
+    await streamSse(
+      {
+        url: `${this.opts.baseUrl.replace(/\/$/, "")}/models/${encodeURIComponent(this.model)}:streamGenerateContent?alt=sse`,
+        headers: this.opts.apiKey ? { "x-goog-api-key": this.opts.apiKey } : {},
+        body: buildGoogleBody(this.profile, req),
+        signal: opts.signal,
+        backoffMs: this.opts.backoffMs,
+      },
+      (data) => {
+        const chunk = data as Chunk;
+        if (chunk.error) throw new ProviderError(`Gemini error: ${chunk.error.message ?? JSON.stringify(chunk.error)}`);
+        if (chunk.modelVersion) model = chunk.modelVersion;
+        if (chunk.promptFeedback?.blockReason) blocked = chunk.promptFeedback.blockReason;
+        const u = chunk.usageMetadata;
+        if (u) {
+          const cached = u.cachedContentTokenCount ?? 0;
+          usage = { input: (u.promptTokenCount ?? 0) - cached, output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0), cacheRead: cached, cacheWrite: 0 };
+        }
+        const cand = chunk.candidates?.[0];
+        if (!cand) return;
+        for (const part of cand.content?.parts ?? []) {
+          const last = parts[parts.length - 1];
+          // Merge plain text deltas so the replayed turn stays compact. Parts carrying anything else are kept whole.
+          const plain = (p: Part | undefined) => p !== undefined && typeof p.text === "string" && Object.keys(p).length === 1;
+          if (plain(part) && plain(last)) last!.text = String(last!.text) + String(part.text);
+          else parts.push({ ...part });
+          if (typeof part.text === "string" && !part.thought) opts.onText?.(part.text);
+        }
+        if (cand.finishReason) finish = cand.finishReason;
+      },
+    );
+    if (blocked) {
+      return { message: { role: "assistant", text: "", toolCalls: [] }, stop: "refusal", usage, model, detail: `blocked: ${blocked}` };
+    }
+    if (!finish) throw new ProviderError("The Gemini stream ended without a finish reason", undefined, true);
+    const toolCalls: ToolCall[] = [];
+    let text = "";
+    parts.forEach((p, i) => {
+      const fc = p.functionCall as { name?: string; args?: Record<string, unknown>; id?: string } | undefined;
+      if (fc) toolCalls.push({ id: fc.id ?? `call_${Date.now()}_${i}`, name: fc.name ?? "", input: fc.args ?? {} });
+      else if (typeof p.text === "string" && !p.thought) text += p.text;
+    });
+    let stop = STOP[finish];
+    if (!stop) throw new ProviderError(`Gemini stopped with "${finish}"`);
+    if (stop === "end" && toolCalls.length) stop = "tool_use";
+    return { message: { role: "assistant", text, toolCalls, raw: { wire: "google", content: parts } }, stop, usage, model };
+  }
+}

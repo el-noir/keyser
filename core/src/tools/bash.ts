@@ -1,0 +1,141 @@
+// bash: every command has a timeout, no stdin, and bounded output. A hung command cannot hang the run.
+import { spawn } from "node:child_process";
+import { closeSync, openSync, writeSync } from "node:fs";
+import { ToolError, type Tool } from "./types.ts";
+import { spillPath } from "./output.ts";
+
+export interface ExecResult {
+  output: string;
+  exitCode: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  ms: number;
+}
+
+export interface ExecOptions {
+  cwd: string;
+  timeoutMs: number;
+  /** Characters of output kept in memory: half from the start, half from the end. */
+  cap: number;
+  spillDir: string;
+  signal?: AbortSignal;
+}
+
+const KILL_GRACE_MS = 2000;
+const PIPE_GRACE_MS = 300;
+
+export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const child = spawn("bash", ["-c", command], {
+      cwd: opts.cwd,
+      // Own process group, so a timeout kills the command and everything it started.
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, CI: "1", TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", DEBIAN_FRONTEND: "noninteractive" },
+    });
+
+    const half = Math.floor(opts.cap / 2);
+    let head = "";
+    let tail = "";
+    let total = 0;
+    // Synchronous writes, so the file is complete the moment the result names it.
+    let spill: number | undefined;
+    let spillFile: string | undefined;
+    const onChunk = (chunk: Buffer) => {
+      const text = chunk.toString("utf8");
+      total += text.length;
+      if (spill === undefined && total > opts.cap) {
+        spillFile = spillPath(opts.spillDir, "bash");
+        spill = openSync(spillFile, "w");
+        writeSync(spill, head + tail);
+      }
+      if (spill !== undefined) writeSync(spill, text);
+      if (head.length < half) {
+        const take = text.slice(0, half - head.length);
+        head += take;
+        tail += text.slice(take.length);
+      } else {
+        tail += text;
+      }
+      if (tail.length > half * 2) tail = tail.slice(-half);
+    };
+    child.stdout.on("data", onChunk);
+    child.stderr.on("data", onChunk);
+
+    let timedOut = false;
+    let settled = false;
+    const killGroup = (sig: NodeJS.Signals) => {
+      try {
+        if (child.pid) process.kill(-child.pid, sig);
+      } catch {
+        // Already gone.
+      }
+    };
+    const terminate = () => {
+      killGroup("SIGTERM");
+      setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref();
+    };
+    const timer = setTimeout(() => { timedOut = true; terminate(); }, opts.timeoutMs);
+    const onAbort = () => terminate();
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+
+    const finish = (exitCode: number | null, signal: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      if (spill !== undefined) closeSync(spill);
+      if (opts.signal?.aborted) return reject(opts.signal.reason ?? new Error("aborted"));
+      if (tail.length > half) tail = tail.slice(-half);
+      const omitted = total - head.length - tail.length;
+      const output = omitted > 0
+        ? `${head}\n\n[... ${omitted} characters omitted. Full output: ${spillFile} (use read with offset, or search) ...]\n${tail}`
+        : head + tail;
+      resolve({ output, exitCode, signal, timedOut, ms: Date.now() - started });
+    };
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      settled = true;
+      reject(new ToolError(`Could not start bash: ${err.message}`));
+    });
+    // Resolve on process exit, not on pipe close: a background child that keeps the pipes open must not hold the turn.
+    child.on("exit", (code, sig) => setTimeout(() => finish(code, sig), PIPE_GRACE_MS));
+    child.on("close", (code, sig) => finish(code, sig));
+  });
+}
+
+export const bashTool: Tool = {
+  readOnly: false,
+  spec: {
+    name: "bash",
+    description:
+      "Run a bash command in the working directory. No stdin: use non-interactive flags. Each call is a fresh shell. Commands are killed at the timeout; start long-lived servers in the background with `nohup ... > log 2>&1 &`.",
+    schema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "The command to run" },
+        timeout_sec: { type: "integer", description: "Timeout in seconds. Raise it for slow builds and test suites" },
+      },
+      required: ["command"],
+      additionalProperties: false,
+    },
+  },
+  async run(input, ctx) {
+    const { bashTimeoutSec, bashMaxTimeoutSec, toolOutputCap } = ctx.profile;
+    const timeoutSec = Math.min(bashMaxTimeoutSec, Math.max(1, Number(input.timeout_sec ?? bashTimeoutSec)));
+    const r = await exec(String(input.command), { cwd: ctx.cwd, timeoutMs: timeoutSec * 1000, cap: toolOutputCap - 300, spillDir: ctx.spillDir, signal: ctx.signal });
+    const body = r.output.trimEnd();
+    if (r.timedOut) {
+      throw new ToolError(
+        `${body}\n\n[Timed out after ${timeoutSec}s and was killed. If it needs longer, pass a larger timeout_sec (max ${bashMaxTimeoutSec}). If it waits for input or never exits, run it differently.]`.trimStart(),
+      );
+    }
+    if (r.exitCode === 0) return body;
+    const status = r.exitCode === null ? `killed by ${r.signal}` : `exit code ${r.exitCode}`;
+    throw new ToolError(`${body}\n\n[${status}]`.trimStart());
+  },
+};

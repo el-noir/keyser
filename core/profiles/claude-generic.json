@@ -1,0 +1,23 @@
+{
+  "id": "claude-generic",
+  "match": [
+    "claude-*"
+  ],
+  "wire": "anthropic",
+  "anthropic": {
+    "adaptiveThinking": false,
+    "fallbacks": false,
+    "eagerToolStreaming": false
+  },
+  "maxOutputTokens": 64000,
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "search",
+    "bash"
+  ],
+  "toolOutputCap": 16000,
+  "bashTimeoutSec": 120,
+  "bashMaxTimeoutSec": 1800
+}

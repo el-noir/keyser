@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Launcher: runs the CLI with the Bun that install.sh set up, or one already on PATH.
+set -euo pipefail
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+core="$(cd "$(dirname "$src")/.." && pwd)"
+if [ -x "$core/.bun/bin/bun" ]; then
+  bun="$core/.bun/bin/bun"
+elif command -v bun >/dev/null 2>&1; then
+  bun="bun"
+else
+  echo "ah: Bun is not installed. Run: bash $core/install.sh" >&2
+  exit 127
+fi
+exec "$bun" "$core/src/cli.ts" "$@"

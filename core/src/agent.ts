@@ -1,0 +1,180 @@
+// The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
+import { costOf, type Profile } from "./profile.ts";
+import { executeCalls, type Tool } from "./tools/index.ts";
+import { nullTrace, summarize, type RunStatus, type Summary, type Trace } from "./trace.ts";
+import { addUsage, zeroUsage, type Message, type ModelResponse, type Provider, type ToolResult, type Usage } from "./types.ts";
+
+export interface AgentOptions {
+  provider: Provider;
+  profile: Profile;
+  /** Model name as the user gave it, for the trace. */
+  model: string;
+  system: string;
+  tools: Tool[];
+  cwd: string;
+  spillDir: string;
+  trace?: Trace;
+  /** Most model calls in one run. */
+  maxTurns?: number;
+  maxCostUsd?: number;
+  signal?: AbortSignal;
+  onText?: (delta: string) => void;
+  onToolCall?: (name: string, input: Record<string, unknown>) => void;
+  onToolResult?: (result: ToolResult) => void;
+}
+
+export interface RunResult {
+  status: RunStatus;
+  /** The model's final reply. */
+  text: string;
+  summary: Summary;
+  error?: string;
+}
+
+const CUT_OFF_TEXT = "Your reply was cut off at the output limit. Continue exactly where you stopped.";
+const CUT_OFF_CALL = "This call was not run: your reply hit the output limit before the turn was complete. Send the call again. If the input was large, split the work into smaller calls.";
+/** Cut-off turns in a row before the run gives up, so a model that cannot fit its answer does not loop forever. */
+const MAX_CUT_OFFS = 3;
+
+export class Agent {
+  /** The conversation. Entries are only ever appended. */
+  readonly messages: Message[] = [];
+  private steering: string[] = [];
+  private usage: Usage = zeroUsage();
+  private turns = 0;
+  private activeMs = 0;
+  private trace: Trace;
+
+  constructor(private opts: AgentOptions) {
+    this.trace = opts.trace ?? nullTrace;
+    this.trace.event("session", {
+      model: opts.model,
+      profile: opts.profile.id,
+      cwd: opts.cwd,
+      system: opts.system,
+      tools: opts.tools.map((t) => t.spec),
+    });
+  }
+
+  /** Queue a message for the model. It is delivered before the next model call, without interrupting a running tool. */
+  steer(text: string): void {
+    this.steering.push(text);
+  }
+
+  private cost(): number | undefined {
+    return costOf(this.usage, this.opts.profile);
+  }
+
+  private summary(status: RunStatus, startedAt: number, error?: string): Summary {
+    return summarize(this.opts.model, status, this.turns, this.usage, this.cost(), this.activeMs + Date.now() - startedAt, error);
+  }
+
+  private drainSteering(): void {
+    for (const text of this.steering.splice(0)) {
+      this.messages.push({ role: "user", text });
+      this.trace.event("user", { text, steering: true });
+    }
+  }
+
+  /** Runs one task to completion. Call again on the same agent to continue the conversation. */
+  async run(task: string): Promise<RunResult> {
+    const { opts, trace } = this;
+    const startedAt = Date.now();
+    const maxTurns = opts.maxTurns ?? 200;
+    let turnsThisRun = 0;
+    let cutOffs = 0;
+    let lastText = "";
+
+    const end = (status: RunStatus, error?: string): RunResult => {
+      const summary = this.summary(status, startedAt, error);
+      this.activeMs = summary.duration_ms;
+      trace.event("end", { status, ...(error ? { error } : {}) });
+      trace.summary(summary);
+      return { status, text: lastText, summary, ...(error ? { error } : {}) };
+    };
+
+    this.messages.push({ role: "user", text: task });
+    trace.event("user", { text: task });
+    trace.summary(this.summary("running", startedAt));
+
+    try {
+      for (;;) {
+        if (opts.signal?.aborted) return end("aborted");
+        if (turnsThisRun >= maxTurns) return end("max_turns");
+        const cost = this.cost();
+        if (opts.maxCostUsd !== undefined && cost !== undefined && cost >= opts.maxCostUsd) return end("max_cost");
+        this.drainSteering();
+
+        const callStarted = Date.now();
+        let response: ModelResponse;
+        try {
+          response = await opts.provider.complete(
+            { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
+            { signal: opts.signal, onText: opts.onText },
+          );
+        } catch (err) {
+          if (opts.signal?.aborted) return end("aborted");
+          throw err;
+        }
+        this.turns++;
+        turnsThisRun++;
+        this.usage = addUsage(this.usage, response.usage);
+        this.messages.push(response.message);
+        if (response.message.text) lastText = response.message.text;
+        trace.event("model", {
+          turn: this.turns,
+          ms: Date.now() - callStarted,
+          stop: response.stop,
+          model: response.model,
+          usage: response.usage,
+          text: response.message.text,
+          tool_calls: response.message.toolCalls,
+          ...(response.detail ? { detail: response.detail } : {}),
+        });
+        trace.summary(this.summary("running", startedAt));
+
+        const calls = response.message.toolCalls;
+        switch (response.stop) {
+          case "refusal":
+            return end("refusal", response.detail);
+          case "pause":
+            // The provider paused a long turn. Sending the conversation back as it is resumes it.
+            continue;
+          case "max_tokens": {
+            if (++cutOffs > MAX_CUT_OFFS) return end("error", `The model hit its output limit ${cutOffs} turns in a row.`);
+            // A tool call in a cut-off turn may be incomplete, so none of them run. Each still gets a result, as the wire requires.
+            if (calls.length) this.pushResults(calls.map((c) => ({ id: c.id, name: c.name, output: CUT_OFF_CALL, isError: true })), 0);
+            else this.messages.push({ role: "user", text: CUT_OFF_TEXT });
+            continue;
+          }
+          case "end":
+          case "tool_use":
+            break;
+        }
+        cutOffs = 0;
+
+        if (calls.length === 0) {
+          // The model is done, unless the user queued something while it worked.
+          if (this.steering.length) continue;
+          return end("done");
+        }
+
+        for (const c of calls) opts.onToolCall?.(c.name, c.input);
+        const toolsStarted = Date.now();
+        const results = await executeCalls(calls, opts.tools, { cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, signal: opts.signal });
+        this.pushResults(results, Date.now() - toolsStarted);
+      }
+    } catch (err) {
+      if (opts.signal?.aborted) return end("aborted");
+      return end("error", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private pushResults(results: ToolResult[], ms: number): void {
+    this.messages.push({ role: "tool", results });
+    for (const r of results) {
+      this.trace.event("tool", { turn: this.turns, id: r.id, name: r.name, is_error: r.isError, output: r.output, batch_ms: ms });
+      this.opts.onToolResult?.(r);
+    }
+  }
+}
