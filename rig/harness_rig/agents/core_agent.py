@@ -87,6 +87,12 @@ class CoreAgent(BaseInstalledAgent):
 
     @override
     async def install(self, environment: BaseEnvironment) -> None:
+        # The contract promises bash and curl. Bare task images often lack curl.
+        # A failure here is not fatal: install.sh fails by itself if it needs them.
+        try:
+            await self.ensure_system_dependencies(environment, ("bash", "curl"))
+        except Exception as exc:  # no package manager, or no network
+            self.logger.warning(f"could not install bash and curl for the core agent: {exc}")
         await self.exec_as_root(
             environment,
             command=f"mkdir -p {REMOTE_CORE} && chmod -R a+rwX /opt/agent-harness",

@@ -17,7 +17,8 @@ bash /opt/agent-harness/core/install.sh
 After it exits 0, `/opt/agent-harness/core/bin/ah` must be executable.
 
 - The container is a task image, often a bare Debian or Ubuntu. Assume only
-  `bash` and `curl`. `install.sh` must fetch anything else (for example Bun).
+  `bash`, `curl` and `tar`. The rig installs `bash` and `curl` first when the
+  image lacks them. `install.sh` must fetch anything else (for example Bun).
 - It must not need a private repository, a login or a prompt.
 - It should finish in under 5 minutes. Install time is recorded separately and
   does not count against the agent.
