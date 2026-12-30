@@ -4,8 +4,7 @@ A small, measured coding agent for the terminal, and the rig that scores it.
 
 ```sh
 bash scripts/install-from-source.sh
-packages/cli/bin/ah login anthropic
-packages/cli/bin/ah run --model anthropic/claude-opus-5-6 --prompt "Fix the failing test in src/parser"
+packages/cli/bin/ah          # the first run asks for a provider, a key and a default model, then opens a session
 ```
 
 Start with the [quickstart](docs/quickstart.md).
@@ -16,7 +15,7 @@ Start with the [quickstart](docs/quickstart.md).
 | --- | --- |
 | [`packages/core/`](packages/core) | The engine: loop, tools, providers, model profiles, sandbox, trace. No terminal code |
 | [`packages/cli/`](packages/cli) | The `ah` command, one file per command |
-| [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [sandbox](docs/sandbox.md) |
+| [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md) |
 | [`scripts/`](scripts) | Source install and the engine's line budget |
 | [`rig/`](rig) | The measuring rig: task sets, baseline agents, scoring report |
 

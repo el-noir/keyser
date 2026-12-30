@@ -1,19 +1,34 @@
-// The help text and the error that prints it.
+// The help text and the error that points to it.
 export class UsageError extends Error {}
 
-export const USAGE = `Usage:
-  ah run  --model <provider>/<model> (--prompt-file <path> | --prompt <text>) [options]
-  ah chat --model <provider>/<model> [options]
-  ah login <provider>         Save an API key (read from stdin), or sign in with ChatGPT (ah login chatgpt)
+export const USAGE = `ah, a coding agent for your terminal.
+
+Start working:
+  ah                          Open a session in this folder (asks a few setup questions the first time)
+  ah "fix the failing test"   Open a session with a first message
+  ah -c                       Continue the last session in this folder
+  ah -r                       Pick an earlier session to resume
+  ah -p "explain this file"   Answer once and exit, for scripts
+  ah run --prompt-file <path> The same from a file; never asks, never reads stdin
+
+Set up:
+  ah setup                    Pick a provider, sign in, and choose a default model
+  ah login <provider>         Save an API key, or sign in with ChatGPT (ah login chatgpt)
   ah logout <provider>        Remove a saved key
   ah providers                List providers and whether each has a key
+  ah models [provider]        List the models a provider serves
+  ah init                     Write AGENTS.md for this project
+  ah config                   Show every setting and the file that set it
+  ah config set <name> <val>  Change a setting: model, sandbox
+  ah doctor                   Check the install and say how to fix what is wrong
   ah --version                Print the version
 
 Options:
-  --model <provider>/<model>  See \`ah providers\` for the provider names
+  --model <provider>/<model>  Use this model instead of your default
   --prompt-file <path>        File holding the task
   --prompt, -p <text>         The task as text
-  --trace-dir <dir>           Where summary.json and events.jsonl go (default ~/.agent-harness/traces/<time>)
+  --session <id>              Resume the session whose id starts with this
+  --trace-dir <dir>           Where summary.json and events.jsonl go (default ~/.ah/traces/<time>)
   --max-turns <n>             Most model calls (default 200)
   --max-cost <usd>            Stop when the known cost reaches this
   --cwd <dir>                 Working directory (default: current)

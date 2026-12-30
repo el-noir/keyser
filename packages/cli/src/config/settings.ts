@@ -1,0 +1,97 @@
+// Settings: what the user chose once so they need not type it again. A flag wins, then an environment variable, then the
+// project's files, then the user's own file.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { projectRoot } from "@agent-harness/core/prompt.ts";
+import { homeDir } from "@agent-harness/core/providers/registry.ts";
+import type { SandboxMode } from "@agent-harness/core/sandbox.ts";
+
+export interface Settings {
+  /** The default model, as <provider>/<model>. */
+  model?: string;
+  sandbox?: SandboxMode;
+}
+
+export const SETTING_KEYS = ["model", "sandbox"] as const;
+export type SettingKey = (typeof SETTING_KEYS)[number];
+const SANDBOX_MODES = ["auto", "on", "off"];
+
+type Env = Record<string, string | undefined>;
+
+export interface LoadedSettings {
+  values: Settings;
+  /** Where each value came from: a file path or an environment variable. */
+  sources: Partial<Record<SettingKey, string>>;
+  warnings: string[];
+  /** Every file that was looked at, in the order they apply, whether or not it exists. */
+  files: string[];
+}
+
+export const userSettingsFile = (env: Env = process.env) => join(homeDir(env), "config.json");
+
+function readSettings(path: string): Settings {
+  if (!existsSync(path)) return {};
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(path, "utf8"));
+  } catch (err) {
+    throw new Error(`${path} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data)) throw new Error(`${path} must hold a JSON object.`);
+  return validate(data as Record<string, unknown>, path);
+}
+
+function validate(data: Record<string, unknown>, where: string): Settings {
+  const out: Settings = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (key === "model") {
+      if (typeof value !== "string" || !/^[^/\s]+\/\S+$/.test(value)) throw new Error(`${where}: "model" must be <provider>/<model>.`);
+      out.model = value;
+    } else if (key === "sandbox") {
+      if (typeof value !== "string" || !SANDBOX_MODES.includes(value)) throw new Error(`${where}: "sandbox" must be auto, on or off.`);
+      out.sandbox = value as SandboxMode;
+    } else {
+      throw new Error(`${where}: unknown setting "${key}". Known settings: ${SETTING_KEYS.join(", ")}.`);
+    }
+  }
+  return out;
+}
+
+export function loadSettings(cwd: string, env: Env = process.env): LoadedSettings {
+  const userFile = userSettingsFile(env);
+  const projectDir = join(projectRoot(cwd), ".ah");
+  // In the home folder the two are the same place, and the user's file must keep its full say.
+  const projectFiles = projectDir === homeDir(env) ? [] : [join(projectDir, "config.json"), join(projectDir, "config.local.json")];
+  const loaded: LoadedSettings = { values: {}, sources: {}, warnings: [], files: [userFile, ...projectFiles] };
+  const apply = (settings: Settings, source: string) => {
+    for (const key of SETTING_KEYS) {
+      if (settings[key] === undefined) continue;
+      (loaded.values as Record<string, string>)[key] = settings[key];
+      loaded.sources[key] = source;
+    }
+  };
+  apply(readSettings(userFile), userFile);
+  for (const file of projectFiles) {
+    const settings = readSettings(file);
+    // A repository you cloned must not be able to switch your sandbox off. It may only make it stricter.
+    if (settings.sandbox && settings.sandbox !== "on") {
+      loaded.warnings.push(`${file} sets sandbox to "${settings.sandbox}", which is ignored: a project file may only set it to "on". Use --sandbox or your own ${userFile}.`);
+      delete settings.sandbox;
+    }
+    apply(settings, file);
+  }
+  if (env.AH_MODEL) apply(validate({ model: env.AH_MODEL }, "AH_MODEL"), "AH_MODEL");
+  return loaded;
+}
+
+/** Writes one setting to the user's own file. `undefined` removes it. */
+export function saveUserSetting(key: SettingKey, value: string | undefined, env: Env = process.env): string {
+  const path = userSettingsFile(env);
+  const current = readSettings(path) as Record<string, string | undefined>;
+  if (value === undefined) delete current[key];
+  else current[key] = value;
+  validate(current, path);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, JSON.stringify(current, null, 2) + "\n");
+  return path;
+}

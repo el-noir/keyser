@@ -1,5 +1,5 @@
 // Which providers exist, and where each one's key comes from. Providers are data: the built-in list in providers.json,
-// plus the user's own in ~/.agent-harness/providers.json. Saved keys live in ~/.agent-harness/auth.json.
+// plus the user's own in ~/.ah/providers.json. Saved keys live in ~/.ah/auth.json.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,7 +19,7 @@ export interface ProviderEntry {
 
 type Env = Record<string, string | undefined>;
 
-export const homeDir = (env: Env = process.env) => env.AH_HOME ?? join(homedir(), ".agent-harness");
+export const homeDir = (env: Env = process.env) => env.AH_HOME ?? join(homedir(), ".ah");
 
 const builtinFile = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "providers.json");
 

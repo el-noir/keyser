@@ -9,50 +9,60 @@ installer, install it from source.
 git clone https://github.com/el-noir/agent-harness.git
 cd agent-harness
 bash scripts/install-from-source.sh          # fetches Bun if it is missing, installs dependencies
-ln -s "$PWD/packages/cli/bin/ah" ~/.local/bin/ah   # optional: puts ah on your PATH
+mkdir -p ~/.local/bin && ln -s "$PWD/packages/cli/bin/ah" ~/.local/bin/ah
 ah --version
 ```
 
 The script needs only `bash`, `curl` and `tar`. It keeps its own copy of Bun in `.bun/` inside the repository and
-changes nothing else on your machine.
+changes nothing else on your machine. If `ah` is not found, add `~/.local/bin` to your `PATH`.
 
-## Give it a key
-
-```sh
-ah login anthropic        # paste the key when asked; it is saved readable only by you
-ah providers              # lists every provider and whether it has a key
-```
-
-An environment variable such as `ANTHROPIC_API_KEY` works too. [Providers](providers.md) lists every provider,
-how to add your own, and how to sign in with a ChatGPT plan.
-
-## Run a task
+## First run
 
 ```sh
 cd your-project
-ah run --model anthropic/claude-opus-5-6 --prompt "Fix the failing test in src/parser"
-ah run --model openrouter/deepseek/deepseek-v4-flash --prompt-file task.md --max-turns 50
-ah chat --model anthropic/claude-opus-5-6     # interactive, one line per message
+ah
 ```
 
-`ah run` is headless: it never asks a question and never reads stdin. The streamed reply and tool calls go to
-stderr, and the final reply alone goes to stdout. It exits 0 whenever the agent stopped on its own (finished,
-hit the turn limit, or was refused), 1 when the harness itself failed, and 2 on bad arguments.
+The first time, `ah` asks four things and then opens a session:
 
-`ah --help` lists every flag. If the project has an `AGENTS.md` or `CLAUDE.md`, the agent reads it first.
+1. **Which provider.** Providers that already work come first: a key in your environment, or Ollama or LM Studio
+   running on this machine.
+2. **The key or sign-in**, only if it is missing. What you paste is not shown, and it is saved readable only by you.
+3. **Which model** is your default, from the list the provider serves.
+4. **A test request**, so a wrong key or model name shows up now and not in the middle of a task.
+
+Run `ah setup` to change any of it later.
+
+## Every day
+
+| Command | What it does |
+| --- | --- |
+| `ah` | Open a session in this folder |
+| `ah "fix the failing test"` | Open a session with a first message |
+| `ah -c` | Continue the last session in this folder |
+| `ah -r` | Pick an earlier session to resume |
+| `ah -p "explain this file"` | Answer once and exit. The reply alone goes to stdout, so it works in scripts |
+| `ah init` | Have the agent write `AGENTS.md` for this project |
+| `ah doctor` | Check the install and say how to fix what is wrong |
+
+Inside a session, `/help` lists the commands and `/exit` leaves. Sessions are saved as you go.
+
+`--model <provider>/<model>` uses another model for one run. `ah --help` lists every flag.
+
+## Project instructions
+
+The agent reads these before the first message, in this order, so the nearest file has the last word:
+
+1. `~/.ah/AGENTS.md`, your own instructions for every project.
+2. `AGENTS.md`, or else `CLAUDE.md`, in each folder from the repository root down to where you started `ah`.
 
 ## What keeps it safe
 
 Commands run in a sandbox by default: the agent can read your files, write only inside the project folder, and has
-no network. [Sandbox](sandbox.md) explains the flags.
+no network. [Sandbox](sandbox.md) explains the flags. A project's own settings can make the sandbox stricter and can
+never switch it off. See [Settings](settings.md).
 
-## Where things are kept
+## When something is wrong
 
-| Path | What it holds |
-| --- | --- |
-| `~/.agent-harness/auth.json` | Keys saved by `ah login` |
-| `~/.agent-harness/chatgpt.json` | The ChatGPT sign-in |
-| `~/.agent-harness/providers.json` | Your own providers |
-| `~/.agent-harness/traces/` | One folder per run: token counts, cost and every step |
-
-Set `AH_HOME` to keep them somewhere else.
+`ah doctor` checks the settings folder, your default model, the provider's key with a real request, and the
+sandbox, and prints a fix beside each problem. `ah doctor --offline` skips the request.

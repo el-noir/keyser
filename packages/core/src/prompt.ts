@@ -1,7 +1,7 @@
 // The system prompt. It is built once per session and never rewritten, so the provider's prompt cache always hits.
 // Keep it small: every token here is paid on every model call.
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { Profile } from "./profile.ts";
 
 const BASE = `You are a coding agent working in a terminal on the user's machine. You finish the task by using your tools, without asking for confirmation.
@@ -25,15 +25,39 @@ export function buildSystemPrompt(profile: Profile, cwd: string, sandboxNote = "
 const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
 const MAX_INSTRUCTION_CHARS = 8000;
 
-/** Project instructions travel with the first user message, not the system prompt, so the cached prefix is the same for every project. */
-export function projectInstructions(cwd: string): string {
+/** The folder that holds `.git`, looking upward from `cwd`. Without one, `cwd` itself. */
+export function projectRoot(cwd: string): string {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return cwd;
+  }
+}
+
+function instructionFile(dir: string, label: (name: string) => string): string {
   for (const name of INSTRUCTION_FILES) {
-    const path = join(cwd, name);
+    const path = join(dir, name);
     if (!existsSync(path)) continue;
     const text = readFileSync(path, "utf8").trim();
     if (!text) continue;
-    const body = text.length > MAX_INSTRUCTION_CHARS ? text.slice(0, MAX_INSTRUCTION_CHARS) + `\n[truncated; read ${name} for the rest]` : text;
-    return `<project-instructions file="${name}">\n${body}\n</project-instructions>`;
+    const body = text.length > MAX_INSTRUCTION_CHARS ? text.slice(0, MAX_INSTRUCTION_CHARS) + `\n[truncated; read ${label(name)} for the rest]` : text;
+    return `<project-instructions file="${label(name)}">\n${body}\n</project-instructions>`;
   }
   return "";
+}
+
+/**
+ * The user's own instructions (`home`, usually ~/.ah), then one file per folder from the project root down to `cwd`, so the
+ * nearest file is read last. They travel with the first user message, not the system prompt, so the cached prefix is the
+ * same for every project.
+ */
+export function projectInstructions(cwd: string, home?: string): string {
+  const dirs: string[] = [];
+  const root = projectRoot(cwd);
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    dirs.unshift(dir);
+    if (dir === root || dirname(dir) === dir) break;
+  }
+  const parts = dirs.filter((dir) => dir !== home).map((dir) => instructionFile(dir, (name) => relative(cwd, join(dir, name))));
+  if (home) parts.unshift(instructionFile(home, (name) => `~/.ah/${name}`));
+  return parts.filter(Boolean).join("\n\n");
 }

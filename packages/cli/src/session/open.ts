@@ -1,6 +1,5 @@
-// Everything `ah run` and `ah chat` share: the flags, the provider, the sandbox, the agent and its trace.
+// Everything `ah run` and the interactive session share: the flags, the settings, the provider, the sandbox, the agent and its trace.
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent } from "@agent-harness/core/agent.ts";
@@ -8,19 +7,28 @@ import { accessToken } from "@agent-harness/core/auth/chatgpt.ts";
 import { loadBuiltinProfiles, parseProfile } from "@agent-harness/core/profile.ts";
 import { buildSystemPrompt, projectInstructions } from "@agent-harness/core/prompt.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
-import { loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
+import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
 import { createSandbox, describeSandbox, type SandboxMode } from "@agent-harness/core/sandbox.ts";
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
 import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
 import { zeroUsage } from "@agent-harness/core/types.ts";
-import { UsageError } from "./usage.ts";
+import { loadSettings } from "../config/settings.ts";
+import { UsageError } from "../usage.ts";
+import { listSessions, type SavedSession } from "./store.ts";
 
 export interface Session {
   agent: Agent;
+  /** The model in use, as <provider>/<model>. */
+  model: string;
+  cwd: string;
   traceDir: string;
   quiet: boolean;
-  /** The task given with --prompt-file or --prompt, if any. */
+  /** The task given with --prompt-file, --prompt or as plain words, if any. */
   task: string | undefined;
+  /** The saved session being continued, when -c, -r or --session was given. */
+  resumed: SavedSession | undefined;
+  /** One line on how commands are confined, for the session header. */
+  sandboxNote: string;
   /** Writes progress to stderr unless --quiet was given. */
   err: (text: string) => void;
   /** Ends a streamed line that has no newline yet. */
@@ -30,10 +38,14 @@ export interface Session {
 }
 
 /** Parses the flags, builds the agent, and hands it to `use`. A failure anywhere still leaves an error summary in the trace directory. */
-export async function withSession(args: string[], use: (session: Session) => Promise<number>): Promise<number> {
-  const { values } = parseArgs({
+export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>): Promise<number> {
+  const { values, positionals } = parseArgs({
     args,
+    allowPositionals: true,
     options: {
+      continue: { type: "boolean", short: "c", default: false },
+      resume: { type: "boolean", short: "r", default: false },
+      session: { type: "string" },
       model: { type: "string" },
       "prompt-file": { type: "string" },
       prompt: { type: "string", short: "p" },
@@ -43,22 +55,37 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       cwd: { type: "string" },
       profile: { type: "string" },
       "base-url": { type: "string" },
-      sandbox: { type: "string", default: "auto" },
+      sandbox: { type: "string" },
       "allow-net": { type: "boolean", default: false },
       "allow-write": { type: "string", multiple: true },
       quiet: { type: "boolean", default: false },
     },
   });
-  if (!values.model) throw new UsageError("--model is required.");
   const cwd = resolve(values.cwd ?? process.cwd());
-  const traceDir = resolve(values["trace-dir"] ?? join(homedir(), ".agent-harness", "traces", new Date().toISOString().replace(/[:.]/g, "-")));
+  const settings = loadSettings(cwd);
+  for (const warning of settings.warnings) process.stderr.write(`ah: ${warning}\n`);
+
+  let resumed: SavedSession | undefined;
+  if (values.continue || values.resume || values.session) {
+    const saved = listSessions(cwd);
+    if (values.session) resumed = saved.find((s) => s.id.startsWith(values.session!));
+    else if (values.continue) resumed = saved[0];
+    else resumed = await pick?.(saved);
+    if (!resumed) throw new UsageError(values.session ? `No saved session here starts with "${values.session}".` : saved.length ? "No session was picked." : `No saved sessions for ${cwd}.`);
+  }
+
+  // A resumed session keeps its model unless another is asked for: the saved turns were written for that model's provider.
+  const model = values.model ?? resumed?.model ?? settings.values.model;
+  if (!model) throw new UsageError("No model is chosen yet. Run `ah setup` to pick one, or pass --model <provider>/<model>.");
+  const sandboxMode = values.sandbox ?? settings.values.sandbox ?? "auto";
+  const traceDir = resolve(values["trace-dir"] ?? join(homeDir(), "traces", new Date().toISOString().replace(/[:.]/g, "-")));
   const trace = new FileTrace(traceDir);
   const startedAt = Date.now();
 
   // From here on a failure is the harness's own, and the trace directory must still say so.
   try {
     const override = values.profile ? parseProfile(readFileSync(values.profile, "utf8"), values.profile) : undefined;
-    const target = resolveModel(values.model, loadBuiltinProfiles(), loadProviders(), override);
+    const target = resolveModel(model, loadBuiltinProfiles(), loadProviders(), override);
     const numberFlag = (name: "max-turns" | "max-cost") => {
       if (values[name] === undefined) return undefined;
       const n = Number(values[name]);
@@ -88,9 +115,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
 
     const quiet = values.quiet;
     const err = (s: string) => { if (!quiet) process.stderr.write(s); };
-    if (!["auto", "on", "off"].includes(values.sandbox)) throw new UsageError("--sandbox must be auto, on or off.");
+    if (!["auto", "on", "off"].includes(sandboxMode)) throw new UsageError("--sandbox must be auto, on or off.");
     const sandbox = createSandbox({
-      mode: values.sandbox as SandboxMode,
+      mode: sandboxMode as SandboxMode,
       cwd,
       allowNet: values["allow-net"],
       extraWritable: [traceDir, ...(values["allow-write"] ?? []).map((d) => resolve(d))],
@@ -100,7 +127,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     const agent = new Agent({
       provider,
       profile: target.profile,
-      model: values.model,
+      model,
       system: buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)),
       tools: toolsFor(target.profile),
       cwd,
@@ -119,25 +146,31 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       onToolResult: (r) => { if (r.isError) err(`  ! ${r.output.split("\n")[0]?.slice(0, 160)}\n`); },
     });
 
+    if (resumed) agent.messages.push(...resumed.messages);
+
     return await use({
       agent,
+      model,
+      cwd,
       traceDir,
       quiet,
-      task: values["prompt-file"] ? readFileSync(values["prompt-file"], "utf8") : values.prompt,
+      task: values["prompt-file"] ? readFileSync(values["prompt-file"], "utf8") : (values.prompt ?? (positionals.length ? positionals.join(" ") : undefined)),
+      resumed,
+      sandboxNote: !sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : `sandbox on${sandbox.allowNet ? ", network allowed" : ", no network"}`,
       err,
       endLine: () => {
         if (midLine) err("\n");
         midLine = false;
       },
       withInstructions: (task) => {
-        const instructions = projectInstructions(cwd);
+        const instructions = projectInstructions(cwd, homeDir());
         return instructions ? `${instructions}\n\n${task}` : task;
       },
     });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     trace.event("end", { status: "error", error: message });
-    trace.summary(summarize(values.model, "error", 0, zeroUsage(), undefined, Date.now() - startedAt, message));
+    trace.summary(summarize(model, "error", 0, zeroUsage(), undefined, Date.now() - startedAt, message));
     throw e;
   }
 }
