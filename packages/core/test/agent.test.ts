@@ -188,3 +188,11 @@ describe("approval and interrupting", () => {
   });
 });
 
+
+test("a note queued before the next message reaches the model ahead of it", async () => {
+  // Sent while a run was being interrupted, or left by an undo: it was said first, so it must be read first.
+  const { agent, provider } = make([{ text: "ok" }]);
+  agent.steer("also keep the old name");
+  await agent.run("now rename the function");
+  expect(provider.requests[0]!.messages.map((m) => (m.role === "user" ? m.text : m.role))).toEqual(["also keep the old name", "now rename the function"]);
+});

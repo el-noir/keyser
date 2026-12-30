@@ -100,7 +100,7 @@ test("ah login search saves a key read from input, and ah providers shows where 
   proc.stdin.end();
   expect(await proc.exited).toBe(0);
   expect(keyedSearch({ AH_HOME: home })).toEqual([{ service: "brave", key: "my-brave-key", from: "saved" }]);
-  expect((await ah(["providers"], home, { AH_HOME: home })).stdout).toContain("web search   Brave Search, key saved by ah login search");
+  expect((await ah(["providers"], home, { AH_HOME: home })).stdout).toMatch(/web search\s+Brave Search, key saved by ah login search/);
   expect((await ah(["logout", "search"], home, { AH_HOME: home })).code).toBe(0);
   expect(keyedSearch({ AH_HOME: home })).toEqual([]);
   expect((await ah(["login", "search", "bing"], home, { AH_HOME: home })).stderr).toContain('no search service "bing"');

@@ -1,11 +1,12 @@
 // `ah providers`, `ah login` and `ah logout`: saved keys and the ChatGPT and Claude sign-ins.
 import { loadSession, login, logout, planUsageGranted } from "@agent-harness/core/auth/chatgpt.ts";
 import { loadSession as loadClaudeSession, login as claudeLogin, logout as claudeLogout } from "@agent-harness/core/auth/claude.ts";
-import { loadProviders, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
+import { loadProviders, loadSavedKeys, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_NOTICE, claudeCodeSignIn, claudeCodeSignOut, claudeCodeStatus, findClaude, installCommand, runInstaller } from "../claudecode.ts";
 import { SEARCH_SERVICES } from "@agent-harness/tools/web/search.ts";
 import { pickOne } from "@agent-harness/tui/prompt.ts";
 import { ask, askHidden, interactive } from "../input.ts";
+import { listModels } from "../models.ts";
 import { keyedSearch, searchKeyName } from "../session/tools.ts";
 import { UsageError } from "../usage.ts";
 
@@ -61,9 +62,10 @@ export async function accounts(command: "providers" | "login" | "logout", name: 
   const providers = loadProviders();
   if (name === "search" && command !== "providers") return searchAccount(command, extra);
   if (command === "providers") {
-    for (const [id, entry] of Object.entries(providers)) process.stdout.write(`${id.padEnd(12)} ${entry.wire.padEnd(10)} ${providerStatus(id, entry).text}\n`);
-    process.stdout.write(`${CLAUDE_CODE.padEnd(12)} ${"claude".padEnd(10)} ${claudeCodeStatus().text}\n`);
-    process.stdout.write(`\nweb search   ${searchStatus()}\n`);
+    const wide = Math.max(...Object.keys(providers).map((id) => id.length), CLAUDE_CODE.length);
+    for (const [id, entry] of Object.entries(providers)) process.stdout.write(`${id.padEnd(wide)} ${entry.wire.padEnd(10)} ${providerStatus(id, entry).text}\n`);
+    process.stdout.write(`${CLAUDE_CODE.padEnd(wide)} ${"claude".padEnd(10)} ${claudeCodeStatus().text}\n`);
+    process.stdout.write(`\n${"web search".padEnd(wide)} ${searchStatus()}\n`);
     return 0;
   }
   // claude-code runs the user's own installed Claude Code; its sign-in is Claude Code's own, started from here.
@@ -86,12 +88,17 @@ export async function accounts(command: "providers" | "login" | "logout", name: 
     return 0;
   }
   if (command === "logout") {
+    if (loadSavedKeys()[name] === undefined) {
+      const fromEnv = entry.keyEnv && process.env[entry.keyEnv];
+      process.stderr.write(`ah has no saved key for ${name}.${fromEnv ? ` The key in use comes from ${entry.keyEnv}, which is set outside ah.` : ""}\n`);
+      return 0;
+    }
     saveKey(name, undefined);
     process.stderr.write(`Removed the saved key for ${name}.\n`);
     return 0;
   }
   if (!entry.keyEnv) throw new UsageError(`${name} needs no key.`);
-  return saveKeyFromInput(name);
+  return saveCheckedKey(name, entry);
 }
 
 /**
@@ -218,14 +225,46 @@ export async function signInWithChatgpt(): Promise<number> {
   return 0;
 }
 
+/**
+ * Saves a provider's key and asks the provider whether it accepts it, so a mistyped or half-pasted key is caught now
+ * and not as a failed first message. A rejected key is removed and asked for again. A provider that cannot be reached
+ * is not a rejected key, so the key stays.
+ */
+export async function saveCheckedKey(name: string, entry: ProviderEntry, tries = 3): Promise<number> {
+  for (let attempt = 1; ; attempt++) {
+    const saved: string[] = [];
+    const code = await saveKeyFromInput(name, name, (line) => saved.push(line));
+    if (code !== 0) return code;
+    const rejected = await keyRejected(name, entry);
+    if (!rejected) {
+      process.stderr.write(saved.join(""));
+      return 0;
+    }
+    saveKey(name, undefined);
+    process.stderr.write(`${name} did not accept that key, so it was not saved. It answered: ${rejected}\n`);
+    if (!interactive() || attempt >= tries) throw new UsageError(`No working key was saved. Check the key where you got it, then run \`ah login ${name}\` again.`);
+  }
+}
+
+/** The provider's own words when it refuses the saved key, or undefined when it accepts it or cannot be asked. */
+async function keyRejected(name: string, entry: ProviderEntry): Promise<string | undefined> {
+  try {
+    await listModels(entry, resolveCredentials(name, entry), 10_000);
+    return undefined;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return /^HTTP 40[13] /.test(message) ? (/"message":\s*"([^"]+)"/.exec(message)?.[1] ?? message.slice(0, 160)) : undefined;
+  }
+}
+
 /** Reads a key without showing it, and saves it. The key comes from input, never from an argument, so it stays out of shell history and process lists. */
-export async function saveKeyFromInput(name: string, shown = name): Promise<number> {
+export async function saveKeyFromInput(name: string, shown = name, say: (line: string) => void = (line) => process.stderr.write(line)): Promise<number> {
   let key = await askHidden(`Paste the API key for ${shown} and press Enter (input is hidden): `);
   // An empty answer in a terminal is usually a stray Enter, so ask again instead of stopping.
   for (let tries = 1; key === "" && interactive() && tries < 3; tries++) {
     key = await askHidden("No key arrived. Paste it and press Enter, or press Ctrl+C to stop: ");
   }
   if (!key) throw new UsageError(`No key was given. Run \`ah login ${name}\` to try again.`);
-  process.stderr.write(`Saved the key for ${shown} in ${saveKey(name, key)}.\n`);
+  say(`Saved the key for ${shown} in ${saveKey(name, key)}.\n`);
   return 0;
 }

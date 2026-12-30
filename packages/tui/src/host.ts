@@ -6,7 +6,7 @@ import type { ApprovalMode } from "./approvals.ts";
 
 export interface HostSession {
   /** The agent in use. The host replaces it when the model or the conversation changes. */
-  agent: Pick<import("@agent-harness/core/agent.ts").Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<import("@agent-harness/core/agent.ts").Agent["undo"]>; steerHint?: string };
+  agent: Pick<import("@agent-harness/core/agent.ts").Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<import("@agent-harness/core/agent.ts").Agent["undo"]>; steerHint?: string; compact?: import("@agent-harness/core/agent.ts").Agent["compact"] };
   /** Set when another program does the work under its own rules, in words for the status line. */
   ownRules: string | undefined;
   model: string;
@@ -31,6 +31,7 @@ export interface HostSession {
     onToolResult: (result: ToolResult) => void;
     approve?: (call: ToolCall) => Promise<true | string>;
     onGate?: (verdict: GateVerdict | "checking") => void;
+    onCompact?: (result: import("@agent-harness/core/agent.ts").CompactResult | "working") => void;
     ask?: (question: string, options: string[]) => Promise<string | undefined>;
   };
   withInstructions: (task: string) => string;
@@ -102,6 +103,8 @@ export interface TuiHost {
   /** The words for a proof check that sent the agent back, and for a reply that was never verified. */
   gateLine: (verdict: GateVerdict) => string;
   unverifiedLine: (reason: NonNullable<GateVerdict["reason"]>) => string;
+  /** The words for a conversation that was summarised to make room. */
+  compactLine?: (result: import("@agent-harness/core/agent.ts").CompactResult) => string;
   /** The task `/init` sends. */
   initPrompt: string;
 }

@@ -13,7 +13,7 @@ import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTIC
 import { nullTrace } from "@agent-harness/core/trace.ts";
 import { ask, choose } from "../input.ts";
 import { effortsFor, listModels } from "../models.ts";
-import { providerStatus, saveKeyFromInput, signInWithChatgpt, signInWithClaude, signInWithClaudeCode } from "./accounts.ts";
+import { providerStatus, saveCheckedKey, signInWithChatgpt, signInWithClaude, signInWithClaudeCode } from "./accounts.ts";
 
 const say = (text: string) => process.stderr.write(text + "\n");
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/;
@@ -106,7 +106,7 @@ export async function setup(): Promise<number> {
     // Nothing to do: the sign-in lives in Claude Code and ah never handles it.
   } else if (!providerStatus(row.id, row.entry).ready) {
     say(rich ? `\n Sign in to ${row.id}.` : `\n2. Sign in to ${row.id}.`);
-    const code = row.entry.auth === "chatgpt" ? await signInWithChatgpt() : row.entry.auth === "claude" ? await signInWithClaude() : await saveKeyFromInput(row.id);
+    const code = row.entry.auth === "chatgpt" ? await signInWithChatgpt() : row.entry.auth === "claude" ? await signInWithClaude() : await saveCheckedKey(row.id, row.entry);
     if (code !== 0) return code;
     if (rich) process.stderr.write(stepDone("Sign-in", "saved"));
   } else if (!rich) {

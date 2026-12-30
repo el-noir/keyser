@@ -1,5 +1,6 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
 import type { CheckpointStore, UndoResult } from "./checkpoint.ts";
+import { COMPACT_REQUEST, COMPACT_SYSTEM, compactedMessage, isOverflow, renderTranscript } from "./compact.ts";
 import type { CompletionGate, GateVerdict } from "./gate.ts";
 import { costOf, type Profile } from "./profile.ts";
 import type { Sandbox } from "./sandbox.ts";
@@ -31,12 +32,27 @@ export interface AgentOptions {
   onText?: (delta: string) => void;
   onToolCall?: (name: string, input: Record<string, unknown>) => void;
   onToolResult?: (result: ToolResult) => void;
+  /** Called when the earlier conversation is about to be summarised to make room, and again with the result. */
+  onCompact?: (result: CompactResult | "working") => void;
   /**
    * Asked before each call to a tool that changes something. Return true to run it, or a sentence saying why not, which
    * the model is shown. Without this every call runs, which is what a headless run needs.
    */
   approve?: (call: ToolCall) => Promise<true | string>;
 }
+
+/** What a compaction did. Token counts are the provider's own where it gave them. */
+export interface CompactResult {
+  /** False when there was too little to summarise or the model returned no notes; the conversation is then unchanged. */
+  done: boolean;
+  /** Tokens the conversation took before, as last reported by the provider. 0 when not known. */
+  before: number;
+  messagesBefore: number;
+  error?: string;
+}
+
+/** The share of the room left for input at which the earlier conversation is summarised. */
+const COMPACT_AT = 0.8;
 
 export interface RunResult {
   status: RunStatus;
@@ -59,6 +75,9 @@ export class Agent {
   private steering: string[] = [];
   private usage: Usage = zeroUsage();
   private turns = 0;
+  /** Tokens the last model call read and wrote: how full the conversation is. */
+  private contextTokens = 0;
+  private compactFailed = false;
   private activeMs = 0;
   private trace: Trace;
 
@@ -95,6 +114,52 @@ export class Agent {
   /** Adds tokens a helper spent on this agent's behalf, so the totals, the cost and the cost limit cover them. */
   charge(usage: Usage): void {
     this.usage = addUsage(this.usage, usage);
+  }
+
+  /**
+   * Replaces the conversation with notes the model writes from it. The request is a fresh one that carries the
+   * conversation as text, so it works whatever the conversation holds and even when it is already too long to send.
+   */
+  async compact(signal?: AbortSignal): Promise<CompactResult> {
+    const { profile, provider } = this.opts;
+    const before = { before: this.contextTokens, messagesBefore: this.messages.length };
+    if (this.messages.length < 2) {
+      this.opts.onCompact?.({ done: false, ...before });
+      return { done: false, ...before };
+    }
+    this.opts.onCompact?.("working");
+    let result: CompactResult;
+    try {
+      // About three characters to a token, and room left for the notes themselves.
+      const budget = Math.max(40_000, ((profile.contextWindow ?? 150_000) - profile.maxOutputTokens) * 3 * 0.7);
+      const response = await provider.complete(
+        { system: COMPACT_SYSTEM, tools: [], messages: [{ role: "user", text: `<transcript>\n${renderTranscript(this.messages, budget)}\n</transcript>\n\n${COMPACT_REQUEST}` }] },
+        { signal: signal ?? this.opts.signal },
+      );
+      this.usage = addUsage(this.usage, response.usage);
+      const notes = response.message.text.trim();
+      if (notes.length < 40) result = { done: false, ...before, error: "the model returned no notes" };
+      else {
+        // The project's own instructions rode in on the first message. They are rules, not history, so they are kept whole.
+        const first = this.messages[0];
+        const rules = first?.role === "user" ? (first.text.match(/<project-instructions[\s\S]*?<\/project-instructions>/g) ?? []) : [];
+        this.messages.splice(0, this.messages.length, { role: "user", text: [...rules, compactedMessage(notes)].join("\n\n") });
+        this.contextTokens = 0;
+        result = { done: true, ...before };
+      }
+    } catch (err) {
+      if ((signal ?? this.opts.signal)?.aborted) throw err;
+      result = { done: false, ...before, error: err instanceof Error ? err.message : String(err) };
+    }
+    this.trace.event("compact", { ...result });
+    this.opts.onCompact?.(result);
+    return result;
+  }
+
+  /** True when the next call would leave too little room, going by what the last one used. */
+  private nearLimit(): boolean {
+    const window = this.opts.profile.contextWindow;
+    return window !== undefined && this.contextTokens > (window - this.opts.profile.maxOutputTokens) * COMPACT_AT;
   }
 
   private cost(): number | undefined {
@@ -136,6 +201,8 @@ export class Agent {
     };
 
     opts.gate?.startRun();
+    // What was queued before this message was typed, such as a note sent during an interrupted run or an undo, comes first.
+    this.drainSteering();
     this.messages.push({ role: "user", text: task });
     trace.event("user", { text: task });
     trace.summary(this.summary("running", startedAt));
@@ -147,14 +214,21 @@ export class Agent {
         const cost = this.cost();
         if (opts.maxCostUsd !== undefined && cost !== undefined && cost >= opts.maxCostUsd) return end("max_cost");
         this.drainSteering();
+        // One failed attempt is not repeated before every step: the provider's own refusal is the next trigger.
+        if (this.nearLimit() && !this.compactFailed) this.compactFailed = !(await this.compact(opts.signal)).done;
 
         const callStarted = Date.now();
         let response: ModelResponse;
+        const ask = () => opts.provider.complete(
+          { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
+          { signal: opts.signal, onText: opts.onText },
+        );
         try {
-          response = await opts.provider.complete(
-            { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
-            { signal: opts.signal, onText: opts.onText },
-          );
+          response = await ask().catch(async (err) => {
+            // Refused as too long, where the size was not known or was guessed too high: summarise and ask once more.
+            if (opts.signal?.aborted || !isOverflow(err) || !(await this.compact(opts.signal)).done) throw err;
+            return ask();
+          });
         } catch (err) {
           if (opts.signal?.aborted) return end("aborted");
           throw err;
@@ -162,6 +236,7 @@ export class Agent {
         this.turns++;
         turnsThisRun++;
         this.usage = addUsage(this.usage, response.usage);
+        this.contextTokens = response.usage.input + response.usage.cacheRead + response.usage.cacheWrite + response.usage.output;
         this.messages.push(response.message);
         if (response.message.text) lastText = response.message.text;
         trace.event("model", {

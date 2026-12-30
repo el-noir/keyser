@@ -31,6 +31,7 @@ You can type while the agent works. A message sent then reaches it before its ne
 | `/mode [ask\|auto-edit\|full-auto]` | Switch the approval mode by name |
 | `/new` | Start a new conversation. The current one stays saved |
 | `/resume` | Continue an earlier conversation from this folder |
+| `/compact` | Summarise the conversation so far, to make room in a long session |
 | `/undo` | Put back the files the agent changed in its last step |
 | `/diff` | Show what has changed in this folder, from git |
 | `/cost` | Show tokens and cost so far |
@@ -86,6 +87,16 @@ the reply carries an "Unverified" warning.
 
 `--gate` turns on a lighter rule with no command: the agent is sent back once if it changed files and then ran nothing,
 or if its last command failed. `--no-gate` turns the check off for one run. It is off unless you set it.
+
+## Long sessions
+
+A model can only read so much at once. When a conversation nears that limit, `ah` has the model write notes on the work
+so far (what you asked, what was done, what was learned, what is next) and carries on from the notes in place of the full
+history. A line in the session says when this happens, and `ah run` does the same. Your project's `AGENTS.md` is kept
+word for word. `/compact` does it on request, which also makes each later step cheaper.
+
+The limit comes from the model's profile (`contextWindow`). For a model whose limit `ah` does not know, the notes are
+written the first time the provider refuses a request as too long, and the request is sent again.
 
 ## Undo
 

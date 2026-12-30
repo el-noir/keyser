@@ -12,6 +12,11 @@ export interface Profile {
   maxOutputTokens: number;
   /** Tool names, in the fixed order they are sent. */
   tools: string[];
+  /**
+   * How many tokens the model can read at once. When a conversation nears it, the earlier part is summarised. Unset
+   * means the size is not known: the conversation is then summarised only once the provider refuses it as too long.
+   */
+  contextWindow?: number;
   /** Largest tool result, in characters, that enters the conversation. The rest spills to a file. */
   toolOutputCap: number;
   bashTimeoutSec: number;

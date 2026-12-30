@@ -55,8 +55,8 @@ describe("checkpoints", () => {
     await t.agent.run("what now?");
     const sent = t.provider.requests[2]!.messages.filter((m) => m.role === "user").map((m) => m.text);
     expect(sent).toHaveLength(3);
-    expect(sent[2]).toContain("The user undid your file changes from turn 1");
-    expect(sent[2]).toContain(`${join(t.cwd, "x.txt")} (restored)`);
+    expect(sent[1]).toContain("The user undid your file changes from turn 1");
+    expect(sent[1]).toContain(`${join(t.cwd, "x.txt")} (restored)`);
   });
 
   test("a failed edit saves nothing, and a deleted file comes back", async () => {

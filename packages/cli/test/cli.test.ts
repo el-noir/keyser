@@ -90,11 +90,15 @@ test("harness failures exit non-zero and still write summary.json", async () => 
 
 test("ah login saves a key that later runs send, and ah logout removes it", async () => {
   const home = tmp();
+  // The key is checked with the provider when it is saved, so groq is pointed at a stand-in that accepts it.
+  const keys = Bun.serve({ port: 0, fetch: () => Response.json({ data: [{ id: "some-model" }] }) });
+  writeFileSync(join(home, "providers.json"), JSON.stringify({ groq: { wire: "openai", baseUrl: `http://127.0.0.1:${keys.port}`, keyEnv: "GROQ_API_KEY" } }));
   const login = Bun.spawn([...AH, "login", "groq"], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { AH_HOME: home }) });
   login.stdin.write("gsk-secret\n");
   login.stdin.end();
   expect(await login.exited).toBe(0);
   expect(await new Response(login.stderr).text()).not.toContain("gsk-secret");
+  keys.stop(true);
 
   const list = await ah(["providers"], home, { AH_HOME: home });
   expect(list.stdout).toMatch(/groq\s+openai\s+key saved by ah login/);

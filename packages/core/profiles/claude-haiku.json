@@ -36,6 +36,7 @@
     "fallbacks": false,
     "eagerToolStreaming": true
   },
+  "contextWindow": 200000,
   "maxOutputTokens": 64000,
   "tools": [
     "read",

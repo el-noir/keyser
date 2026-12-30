@@ -226,6 +226,10 @@ test("reading a page from a new site asks once, and 'always allow' saves the sit
   // Never ask, no sandbox: a command waits once something from the web is in the conversation.
   t.type("\x1b[Z");
   await settle();
+  // Turning asking off here is confirmed first.
+  t.type("\x1b[B");
+  t.type("\r");
+  await settle();
   expect(await approve({ id: "3", name: "bash", input: { command: "ls" } })).toBe(true);
   host.session.webSeen = true;
   const guarded = approve({ id: "4", name: "bash", input: { command: "ls" } });
@@ -335,6 +339,95 @@ test("helper and code-lookup calls are named plainly on their cards", () => {
   expect(describeCall("task", { description: "Find the gate", prompt: "a long prompt" })).toBe("Helper Find the gate");
   expect(describeCall("lsp", { action: "references", path: "src/gate.ts", symbol: "CompletionGate" })).toBe("Code references CompletionGate in src/gate.ts");
   expect(describeCall("lsp", { action: "diagnostics", path: "a.ts" })).toBe("Code diagnostics in a.ts");
+});
+
+test("Shift+Tab does not switch asking off unconfirmed where nothing confines commands", async () => {
+  const t = fakeTerminal();
+  const host = fakeHost();
+  const done = runTui(host, t.terminal);
+  await settle();
+  t.type("\x1b[Z");
+  await settle();
+  // The step past "edits freely" stops at the same warning /permissions shows, and the mode has not changed yet.
+  expect(t.drawn()).toContain("Commands will run unprotected");
+  expect(host.session.approvals).toBe("auto-edit");
+  t.type("\r");
+  await settle();
+  // "Keep asking" is the first choice, and the key moves on to the next mode that still asks.
+  expect(host.session.approvals).toBe("ask");
+  t.type("\x1b[Z");
+  await settle();
+  expect(host.session.approvals).toBe("auto-edit");
+  t.type("\x1b[Z");
+  await settle();
+  t.type("\x1b[B");
+  t.type("\r");
+  await settle();
+  expect(host.session.approvals).toBe("full-auto");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});
+
+test("Shift+Tab switches straight through where a sandbox holds commands", async () => {
+  const t = fakeTerminal();
+  const host = fakeHost();
+  host.session.commandsSandboxed = true;
+  const done = runTui(host, t.terminal);
+  await settle();
+  t.type("\x1b[Z");
+  await settle();
+  expect(host.session.approvals).toBe("full-auto");
+  expect(t.drawn()).not.toContain("Commands will run unprotected");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});
+
+test("/resume shows where the conversation stood, and /help lines its commands up", async () => {
+  const t = fakeTerminal();
+  const host = fakeHost({
+    sessions: () => [{ id: "s1", title: "fix the parser", updated: new Date(2026, 2, 9, 14, 5).toISOString() }],
+    resume: async () => {
+      host.session.agent.messages.push({ role: "user", text: "fix the parser" }, { role: "assistant", text: "The parser now handles empty input.", toolCalls: [] });
+      return "fix the parser";
+    },
+  });
+  const done = runTui(host, t.terminal);
+  await settle();
+  for (const ch of "/resume\r") t.type(ch);
+  await settle();
+  // The time is the user's own clock, not UTC.
+  expect(t.drawn()).toContain("2026-03-09 14:05");
+  t.type("\r");
+  await settle();
+  expect(t.drawn()).toContain('Continuing "fix the parser".');
+  expect(t.drawn()).toContain("The parser now handles empty input.");
+  for (const ch of "/help\r") t.type(ch);
+  await settle();
+  expect(t.drawn()).toMatch(/\/permissions {2}Turn asking on or off/);
+  expect(t.drawn()).toMatch(/\/help {9}Show the commands and keys/);
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});
+
+test("/compact summarises on request, and the session says when the agent does it by itself", async () => {
+  const t = fakeTerminal();
+  let asked = 0;
+  const host = fakeHost({ compactLine: (r) => (r.done ? `Summarised about ${r.before / 1000}k tokens.` : "nothing to do") });
+  host.session.agent.compact = async () => {
+    asked++;
+    const result = { done: true, before: 150_000, messagesBefore: 40 };
+    host.session.ui.onCompact?.("working");
+    host.session.ui.onCompact?.(result);
+    return result;
+  };
+  const done = runTui(host, t.terminal);
+  await settle();
+  for (const ch of "/compact\r") t.type(ch);
+  await settle();
+  expect(asked).toBe(1);
+  expect(t.drawn()).toContain("Summarised about 150k tokens.");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
 });
 
 test("/effort lists only the levels the model accepts and changes it; /settings shows every setting", async () => {

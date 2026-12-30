@@ -15,8 +15,12 @@ Working rules:
 - Never weaken, skip or delete a test to make it pass, unless the task asks for that.
 - When the task is done, stop calling tools and reply with a short summary: what you changed, how you verified it, and anything left open. If you could not finish, say so plainly.`;
 
-export function buildSystemPrompt(profile: Profile, cwd: string, sandboxNote = ""): string {
-  const parts = [BASE, `Working directory: ${cwd}\nPlatform: ${process.platform}`];
+/** A date as the user's own calendar shows it, such as 2026-03-09. */
+export const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+export function buildSystemPrompt(profile: Profile, cwd: string, sandboxNote = "", now = new Date()): string {
+  // The date is the day the session started. Without it a model guesses the year from its training.
+  const parts = [BASE, `Working directory: ${cwd}\nPlatform: ${process.platform}\nToday's date: ${localDate(now)}`];
   if (sandboxNote) parts.push(sandboxNote);
   if (profile.promptAddendum) parts.push(profile.promptAddendum);
   return parts.join("\n\n");

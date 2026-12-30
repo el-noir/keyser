@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
 import { runTui } from "@agent-harness/tui/app.ts";
-import { pickOne } from "@agent-harness/tui/prompt.ts";
+import { pickOne, when } from "@agent-harness/tui/prompt.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../claudecode.ts";
 import { providerStatus } from "./accounts.ts";
 import { loadAllowed, loadAllowedSites, saveAllowed, saveAllowedSites } from "../config/allowed.ts";
@@ -14,9 +14,9 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { UsageError } from "../usage.ts";
 import { ask, readLine } from "../input.ts";
-import { effortsFor, listModels } from "../models.ts";
+import { checkModelName, effortsFor, listModels } from "../models.ts";
 import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
-import { gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
+import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
 
@@ -32,11 +32,11 @@ The full interface, with lists and more commands, opens when ah runs in a termin
 async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined> {
   if (!sessions.length) return undefined;
   if (process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY) {
-    const id = await pickOne("Resume", "Continue which conversation?", sessions.slice(0, 100).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: s.updated.slice(0, 16).replace("T", " ") })));
+    const id = await pickOne("Resume", "Continue which conversation?", sessions.slice(0, 100).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: when(s.updated) })));
     return sessions.find((s) => s.id === id);
   }
   const shown = sessions.slice(0, 20);
-  shown.forEach((s, i) => process.stderr.write(`${String(i + 1).padStart(3)}  ${s.updated.slice(0, 16).replace("T", " ")}  ${s.title}\n`));
+  shown.forEach((s, i) => process.stderr.write(`${String(i + 1).padStart(3)}  ${when(s.updated)}  ${s.title}\n`));
   const answer = await ask(`Session to resume [1-${shown.length}]: `);
   return answer ? shown[Number(answer) - 1] : undefined;
 }
@@ -73,11 +73,13 @@ function settingRows(session: Session): SettingRow[] {
 }
 
 /** What changed in the folder, for /diff: git's summary when this is a repository. */
-function changes(cwd: string): string {
-  const git = (...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", timeout: 10_000 });
+export function changes(cwd: string): string {
+  // This git runs outside the sandbox, in a folder whose own git settings the agent, or whoever made the folder, can
+  // write. Those settings can name programs for git to run (a file watcher, a diff or text converter), so they are off here.
+  const git = (...args: string[]) => spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=", ...args], { cwd, encoding: "utf8", timeout: 10_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
   const state = git("status", "--short");
   if (state.status !== 0) return "This folder is not a git repository, so there is nothing to compare against.";
-  return [state.stdout.trimEnd(), git("diff", "--stat").stdout.trimEnd()].filter(Boolean).join("\n\n");
+  return [state.stdout.trimEnd(), git("diff", "--no-ext-diff", "--no-textconv", "--stat").stdout.trimEnd()].filter(Boolean).join("\n\n");
 }
 
 function full(session: Session, version: string): Promise<number> {
@@ -91,6 +93,7 @@ function full(session: Session, version: string): Promise<number> {
     initPrompt: INIT_PROMPT,
     gateLine,
     unverifiedLine,
+    compactLine,
     save: (text) => {
       title ||= titleOf(text === INIT_PROMPT ? "Write AGENTS.md" : text);
       saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
@@ -185,7 +188,7 @@ export async function model(args: string[]): Promise<number> {
     chosen = await pickOne("Model", "Which model should be your default?", choices.map((c) => ({ value: c.id, label: c.id, description: c.id === current ? `current${c.note ? ` · ${c.note}` : ""}` : c.note ?? "" })));
     if (!chosen) return 1;
   }
-  if (!chosen.includes("/")) throw new UsageError("Name the model as <provider>/<model>, for example anthropic/claude-haiku-5-5.");
+  checkModelName(chosen);
   process.stderr.write(`Default model is now ${chosen}. Saved in ${saveUserSetting("model", chosen)}.\n`);
   // A level saved for the earlier model may not exist on this one.
   const kept = loadSettings(process.cwd()).values.effort;

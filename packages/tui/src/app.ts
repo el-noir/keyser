@@ -7,7 +7,7 @@ import { Footer, gitBranch, shortPath } from "./footer.ts";
 import { Panel } from "./panel.ts";
 import { welcome } from "./welcome.ts";
 import type { TuiHost } from "./host.ts";
-import { COMMANDS, parseCommand, type CommandContext } from "./slash.ts";
+import { COMMANDS, confirmUnprotected, parseCommand, type CommandContext } from "./slash.ts";
 import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow } from "./theme.ts";
 import { ToolCard, callParts, diffLines } from "./toolcard.ts";
 
@@ -169,6 +169,12 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     block = undefined;
     if (verdict === "checking") return working(session.check ? `Checking the work: ${session.check}` : "Checking the work");
     if (!verdict.pass) say(yellow(`↺ ${host.gateLine(verdict)}`));
+    working("Thinking");
+  };
+  session.ui.onCompact = (result) => {
+    block = undefined;
+    if (result === "working") return working("Summarising the conversation to make room");
+    say(dim(`≈ ${host.compactLine?.(result) ?? (result.done ? "Summarised the conversation so far, to make room." : "The conversation could not be summarised.")}`));
     working("Thinking");
   };
   /** What the user typed in place of a yes, handed to the agent. */
@@ -346,6 +352,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       fresh = value;
     },
     usage: () => (spent.size ? usageLine([...spent.values()]) : "Nothing used yet."),
+    recap: () => recap(session.agent.messages),
     quit,
   };
 
@@ -402,7 +409,13 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       return { consume: true };
     }
     if (matchesKey(data, "shift+tab")) {
-      mode = session.approvals = nextMode(mode);
+      const next = nextMode(mode);
+      // Where no sandbox holds commands, "never ask" is confirmed first, the same as in /permissions. While another
+      // question is on screen there is nowhere to ask, so the key steps past it.
+      const risky = next === "full-auto" && !session.commandsSandboxed && !session.ownRules;
+      if (risky && closePicker) mode = session.approvals = nextMode(next);
+      else if (risky) void confirmUnprotected(pick).then((off) => { mode = session.approvals = off ? next : nextMode(next); refresh(); });
+      else mode = session.approvals = next;
       refresh();
       return { consume: true };
     }

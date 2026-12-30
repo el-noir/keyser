@@ -75,3 +75,8 @@ test("users can add providers, and a saved key is used only when the environment
   writeFileSync(join(home, "bad", "providers.json"), JSON.stringify({ x: { wire: "openai" } }));
   expect(() => loadProviders({ AH_HOME: join(home, "bad") })).toThrow('"x" needs a baseUrl');
 });
+
+test("the system prompt carries the day the session started, on the user's own calendar", () => {
+  const prompt = buildSystemPrompt(loadBuiltinProfiles()[0]!, "/work", "", new Date(2026, 2, 9, 23, 30));
+  expect(prompt).toContain("Today's date: 2026-03-09");
+});

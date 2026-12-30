@@ -1,8 +1,8 @@
 // Everything `ah run` and the interactive session share: the flags, the settings, the provider, the sandbox, the agent and its trace.
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Agent } from "@agent-harness/core/agent.ts";
+import { Agent, type CompactResult } from "@agent-harness/core/agent.ts";
 import { CLAUDE_CODE_EFFORTS, ClaudeCodeAgent, isClaudeCode } from "../claudecode.ts";
 import { loadAllowed } from "../config/allowed.ts";
 import { tokenFor } from "../auth.ts";
@@ -37,6 +37,13 @@ export function gateLine(verdict: GateVerdict): string {
   return "Not done yet: it changed files without running anything to prove they work, so the agent was sent back.";
 }
 
+/** One line for the user when the earlier conversation was summarised to make room. */
+export function compactLine(result: CompactResult): string {
+  if (!result.done) return result.error ? `The conversation could not be summarised: ${result.error}` : "There is too little conversation to summarise yet.";
+  const size = result.before ? `, which had grown to about ${Math.round(result.before / 1000)}k tokens` : "";
+  return `Summarised the conversation so far${size}, to make room. The agent carries on from its own notes.`;
+}
+
 /** The warning beside a final reply that was never verified. */
 export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): string {
   if (reason === "check_failed") return "Unverified: the check still fails. Treat this result as not working until you have looked.";
@@ -45,7 +52,7 @@ export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): stri
 }
 
 /** What a session needs from whatever does the work: ah's own agent, or a stand-in that runs another program. */
-export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string };
+export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string; compact?: Agent["compact"] };
 
 /** What the session shows and asks. The plain printer is the default; the terminal interface replaces these. */
 export interface SessionUi {
@@ -54,6 +61,8 @@ export interface SessionUi {
   onToolResult: (result: ToolResult) => void;
   /** Called when the proof check starts looking, and again with what it found. */
   onGate?: (verdict: GateVerdict | "checking") => void;
+  /** Called when the earlier conversation is being summarised to make room, and again with how that went. */
+  onCompact?: (result: CompactResult | "working") => void;
   /** Asked before a call that changes something. Absent means every call runs. */
   approve?: (call: ToolCall) => Promise<true | string>;
   /** Puts the agent's question to the user. Resolves with the answer, or undefined when they close it. */
@@ -145,6 +154,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
+  if (values["prompt-file"] !== undefined && !statSync(values["prompt-file"], { throwIfNoEntry: false })?.isFile()) throw new UsageError(`--prompt-file ${values["prompt-file"]} is not a file.`);
+  if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`--cwd ${values.cwd} is not a folder.`);
   const settings = loadSettings(cwd);
   for (const warning of settings.warnings) process.stderr.write(`ah: ${warning}\n`);
 
@@ -227,10 +238,16 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       midLine = false;
     },
     onToolResult: (r) => { if (r.isError) err(`  ! ${r.output.split("\n")[0]?.slice(0, 160)}\n`); },
+    onCompact: (result) => {
+      if (result === "working") return;
+      err(`${midLine ? "\n" : ""}  ~ ${compactLine(result)}\n`);
+      midLine = false;
+    },
     onGate: (verdict) => {
-      if (verdict === "checking") {
-        if (check) err(`${midLine ? "\n" : ""}> check: ${check}\n`);
-      } else if (!verdict.pass) err(`${midLine ? "\n" : ""}  ! ${gateLine(verdict)}\n`);
+      // Only a line that was written ends the reply's last line; a silent step must leave it open for the next writer.
+      const line = verdict === "checking" ? (check ? `> check: ${check}` : "") : verdict.pass ? "" : `  ! ${gateLine(verdict)}`;
+      if (!line) return;
+      err(`${midLine ? "\n" : ""}${line}\n`);
       midLine = false;
     },
   };
@@ -356,6 +373,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         onToolCall: (name, input) => ui.onToolCall(name, input),
         onToolResult: (r) => ui.onToolResult(r),
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
+        onCompact: (result) => ui.onCompact?.(result),
         ...(gateOn ? { gate: new CompletionGate(check ? { check } : {}), onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict) } : {}),
       });
       return { agent: agent as SessionAgent, sandbox, ownRules: undefined as string | undefined, effort: effort ?? efforts.default, efforts };
