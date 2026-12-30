@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { commandPrefix, isAllowed, modeChoices, needsApproval, nextMode } from "../src/approvals.ts";
 import { Footer, shortPath } from "../src/footer.ts";
 import { welcome } from "../src/welcome.ts";
-import { recap, usageLine } from "../src/app.ts";
+import { recap, runTui, usageLine } from "../src/app.ts";
+import type { Terminal } from "@earendil-works/pi-tui";
+import type { TuiHost } from "../src/host.ts";
 import { COMMANDS, parseCommand } from "../src/slash.ts";
 import { ToolCard, describeCall, diffLines } from "../src/toolcard.ts";
 
@@ -110,4 +112,56 @@ test("the recap of a continued conversation drops the instructions in front of t
     { role: "assistant", text: "Fixed it.", toolCalls: [] },
   ]));
   expect(lines).toEqual(["▌ fix the test", "  Fixed it."]);
+});
+
+/** A terminal that keeps what was drawn and lets the test press keys. */
+function fakeTerminal() {
+  let input: (data: string) => void = () => {};
+  const out: string[] = [];
+  const terminal: Terminal = {
+    start: (onInput) => { input = onInput; },
+    stop: () => {},
+    drainInput: async () => {},
+    write: (data) => { out.push(data); },
+    columns: 100,
+    rows: 30,
+    kittyProtocolActive: false,
+    moveBy: () => {}, hideCursor: () => {}, showCursor: () => {}, clearLine: () => {}, clearFromCursor: () => {}, clearScreen: () => {},
+    setTitle: () => {}, setProgress: () => {}, setProgramStatus: () => {},
+  };
+  return { terminal, type: (keys: string) => input(keys), drawn: () => out.join("").replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "") };
+}
+
+function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
+  return {
+    session: {
+      agent: { messages: [], run: async () => { throw new Error("no model in this test"); }, steer: () => {}, undo: () => undefined } as unknown as TuiHost["session"]["agent"],
+      ownRules: undefined, model: "test/model-a", cwd: process.cwd(), sandboxNote: "", commandsSandboxed: false, check: undefined, approvals: "auto-edit",
+      ui: { onText: () => {}, onToolCall: () => {}, onToolResult: () => {} },
+      withInstructions: (task) => task,
+    },
+    version: "0.0.0", save: () => {}, newSession: async () => {}, sessions: () => [], resume: async () => "", models: async () => ["test/model-a", "test/model-b"],
+    setModel: async () => {}, diff: async () => "", saveMode: () => "", allowed: () => [], setAllowed: () => {}, gateLine: () => "", unverifiedLine: () => "", initPrompt: "",
+    ...over,
+  };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 150));
+
+test("a new session opens with the box to type in and the status lines, and shows what is typed", async () => {
+  const t = fakeTerminal();
+  const done = runTui(fakeHost(), t.terminal);
+  await settle();
+  // Before any key: the greeting, the box and the footer are all there.
+  expect(t.drawn()).toContain("Try this");
+  expect(t.drawn()).toContain("test/model-a");
+  expect(t.drawn()).toContain("/ commands");
+  const before = t.drawn().length;
+  t.type("hello there");
+  await settle();
+  expect(t.drawn().slice(before)).toContain("hello there");
+  t.type("\x04\x15");
+  t.type("\x15");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
 });

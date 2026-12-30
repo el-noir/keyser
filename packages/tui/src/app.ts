@@ -1,5 +1,5 @@
 // The terminal interface: a transcript that fills as the agent works, a composer at the bottom, and a status line.
-import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component } from "@earendil-works/pi-tui";
+import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
 import type { Summary } from "@agent-harness/core/trace.ts";
 import type { Message, ToolCall } from "@agent-harness/core/types.ts";
 import { commandPrefix, isAllowed, needsApproval, nextMode, type ApprovalMode } from "./approvals.ts";
@@ -41,9 +41,9 @@ class UserMessage implements Component {
 }
 
 /** Runs the interface until the user leaves. Resolves with the process exit code. */
-export function runTui(host: TuiHost): Promise<number> {
+export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()): Promise<number> {
   const { session } = host;
-  const tui = new TuiMainScreen(new ProcessTerminal());
+  const tui = new TuiMainScreen(terminal);
   const editor = new Editor(tui, editorTheme);
   const branch = gitBranch(session.cwd);
   const loader = new Loader(tui, accent, (text) => text, "");
@@ -334,7 +334,8 @@ export function runTui(host: TuiHost): Promise<number> {
     }
     // The greeting stays when /new clears the conversation.
     transcript = [];
-    tui.setFocus(editor);
+    // The box to type in and the status lines go under it, from the first moment.
+    compose();
     refresh();
     tui.start();
     if (host.firstTask?.trim()) void send(host.firstTask);
