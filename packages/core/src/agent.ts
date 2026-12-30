@@ -1,5 +1,6 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
 import type { CheckpointStore, UndoResult } from "./checkpoint.ts";
+import type { CompletionGate, GateVerdict } from "./gate.ts";
 import { costOf, type Profile } from "./profile.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { executeCalls, type Tool } from "./tools/index.ts";
@@ -18,6 +19,10 @@ export interface AgentOptions {
   sandbox?: Sandbox;
   /** When set, files are saved before the write and edit tools change them, one checkpoint per turn. */
   checkpoints?: CheckpointStore;
+  /** When set, the agent may only finish once the gate accepts the work; see gate.ts. */
+  gate?: CompletionGate;
+  /** Called when the gate starts looking and again with its verdict, so a screen can show both. */
+  onGate?: (verdict: GateVerdict | "checking") => void;
   trace?: Trace;
   /** Most model calls in one run. */
   maxTurns?: number;
@@ -38,6 +43,8 @@ export interface RunResult {
   /** The model's final reply. */
   text: string;
   summary: Summary;
+  /** Set when the run ended with the gate still unsatisfied: the work is not verified. */
+  unverified?: NonNullable<GateVerdict["reason"]>;
   error?: string;
 }
 
@@ -117,11 +124,13 @@ export class Agent {
       this.closeOpenCalls(status === "aborted" ? "Interrupted by the user before this call finished." : "This call did not finish: the run stopped.");
       const summary = this.summary(status, startedAt, error);
       this.activeMs = summary.duration_ms;
-      trace.event("end", { status, ...(error ? { error } : {}) });
+      const unverified = status === "done" ? opts.gate?.open() : undefined;
+      trace.event("end", { status, ...(unverified ? { unverified } : {}), ...(error ? { error } : {}) });
       trace.summary(summary);
-      return { status, text: lastText, summary, ...(error ? { error } : {}) };
+      return { status, text: lastText, summary, ...(unverified ? { unverified } : {}), ...(error ? { error } : {}) };
     };
 
+    opts.gate?.startRun();
     this.messages.push({ role: "user", text: task });
     trace.event("user", { text: task });
     trace.summary(this.summary("running", startedAt));
@@ -185,6 +194,17 @@ export class Agent {
         if (calls.length === 0) {
           // The model is done, unless the user queued something while it worked.
           if (this.steering.length) continue;
+          if (opts.gate) {
+            opts.onGate?.("checking");
+            const verdict = await opts.gate.review({ cwd: opts.cwd, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal });
+            trace.event("gate", { turn: this.turns, pass: verdict.pass, ...(verdict.reason ? { reason: verdict.reason } : {}) });
+            opts.onGate?.(verdict);
+            if (!verdict.pass && verdict.message) {
+              this.messages.push({ role: "user", text: verdict.message });
+              trace.event("user", { text: verdict.message, gate: true });
+              continue;
+            }
+          }
           return end("done");
         }
 
@@ -200,6 +220,7 @@ export class Agent {
         // Results go back in the order the model asked, whether a call ran or was declined.
         const results = calls.map((c) => declined.get(c.id) ?? ran.find((r) => r.id === c.id)!);
         this.pushResults(results, Date.now() - toolsStarted);
+        if (opts.gate) for (const c of calls) opts.gate.observe(c, results.find((r) => r.id === c.id)!);
       }
     } catch (err) {
       if (opts.signal?.aborted) return end("aborted");
