@@ -155,7 +155,7 @@ test("a new session opens with the box to type in and the status lines, and show
   // Before any key: the greeting, the box and the footer are all there.
   expect(t.drawn()).toContain("Try this");
   expect(t.drawn()).toContain("test/model-a");
-  expect(t.drawn()).toContain("/ commands");
+  expect(t.drawn()).toContain("edits freely");
   const before = t.drawn().length;
   t.type("hello there");
   await settle();
