@@ -72,6 +72,11 @@ not taken. The agent is told why and carries on another way or leaves that step 
 | `auto-edit` (the default) | Edits are made. Commands run where the sandbox holds them; where there is no sandbox, only commands you have chosen "always allow" for run |
 | `full-auto` | Nothing is refused, except a command after reading the web on a system with no sandbox |
 
+**On Windows this matters most.** The Windows sandbox does not block the network, so with the default setting
+every command is asked about, and overnight every command is refused: the agent can edit files but cannot run
+your tests. The report counts the steps that were refused. To let a night run commands there, start it with
+`--approvals full-auto`, or choose "always allow" in a session for the commands you trust (such as `npm test`).
+
 Web pages from sites you have not allowed are not read, and outside (MCP) tools are not used, unless your setting
 is `full-auto`.
 

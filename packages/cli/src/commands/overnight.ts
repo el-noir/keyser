@@ -36,6 +36,8 @@ export interface NightTask {
   traceDir?: string;
   /** The recording of the folder taken before the try that is running, to go back to. */
   before?: number;
+  /** Steps that were not taken in the last try because the permission setting asks before them. */
+  refused?: number;
   /** The process of the try that is running. */
   pid?: number;
 }
@@ -107,6 +109,9 @@ export function classify(error: string): "limit" | "auth" | "passing" {
   if (/\b429\b|rate.?limit|usage limit|quota|overloaded|\b529\b|too many requests|capacity/i.test(error)) return "limit";
   return "passing";
 }
+
+/** How a refused step reads in a run's trace. The words are `keyser run --unattended`'s own. */
+const NOBODY_MARK = "Nobody is here to answer";
 
 /** One second, for the waits between tries. Tests make it shorter. */
 const unit = () => Number(process.env.KEYSER_OVERNIGHT_UNIT_MS) || 1000;
@@ -191,6 +196,7 @@ export function reportMarkdown(night: Night, dir: string): string {
       out.push(`**${t.outcome}**${t.why ? `: ${t.why}` : ""}`, "");
       if (t.tries) out.push("Its changes were put back, so the folder holds nothing from this task.", "");
     }
+    if (t.refused) out.push(`${t.refused} step${t.refused === 1 ? " was" : "s were"} not taken, because your permission setting asks before ${t.refused === 1 ? "it" : "them"} and nobody was there to answer.`, "");
     if (t.traceDir) out.push(`Play it back: \`keyser replay ${t.traceDir}\``, "");
   }
   out.push(`_The records of this night are in ${dir}_`, "");
@@ -413,6 +419,7 @@ export async function overnight(args: string[]): Promise<number> {
       // A budget that cannot be counted cannot be kept, and spending through the night uncounted is the thing it exists to stop.
       if (!task.priced && (options.budgetUsd !== undefined || options.taskBudgetUsd !== undefined)) night.stopped = "the price of this model is not known, so the budget cannot be kept. Run it without a budget and with --max-turns, or with a model that has a price";
 
+      task.refused = events.filter((e) => e.type === "tool" && String(e.output ?? "").includes(NOBODY_MARK)).length;
       if (status === "done") {
         const changes = store.changes(before);
         const receipt = buildReceipt(events, changes);
@@ -516,6 +523,8 @@ export async function overnight(args: string[]): Promise<number> {
   say(`\nOvernight report: ${done.length} of ${night.tasks.length} tasks finished, ${done.filter((t) => t.result && t.result !== "unverified").length} with proof.${night.tasks.every((t) => t.priced) ? ` Spent ${money(spent(night))}.` : ""}`);
   for (const line of summaryLines(night)) say(line);
   if (night.stopped) say(`\nStopped early: ${night.stopped}.`);
+  const refused = night.tasks.reduce((sum, t) => sum + (t.refused ?? 0), 0);
+  if (refused) say(`\n${refused} step${refused === 1 ? " was" : "s were"} not taken, because your permission setting asks before ${refused === 1 ? "it" : "them"} and nobody was there to answer. Where no sandbox holds commands, that is every command. To let a night run them: --approvals full-auto, or "always allow" the commands you trust in a session first.`);
   say(`\nThe full report, with a receipt for each task: ${report}\nShow it again with: keyser overnight status`);
   return done.length === night.tasks.length ? 0 : 1;
 }

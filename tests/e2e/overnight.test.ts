@@ -18,6 +18,9 @@ const item = (words: string, steps: Parameters<typeof task>[1]) => `- ${task(wor
 const about = (request: Request, words: string) => JSON.stringify(request.messages).includes(words);
 const results = (request: Request) => request.messages.filter((m) => m.role === "tool").length;
 const state = () => nights(d.project, d.home)[0]!.night;
+// Where no sandbox holds the network (Windows), the default setting asks before each command, so a night refuses
+// them. These journeys are about what happens when commands do run.
+const RUN_COMMANDS = process.platform === "win32" ? ["--approvals", "full-auto"] : [];
 const SLEEP = { name: "bash", input: { command: 'bun -e "await Bun.sleep(600000)"' } };
 
 async function start() {
@@ -49,7 +52,7 @@ test("a night with failures: tasks are retried, waited for or given up on, and t
     if (about(request, "FIFTH") && failed.fifth < 1) return failed.fifth++, "drop";
     return undefined;
   };
-  const run = await d.keyser(["overnight", "tasks.md", "--task-timeout", "8s"], undefined, FAST);
+  const run = await d.keyser(["overnight", "tasks.md", "--task-timeout", "8s", ...RUN_COMMANDS], undefined, FAST);
   const tasks = state().tasks;
   expect(tasks.map((t) => `${t.n} ${t.outcome}${t.result ? ` ${t.result}` : ""} x${t.tries}`)).toEqual([
     "1 done fail-first x1",
@@ -102,6 +105,11 @@ test("a step the permission setting would ask about is refused, not taken", asyn
   expect(readFileSync(join(d.project, "app.js"), "utf8")).toBe("let a = 3;\n");
   expect(existsSync(join(d.project, "ran.txt"))).toBe(false);
   expect(d.model.toolResults()[1]).toContain("Nobody is here to answer");
+  // The person is told, with the way to let commands run.
+  expect(state().tasks[0]!.refused).toBe(1);
+  expect(free.stderr).toContain("1 step was not taken, because your permission setting asks before it and nobody was there to answer.");
+  expect(free.stderr).toContain("--approvals full-auto");
+  expect((await d.keyser(["overnight", "status"])).stdout).toContain("1 step was not taken");
 }, 60_000);
 
 test("killed half-way, as by a restart: running it again puts the half-done task back and carries on", async () => {
@@ -113,7 +121,7 @@ test("killed half-way, as by a restart: running it again puts the half-done task
     item("TWO write b slowly", [{ name: "write", input: { path: "b-half.txt", content: "half\n" } }, { name: "bash", input: { command: "bun wait.js" } }, { name: "write", input: { path: "b.txt", content: "b\n" } }, "Done."]),
     item("THREE write c", [{ name: "write", input: { path: "c.txt", content: "c\n" } }, "Done."]),
   ].join(""));
-  const first = d.spawn(["overnight", "tasks.md"], FAST);
+  const first = d.spawn(["overnight", "tasks.md", ...RUN_COMMANDS], FAST);
   // Wait until the second task is inside its long command, then pull the plug.
   for (let i = 0; i < 600 && !existsSync(join(d.project, "waiting.txt")); i++) await Bun.sleep(50);
   expect(existsSync(join(d.project, "b-half.txt"))).toBe(true);
