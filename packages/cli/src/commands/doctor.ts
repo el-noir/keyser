@@ -10,6 +10,7 @@ import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent
 import { createSandbox } from "@agent-harness/core/sandbox.ts";
 import { defaultShell } from "@agent-harness/core/shell.ts";
 import { loadSettings } from "../config/settings.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_CHOICES } from "../claudecode.ts";
 import { listModels } from "../models.ts";
 import { UsageError } from "../usage.ts";
 import { providerStatus, searchStatus } from "./accounts.ts";
@@ -17,6 +18,11 @@ import { providerStatus, searchStatus } from "./accounts.ts";
 export async function models(args: string[]): Promise<number> {
   const providers = loadProviders();
   const name = args[0] ?? loadSettings(process.cwd()).values.model?.split("/")[0];
+  if (name === CLAUDE_CODE) {
+    // Claude Code has no way to ask it for a list, so these are the names it is known to take.
+    for (const c of CLAUDE_CODE_CHOICES) process.stdout.write(`${CLAUDE_CODE}/${c.id.padEnd(20)} ${c.note}\n`);
+    return 0;
+  }
   const entry = name ? providers[name] : undefined;
   if (!name || !entry) throw new UsageError(`Name a provider: ah models <provider>. Providers: ${Object.keys(providers).join(", ")}.`);
   for (const id of await listModels(entry, resolveCredentials(name, entry))) process.stdout.write(`${name}/${id}\n`);

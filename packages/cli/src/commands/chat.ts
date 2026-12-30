@@ -21,8 +21,12 @@ import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } f
 import { INIT_PROMPT } from "./init.ts";
 
 const HELP = `Type a message and press Enter. Commands:
-  /help   Show this
-  /exit   Leave. The session is saved, and \`ah -c\` continues it
+  /model <provider>/<model>   Switch model and keep the conversation
+  /effort <level>             Change how hard the model thinks
+  /status                     Show the model, effort and safety in use
+  /help                       Show this
+  /exit                       Leave. The session is saved, and \`ah -c\` continues it
+The full interface, with lists and more commands, opens when ah runs in a terminal without --plain.
 `;
 
 async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined> {
@@ -219,23 +223,47 @@ export async function effort(args: string[]): Promise<number> {
   return 0;
 }
 
-async function plain({ agent, id, model, cwd, task, resumed, sandboxNote, quiet, err, endLine, withInstructions }: Session): Promise<number> {
+async function plain(session: Session): Promise<number> {
+  const { id, cwd, task, resumed, quiet, err, endLine, withInstructions } = session;
   let title = resumed?.title ?? "";
-  err(`ah · ${model} · ${sandboxNote}\n${cwd}\n`);
+  err(`ah · ${session.model}${session.effort ? ` · effort ${session.effort}` : ""} · ${session.sandboxNote}\n${cwd}\n`);
   if (resumed) err(`Continuing "${resumed.title}" (${resumed.messages.filter((m) => m.role === "user").length} messages so far).\n`);
   else err("Type /help for commands.\n");
 
   let first = !resumed;
   const send = async (text: string): Promise<boolean> => {
     title ||= titleOf(text);
-    const result = await agent.run(first ? withInstructions(text) : text);
+    // The agent is read from the session each time: /model and /effort replace it.
+    const result = await session.agent.run(first ? withInstructions(text) : text);
     first = false;
     endLine();
-    saveSession({ id, cwd, model, updated: new Date().toISOString(), title, messages: agent.messages });
+    saveSession({ id, cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
     if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
     if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
     if (result.unverified) process.stderr.write(`ah: ${unverifiedLine(result.unverified)}\n`);
     return result.status !== "aborted";
+  };
+  const say = (text: string) => process.stderr.write(text + "\n");
+  /** The few commands that need no list. Each says what it did, or why it could not. */
+  const command = async (line: string) => {
+    const [name, arg = ""] = line.split(/\s+/, 2);
+    try {
+      if (name === "/help") process.stderr.write(HELP);
+      else if (name === "/status") say(`model   ${session.model}\neffort  ${session.effort ?? "this model has no effort setting"}\nsafety  ${session.ownRules ?? session.sandboxNote}\nfolder  ${cwd}`);
+      else if (name === "/model") {
+        if (!arg.includes("/")) return say(`Now on ${session.model}. To switch: /model <provider>/<model>. \`ah models\` lists them.`);
+        await session.start({ model: arg, messages: session.agent.messages, checkpointsFor: id });
+        say(`Now using ${arg}.${session.effortNote ? ` ${session.effortNote}` : ""}`);
+      } else if (name === "/effort") {
+        const { levels } = session.efforts;
+        if (!levels.length) return say(`${session.model} has no effort setting.`);
+        if (!levels.includes(arg)) return say(`Effort is ${session.effort ?? "the model's default"}. ${session.model} takes: ${levels.join(", ")}. To change: /effort <level>`);
+        await session.start({ effort: arg, messages: session.agent.messages, checkpointsFor: id });
+        say(`Effort is now ${arg}, for this session.`);
+      } else say(`Unknown command ${name}. Type /help.`);
+    } catch (e) {
+      say(`ah: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   if (task?.trim() && !(await send(task))) return 130;
@@ -245,8 +273,7 @@ async function plain({ agent, id, model, cwd, task, resumed, sandboxNote, quiet,
     if (raw === undefined) break;
     const line = raw.trim();
     if (line === "/exit" || line === "/quit") break;
-    if (line === "/help") process.stderr.write(HELP);
-    else if (line.startsWith("/")) process.stderr.write(`Unknown command ${line.split(" ")[0]}. Type /help.\n`);
+    if (line.startsWith("/")) await command(line);
     else if (line && !(await send(line))) break;
   }
   if (title) err("\nSaved. Continue with: ah -c\n");
