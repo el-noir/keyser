@@ -11,7 +11,7 @@ export interface CommandContext {
   host: TuiHost;
   say: (text: string) => void;
   /** Shows a list and returns the chosen value, or undefined when the user backs out. */
-  pick: (title: string, items: { value: string; label: string; description?: string }[], above?: Component) => Promise<string | undefined>;
+  pick: (title: string, items: { value: string; label: string; description?: string }[], above?: Component, keys?: Record<string, string>, filter?: boolean) => Promise<string | undefined>;
   /** Sends a message to the agent as if the user had typed it. */
   send: (text: string) => Promise<void>;
   clear: () => void;
@@ -40,14 +40,14 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "model",
-    description: "Switch model, keeping the conversation",
+    description: "Choose the model from a list, keeping the conversation",
     argumentHint: "[provider/model]",
     run: async (arg, { host, say, pick }) => {
       let model: string | undefined = arg;
       if (!model) {
-        const ids = await host.models();
-        if (!ids.length) return say("This provider lists no models. Name one: /model <provider>/<model>");
-        model = await pick("Switch to which model?", ids.map((id) => ({ value: id, label: id, ...(id === host.session.model ? { description: "current" } : {}) })));
+        const choices = await host.models();
+        if (!choices.length) return say("No provider listed its models. Name one: /model <provider>/<model>");
+        model = await pick("Which model?", choices.map((c) => ({ value: c.id, label: c.id, ...(c.id === host.session.model ? { description: c.note ? `current · ${c.note}` : "current" } : c.note ? { description: c.note } : {}) })), undefined, undefined, true);
       }
       if (!model) return;
       await host.setModel(model);

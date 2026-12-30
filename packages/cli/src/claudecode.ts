@@ -22,7 +22,22 @@ export const CLAUDE_CODE_NOTICE = [
 
 /** The provider name: `claude-code/<model>`, where the model is one Claude Code accepts, or `default` for its own choice. */
 export const CLAUDE_CODE = "claude-code";
-export const CLAUDE_CODE_MODELS = ["default", "sonnet", "opus", "haiku"];
+/**
+ * Names to offer. Claude Code takes a family name, which it turns into that family's newest version, or an exact
+ * version; both were checked against Claude Code 2.1.358. Any other name it accepts can be typed.
+ */
+export const CLAUDE_CODE_CHOICES: { id: string; note: string }[] = [
+  { id: "default", note: "Claude Code's own choice for your plan" },
+  { id: "fable", note: "newest Fable" },
+  { id: "opus", note: "newest Opus" },
+  { id: "sonnet", note: "newest Sonnet" },
+  { id: "haiku", note: "newest Haiku, fastest" },
+  { id: "claude-fable-5-2", note: "this exact version" },
+  { id: "claude-opus-5-6", note: "this exact version" },
+  { id: "claude-sonnet-5-6", note: "this exact version" },
+  { id: "claude-haiku-5-5", note: "this exact version" },
+];
+export const CLAUDE_CODE_MODELS = CLAUDE_CODE_CHOICES.map((c) => c.id);
 export const isClaudeCode = (model: string) => model === CLAUDE_CODE || model.startsWith(`${CLAUDE_CODE}/`);
 
 const windows = process.platform === "win32";

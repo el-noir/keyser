@@ -18,6 +18,7 @@ Set up:
   ah login claude             Sign in with a Claude plan, through your own Claude Code (experimental)
   ah logout <provider>        Remove a saved key
   ah providers                List providers and whether each has a key
+  ah model [provider/model]   Choose your default model from a list (arrow keys), or name it
   ah models [provider]        List the models a provider serves
   ah init                     Write AGENTS.md for this project
   ah config                   Show every setting and the file that set it

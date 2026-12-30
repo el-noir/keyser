@@ -22,7 +22,7 @@ You can type while the agent works. A message sent then reaches it before its ne
 | Command | What it does |
 | --- | --- |
 | `/help` | Show the commands and keys |
-| `/model [provider/model]` | Switch model and keep the conversation. Without a name it lists what the provider serves |
+| `/model [provider/model]` | Choose the model for this session and keep the conversation (`ah model` outside a session sets your default). Without a name it lists every model you can use now, from each provider you are signed in to; type to narrow the list. For Claude Code it offers the family names and exact versions |
 | `/permissions` | Turn asking on or off, save that as your default, and manage commands you always allow |
 | `/mode [ask\|auto-edit\|full-auto]` | Switch the approval mode by name |
 | `/new` | Start a new conversation. The current one stays saved |

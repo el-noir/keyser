@@ -27,6 +27,12 @@ export interface HostSession {
   withInstructions: (task: string) => string;
 }
 
+export interface ModelChoice {
+  id: string;
+  /** A few words beside it in the list. */
+  note?: string;
+}
+
 export interface SessionEntry {
   id: string;
   title: string;
@@ -46,8 +52,8 @@ export interface TuiHost {
   sessions: () => SessionEntry[];
   /** Loads a saved session and returns its title. */
   resume: (id: string) => Promise<string>;
-  /** The models the current provider serves, as <provider>/<model>. */
-  models: () => Promise<string[]>;
+  /** The models that can be used right now, as <provider>/<model>: the current provider's first, then every other one that is signed in. */
+  models: () => Promise<ModelChoice[]>;
   setModel: (model: string) => Promise<void>;
   /** What changed in the working folder, as text. */
   diff: () => Promise<string>;

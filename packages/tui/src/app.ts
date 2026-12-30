@@ -61,6 +61,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   let closePicker: (() => void) | undefined;
   let hotkeys: Record<string, string> | undefined;
   let chooseHotkey: ((value: string) => void) | undefined;
+  let typeInPicker: ((data: string) => boolean) | undefined;
   let activity = "Thinking";
   let startedAt = 0;
   let ticker: ReturnType<typeof setInterval> | undefined;
@@ -104,22 +105,38 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     tui.setFocus(editor);
   };
 
-  const pick = (title: string, items: { value: string; label: string; description?: string }[], above?: Component, keys?: Record<string, string>) =>
+  const pick = (title: string, items: { value: string; label: string; description?: string }[], above?: Component, keys?: Record<string, string>, filter = false) =>
     new Promise<string | undefined>((resolve) => {
-      const list = new SelectList(items, Math.min(10, items.length), selectTheme, { minPrimaryColumnWidth: 24, maxPrimaryColumnWidth: 60 });
+      let query = "";
       const done = (value: string | undefined) => {
-        closePicker = hotkeys = chooseHotkey = undefined;
+        closePicker = hotkeys = chooseHotkey = typeInPicker = undefined;
         compose();
         resolve(value);
       };
-      list.onSelect = (item) => done(item.value);
-      list.onCancel = () => done(undefined);
+      // A long list narrows as the user types: every word typed must be somewhere in the name or its note.
+      const show = () => {
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const shown = words.length ? items.filter((i) => words.every((w) => `${i.label} ${i.description ?? ""}`.toLowerCase().includes(w))) : items;
+        const list = new SelectList(shown, Math.min(10, Math.max(1, shown.length)), selectTheme, { minPrimaryColumnWidth: 24, maxPrimaryColumnWidth: 60 });
+        list.onSelect = (item) => done(item.value);
+        list.onCancel = () => done(undefined);
+        const hint = keys ? `↑↓ and enter, or press ${Object.keys(keys).join(" / ")} · esc cancels` : filter ? `↑↓ to move · type to narrow · enter to choose · esc to cancel${query ? `    ${accent("narrowed to:")} ${query}` : ""}` : "↑↓ to move · enter to choose · esc to cancel";
+        setTail([...(above ? [above] : [new Text(bold(title) + (filter ? dim(`  ${shown.length} of ${items.length}`) : ""), 1, 0)]), ...(shown.length ? [list] : [new Text(dim("Nothing matches. Backspace to widen."), 1, 0)]), new Text(dim(hint), 1, 0)]);
+        tui.setFocus(shown.length ? list : null);
+      };
       closePicker = () => done(undefined);
       hotkeys = keys;
       chooseHotkey = done;
-      const hint = keys ? `↑↓ and enter, or press ${Object.keys(keys).join(" / ")} · esc cancels` : "↑↓ to move · enter to choose · esc to cancel";
-      setTail([...(above ? [above] : [new Text(bold(title), 1, 0)]), list, new Text(dim(hint), 1, 0)]);
-      tui.setFocus(list);
+      if (filter) {
+        typeInPicker = (data) => {
+          if (data === "\x7f" || data === "\b") query = query.slice(0, -1);
+          else if (data.length === 1 && data >= " " && data !== "\x7f") query += data;
+          else return false;
+          show();
+          return true;
+        };
+      }
+      show();
     });
 
   // What the agent shows and asks goes through these.
@@ -295,6 +312,13 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (hotkeys && chooseHotkey && data.length === 1 && hotkeys[data.toLowerCase()]) {
       chooseHotkey(hotkeys[data.toLowerCase()]!);
       return { consume: true };
+    }
+    if (typeInPicker) {
+      if (matchesKey(data, "escape")) {
+        closePicker?.();
+        return { consume: true };
+      }
+      if (typeInPicker(data)) return { consume: true };
     }
     if (matchesKey(data, "ctrl+c")) {
       if (editor.getText()) editor.setText("");

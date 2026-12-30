@@ -140,7 +140,7 @@ function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
       ui: { onText: () => {}, onToolCall: () => {}, onToolResult: () => {} },
       withInstructions: (task) => task,
     },
-    version: "0.0.0", save: () => {}, newSession: async () => {}, sessions: () => [], resume: async () => "", models: async () => ["test/model-a", "test/model-b"],
+    version: "0.0.0", save: () => {}, newSession: async () => {}, sessions: () => [], resume: async () => "", models: async () => [{ id: "test/model-a" }, { id: "test/model-b", note: "newest" }, { id: "other/big-one" }],
     setModel: async () => {}, diff: async () => "", saveMode: () => "", allowed: () => [], setAllowed: () => {}, gateLine: () => "", unverifiedLine: () => "", initPrompt: "",
     ...over,
   };
@@ -162,6 +162,28 @@ test("a new session opens with the box to type in and the status lines, and show
   expect(t.drawn().slice(before)).toContain("hello there");
   t.type("\x04\x15");
   t.type("\x15");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});
+
+test("/model opens a list with every usable model, narrows as you type, and switches on Enter", async () => {
+  const t = fakeTerminal();
+  let chosen = "";
+  const done = runTui(fakeHost({ setModel: async (model) => { chosen = model; } }), t.terminal);
+  await settle();
+  expect(t.drawn()).toContain("/model");
+  for (const ch of "/model\r") t.type(ch);
+  await settle();
+  expect(t.drawn()).toContain("test/model-b");
+  expect(t.drawn()).toContain("other/big-one");
+  expect(t.drawn()).toContain("3 of 3");
+  for (const ch of "big") t.type(ch);
+  await settle();
+  expect(t.drawn()).toContain("1 of 3");
+  t.type("\r");
+  await settle();
+  expect(chosen).toBe("other/big-one");
+  expect(t.drawn()).toContain("Now using other/big-one");
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
 });

@@ -8,7 +8,7 @@ import { modeChoices } from "@agent-harness/tui/approvals.ts";
 import { pickOne, setupBanner, stepDone } from "@agent-harness/tui/prompt.ts";
 import { bold, dim } from "@agent-harness/tui/theme.ts";
 import { createSandbox } from "@agent-harness/core/sandbox.ts";
-import { CLAUDE_CODE, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTICE, ClaudeCodeAgent, claudeCodeStatus } from "../claudecode.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTICE, ClaudeCodeAgent, claudeCodeStatus } from "../claudecode.ts";
 import { nullTrace } from "@agent-harness/core/trace.ts";
 import { ask, choose } from "../input.ts";
 import { listModels } from "../models.ts";
@@ -121,7 +121,7 @@ export async function setup(): Promise<number> {
   }
   let modelId: string | undefined;
   if (ids.length && rich) {
-    modelId = await pickOne("Model", "Which model should be your default?", ids.map((id) => ({ value: id, label: id })));
+    modelId = await pickOne("Model", "Which model should be your default?", ids.map((id) => ({ value: id, label: id, ...(viaClaudeCode ? { description: CLAUDE_CODE_CHOICES.find((c) => c.id === id)?.note ?? "" } : {}) })));
   } else if (ids.length) {
     ids.slice(0, SHOWN).forEach((id, i) => say(`${String(i + 1).padStart(4)}  ${id}`));
     if (ids.length > SHOWN) say(`      and ${ids.length - SHOWN} more. \`ah models ${row.id}\` lists them all; type any name.`);
