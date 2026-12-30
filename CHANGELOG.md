@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - A proof receipt after every task that changed files, built from the trace: what changed, and which command
   failed before the change and passed after it. `keyser receipt` prints it, also as Markdown or JSON.

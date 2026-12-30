@@ -41,6 +41,18 @@ than its own, and an account that does so can be limited. See [providers](docs/p
 
 ## What it looks like
 
+Keyser does not ask you to take its word for the work. `keyser fix` makes it show a test failing before the change
+and passing after, and every task that changes files ends with a receipt built from what was recorded, not from
+what the model says.
+
+![A bug fixed test-first, ending in a receipt](docs/images/receipt.png)
+
+`/replay` saves the whole session as one web page you can step through and share, and `/undo`, `/redo` and
+`/rewind` put the folder back to any earlier point, including what commands changed. See [proof, undo and
+replay](docs/proof.md).
+
+![A session replay in the browser](docs/images/replay.png)
+
 A session: your message, each thing the agent did as a card with its diff or output, then its reply. The footer shows
 the model, how often it asks, the sandbox, the folder and what has been used.
 
@@ -81,7 +93,7 @@ bun run check                 # type check, tests, and the engine's 5,000-line b
 ```
 
 To build the release programs yourself: `bun scripts/build-release.ts` writes one archive per system into `dist/`.
-Pushing a tag like `v0.1.0` runs the same build in CI, tries each program on its own system and publishes the release.
+Pushing a tag like `v0.2.0` runs the same build in CI, tries each program on its own system and publishes the release.
 
 ## License
 
