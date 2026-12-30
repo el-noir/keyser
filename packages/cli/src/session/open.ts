@@ -147,6 +147,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
+  if (values["prompt-file"] !== undefined && !statSync(values["prompt-file"], { throwIfNoEntry: false })?.isFile()) throw new UsageError(`--prompt-file ${values["prompt-file"]} is not a file.`);
   if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`--cwd ${values.cwd} is not a folder.`);
   const settings = loadSettings(cwd);
   for (const warning of settings.warnings) process.stderr.write(`ah: ${warning}\n`);
