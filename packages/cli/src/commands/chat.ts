@@ -73,11 +73,13 @@ function settingRows(session: Session): SettingRow[] {
 }
 
 /** What changed in the folder, for /diff: git's summary when this is a repository. */
-function changes(cwd: string): string {
-  const git = (...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", timeout: 10_000 });
+export function changes(cwd: string): string {
+  // This git runs outside the sandbox, in a folder whose own git settings the agent, or whoever made the folder, can
+  // write. Those settings can name programs for git to run (a file watcher, a diff or text converter), so they are off here.
+  const git = (...args: string[]) => spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=", ...args], { cwd, encoding: "utf8", timeout: 10_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
   const state = git("status", "--short");
   if (state.status !== 0) return "This folder is not a git repository, so there is nothing to compare against.";
-  return [state.stdout.trimEnd(), git("diff", "--stat").stdout.trimEnd()].filter(Boolean).join("\n\n");
+  return [state.stdout.trimEnd(), git("diff", "--no-ext-diff", "--no-textconv", "--stat").stdout.trimEnd()].filter(Boolean).join("\n\n");
 }
 
 function full(session: Session, version: string): Promise<number> {

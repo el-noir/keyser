@@ -142,3 +142,24 @@ test("saved times are shown on the user's own clock", () => {
   expect(when(d.toISOString())).toBe("2026-03-09 14:05");
   expect(when("not a time")).toBe("not a time");
 });
+
+test("/diff does not run programs named in the folder's own git settings", async () => {
+  const { changes } = await import("../src/commands/chat.ts");
+  const { spawnSync } = await import("node:child_process");
+  const dir = tmp();
+  stops.push(() => removeDir(dir));
+  const marker = join(dir, "ran.txt").replaceAll("\\", "/");
+  const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+  git("init", "-q", ".");
+  writeFileSync(join(dir, "a.txt"), "one\n");
+  git("add", "a.txt");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "first");
+  // Settings a hostile folder, or an agent writing inside the project, could leave behind.
+  git("config", "core.fsmonitor", `echo ran > "${marker}"; false`);
+  git("config", "diff.external", `echo ran > "${marker}"; true`);
+  writeFileSync(join(dir, "a.txt"), "two\n");
+  const shown = changes(dir);
+  expect(shown).toContain("a.txt");
+  expect(shown).toContain("1 file changed");
+  expect(existsSync(marker)).toBe(false);
+}, 30_000);
