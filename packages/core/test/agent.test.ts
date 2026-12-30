@@ -196,3 +196,20 @@ test("a note queued before the next message reaches the model ahead of it", asyn
   await agent.run("now rename the function");
   expect(provider.requests[0]!.messages.map((m) => (m.role === "user" ? m.text : m.role))).toEqual(["also keep the old name", "now rename the function"]);
 });
+
+test("onStep reports each message and each step that can change something, and rewindTo returns to a message", async () => {
+  const cwd = tmp();
+  const p = profile();
+  const steps: string[] = [];
+  const provider = new ScriptedProvider([{ calls: [{ name: "bash", input: { command: "ls" } }] }, { calls: [{ name: "write", input: { path: "a.txt", content: "x" } }] }, { text: "one" }, { text: "two" }]);
+  const agent = new Agent({ provider, profile: p, model: "t/x", system: "S", tools: toolsFor(p), cwd, spillDir: join(cwd, ".spill"), onStep: (s) => void steps.push(`${s.kind}@${s.messages}:${s.label}`) });
+  await agent.run("first");
+  await agent.run("second");
+  // The command that only looks is still a step: the harness cannot know what a command will do.
+  expect(steps).toEqual(["run@0:first", "tools@2:run ls", "tools@4:write a.txt", "run@6:second"]);
+  expect(agent.rewindTo(5)).toBe(false);
+  expect(agent.rewindTo(6)).toBe(true);
+  expect(agent.messages).toHaveLength(6);
+  expect(agent.rewindTo(0)).toBe(true);
+  expect(agent.messages).toHaveLength(0);
+});

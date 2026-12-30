@@ -19,11 +19,16 @@ import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
+import { receiptMarkdown, receiptRows, receiptText } from "../receipt.ts";
+import { writeReplay } from "./proof.ts";
 
 const HELP = `Type a message and press Enter. Commands:
   /model <provider>/<model>   Switch model and keep the conversation
   /effort <level>             Change how hard the model thinks
   /status                     Show the model, effort and safety in use
+  /fix <what is wrong>        Fix a bug test-first: a test must fail before the change and pass after
+  /undo, /redo                Put the folder back to before the agent's last step, or bring it back
+  /replay [file]              Save this session as one web page that plays it back
   /help                       Show this
   /exit                       Leave. The session is saved, and \`keyser -c\` continues it
 The full interface, with lists and more commands, opens when keyser runs in a terminal without --plain.
@@ -145,6 +150,27 @@ function full(session: Session, version: string): Promise<number> {
       return file;
     },
     diff: async () => changes(session.cwd),
+    undo: session.undo,
+    redo: session.redo,
+    rewindPoints: session.rewindPoints,
+    rewind: async (point) => {
+      const back = session.rewind(point);
+      if (back.conversation) {
+        // The line that was left stays saved under its own id; what follows is a new conversation that shares its start.
+        const next = newSessionId();
+        session.moveHistory(id, next);
+        id = next;
+        title = "";
+      }
+      return back;
+    },
+    historyNote: session.snapshotNote,
+    failFirst: session.failFirst,
+    receipt: () => {
+      const receipt = session.receipt();
+      return receipt && { proved: receipt.result !== "unverified", rows: receiptRows(receipt), markdown: receiptMarkdown(receipt) };
+    },
+    replay: (path) => writeReplay(session.traceDir, resolve(session.cwd, path || `replay-${id.slice(0, 15)}.html`)),
     saveMode: (mode) => saveUserSetting("approvals", mode),
     allowed: loadAllowed,
     setAllowed: saveAllowed,
@@ -242,8 +268,10 @@ async function plain(session: Session): Promise<number> {
     endLine();
     saveSession({ id, cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
     if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
-    if (result.error) process.stderr.write(`keyser: ${result.status}: ${result.error}\n`);
-    if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
+    if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
+    if (result.unverified) process.stderr.write(`ah: ${unverifiedLine(result.unverified)}\n`);
+    const receipt = session.receipt();
+    if (receipt) err(`\n${receiptText(receipt)}\n`);
     return result.status !== "aborted";
   };
   const say = (text: string) => process.stderr.write(text + "\n");
@@ -263,6 +291,20 @@ async function plain(session: Session): Promise<number> {
         if (!levels.includes(arg)) return say(`Effort is ${session.effort ?? "the model's default"}. ${session.model} takes: ${levels.join(", ")}. To change: /effort <level>`);
         await session.start({ effort: arg, messages: session.agent.messages, checkpointsFor: id });
         say(`Effort is now ${arg}, for this session.`);
+      } else if (name === "/undo" || name === "/redo") {
+        const back = name === "/undo" ? session.undo() : session.redo();
+        say(back ? `${name === "/undo" ? "Undid" : "Brought back"}: ${back.title}\n${back.lines.join("\n")}` : `Nothing to ${name === "/undo" ? "undo" : "bring back"}.${session.snapshotNote() ? ` ${session.snapshotNote()}` : ""}`);
+      } else if (name === "/fix") {
+        const what = line.slice(name.length).trim();
+        if (!what) return say("Say what is wrong: /fix <the bug>");
+        session.failFirst(true);
+        try {
+          await send(what);
+        } finally {
+          session.failFirst(false);
+        }
+      } else if (name === "/replay") {
+        say(`Saved the replay to ${writeReplay(session.traceDir, resolve(cwd, arg || `replay-${id.slice(0, 15)}.html`))}`);
       } else say(`Unknown command ${name}. Type /help.`);
     } catch (e) {
       say(`keyser: ${e instanceof Error ? e.message : String(e)}`);

@@ -4,12 +4,17 @@ export class UsageError extends Error {}
 export const USAGE = `keyser, a coding agent for your terminal.
 
 Start working:
-  keyser                          Open a session in this folder (asks a few setup questions the first time)
-  keyser "fix the failing test"   Open a session with a first message
-  keyser -c                       Continue the last session in this folder
-  keyser -r                       Pick an earlier session to resume
-  keyser -p "explain this file"   Answer once and exit, for scripts
-  keyser run --prompt-file <path> The same from a file; never asks, never reads stdin
+  ah                          Open a session in this folder (asks a few setup questions the first time)
+  ah "fix the failing test"   Open a session with a first message
+  ah -c                       Continue the last session in this folder
+  ah -r                       Pick an earlier session to resume
+  ah -p "explain this file"   Answer once and exit, for scripts
+  ah run --prompt-file <path> The same from a file; never asks, never reads stdin
+  ah fix "the bug"            Fix a bug test-first: a test must fail before the change and pass after it
+
+Proof and history:
+  ah receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
+  ah replay [-o file.html]    Save the last session here as one web page that plays it back, to share
 
 Set up:
   keyser setup                    Pick a provider, sign in, and choose a default model
@@ -48,6 +53,7 @@ Options:
   --allow-write <dir>         Also let the agent write here (repeatable)
   --check <command>           The agent may only finish once this passes, such as "bun test"
   --gate                      Without a check command: send the agent back if it changed files and proved nothing
+  --fail-first                Only accept work once a command failed before the change and passed after it
   --no-gate                   Turn the check off for this run
   --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto

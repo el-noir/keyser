@@ -462,3 +462,33 @@ test("/effort lists only the levels the model accepts and changes it; /settings 
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
 });
+
+test("a task that changed files ends with its receipt, and /rewind puts an earlier message back in the box", async () => {
+  const term = fakeTerminal();
+  let wentTo = 0;
+  const host = fakeHost({
+    receipt: () => ({ proved: true, markdown: "### Proof receipt", rows: [{ label: "Result", lines: ["PROVED, test first"] }, { label: "Proof", lines: ["bun test cart", "before the change: failed (step 2)"] }] }),
+    rewindPoints: () => [{ id: 7, label: "make the total count quantity", time: new Date().toISOString(), conversation: true }],
+    rewind: async (id) => { wentTo = id; return { title: "make the total count quantity", lines: ["restored src/cart.ts"], conversation: true, empty: true, text: "make the total count quantity" }; },
+    undo: () => ({ title: "run bun build", lines: ["removed dist/out.js"] }),
+  });
+  host.session.agent.run = (async () => ({ status: "done", text: "ok", summary: { input_tokens: 1, output_tokens: 1, cost_usd: null } })) as never;
+  void runTui(host, term.terminal);
+  await settle();
+  term.type("fix it\r");
+  await settle();
+  expect(term.drawn()).toContain("Receipt ✓");
+  expect(term.drawn()).toContain("before the change: failed (step 2)");
+  term.type("/undo\r");
+  await settle();
+  expect(term.drawn()).toContain("Undid: run bun build");
+  expect(term.drawn()).toContain("removed dist/out.js");
+  term.type("/rewind\r");
+  await settle();
+  expect(term.drawn()).toContain("Go back to just before which message?");
+  term.type("\r");
+  await settle();
+  expect(wentTo).toBe(7);
+  expect(term.drawn()).toContain("Your message is in the box below");
+  expect(term.drawn()).toContain("restored src/cart.ts");
+});

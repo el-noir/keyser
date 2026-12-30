@@ -1,6 +1,6 @@
 // Everything `keyser run` and the interactive session share: the flags, the settings, the provider, the sandbox, the agent and its trace.
 import { readFileSync, statSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent, type CompactResult } from "@agent-harness/core/agent.ts";
 import { CLAUDE_CODE_EFFORTS, ClaudeCodeAgent, isClaudeCode } from "../claudecode.ts";
@@ -29,11 +29,15 @@ import { CompletionGate, type GateVerdict } from "@agent-harness/core/gate.ts";
 import { loadSettings, type ApprovalMode } from "../config/settings.ts";
 import { UsageError } from "../usage.ts";
 import { listSessions, newSessionId, sessionsDir, type SavedSession } from "./store.ts";
+import { SnapshotStore } from "@agent-harness/tools/snapshots.ts";
+import { buildReceipt, readTrace, saveReceipt, type Receipt } from "../receipt.ts";
+import { redoStep, rewindPoints, rewindTo, undoStep, type RewindPoint, type WentBack } from "./history.ts";
 
 /** One line for the user when the proof check sends the agent back to work. */
 export function gateLine(verdict: GateVerdict): string {
   if (verdict.reason === "check_failed") return "Not done yet: the check failed, so the agent was sent back to fix it.";
   if (verdict.reason === "failed_command") return "Not done yet: its last command failed, so the agent was sent back.";
+  if (verdict.reason === "no_failing_test") return "Not done yet: no test has failed before the change and passed after it, so the agent was sent back to prove it.";
   return "Not done yet: it changed files without running anything to prove they work, so the agent was sent back.";
 }
 
@@ -48,11 +52,12 @@ export function compactLine(result: CompactResult): string {
 export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): string {
   if (reason === "check_failed") return "Unverified: the check still fails. Treat this result as not working until you have looked.";
   if (reason === "failed_command") return "Unverified: the last command the agent ran failed.";
+  if (reason === "no_failing_test") return "Unverified: nothing was seen failing before the change and passing after it, so this fix is not proved.";
   return "Unverified: files were changed and nothing was run afterwards to prove they work.";
 }
 
-/** What a session needs from whatever does the work: keyser's own agent, or a stand-in that runs another program. */
-export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string; compact?: Agent["compact"] };
+/** What a session needs from whatever does the work: ah's own agent, or a stand-in that runs another program. */
+export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string; compact?: Agent["compact"]; rewindTo?: Agent["rewindTo"] };
 
 /** What the session shows and asks. The plain printer is the default; the terminal interface replaces these. */
 export interface SessionUi {
@@ -113,6 +118,22 @@ export interface Session {
   err: (text: string) => void;
   /** Ends a streamed line that has no newline yet. */
   endLine: () => void;
+  /** Turns test-first proof on or off for the runs that follow. A no-op where another program does the work. */
+  failFirst: (on: boolean) => void;
+  /** The proof receipt of the run that just ended: what changed and what shows it works. Undefined when nothing changed. */
+  receipt: () => Receipt | undefined;
+  /** Undoes the agent's last step that changed the folder, commands included. Undefined when there is nothing to undo. */
+  undo: () => WentBack | undefined;
+  /** Brings back what the last undo or rewind took away. */
+  redo: () => WentBack | undefined;
+  /** The earlier messages the folder and conversation can return to, newest first. Empty where snapshots are not available. */
+  rewindPoints: () => RewindPoint[];
+  /** Returns to the moment a message was sent. `text` is that message, to edit and send again. */
+  rewind: (id: number) => WentBack & { conversation: boolean; empty: boolean; text: string };
+  /** Says why whole-folder undo is not available here, when it is not. */
+  snapshotNote: () => string | undefined;
+  /** Keeps the undo history when the conversation moves to a new id. */
+  moveHistory: (from: string, to: string) => void;
   /** Puts the project's AGENTS.md or CLAUDE.md in front of the first message. */
   withInstructions: (task: string) => string;
   /**
@@ -149,6 +170,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       quiet: { type: "boolean", default: false },
       check: { type: "string" },
       gate: { type: "boolean", default: false },
+      "fail-first": { type: "boolean", default: false },
       "no-gate": { type: "boolean", default: false },
       "no-web": { type: "boolean", default: false },
     },
@@ -265,6 +287,21 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     return undefined;
   };
   let live: Session | undefined;
+  // One gate object per agent, always there, so test-first proof can be switched on for a single run.
+  let gate: CompletionGate | undefined;
+  let failFirst = values["fail-first"] && !values["no-gate"];
+  // Folder snapshots, one store per conversation. A model change keeps the store, so the undo history survives it.
+  const stores = new Map<string, SnapshotStore | undefined>();
+  let store: SnapshotStore | undefined;
+  /** What the user typed, by the text that was sent for it, which may carry the project's instructions in front. */
+  const typed = new Map<string, string>();
+  /** The whole message behind each point one can go back to. A point only keeps its first line. */
+  const sentAt = new WeakMap<object, string>();
+  const storeFor = (key: string | undefined) => {
+    if (!key) return undefined;
+    if (!stores.has(key)) stores.set(key, SnapshotStore.open(join(homeDir(), "snapshots", basename(sessionsDir(cwd)), key), cwd));
+    return stores.get(key);
+  };
   /** Builds an agent for one model. A failure is the harness's own, and the trace directory must still say so. */
   const build = async (model: string, traceDir: string, checkpointsFor?: string) => {
     const trace = new FileTrace(traceDir);
@@ -287,6 +324,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         onToolResult: (r) => ui.onToolResult(r),
         onDenied: (tool) => ui.onToolResult({ id: "", name: tool, output: "Claude Code did not allow this. Its own permission rules apply: allow it in Claude Code's settings, or choose a looser mode with /permissions.", isError: true }),
       });
+      gate = undefined;
+      store = undefined;
       return { agent, sandbox: createSandbox({ mode: "off", cwd, allowNet: true, extraWritable: [] }), ownRules: "Claude Code's own rules", effort, efforts };
     }
     try {
@@ -348,6 +387,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         agent.charge({ input: s.input_tokens - s.cache_read_tokens - s.cache_write_tokens, output: s.output_tokens, cacheRead: s.cache_read_tokens, cacheWrite: s.cache_write_tokens });
         return { text: result.text, status: result.status, turns: s.turns, ...(result.error ? { error: result.error } : {}) };
       };
+      const snapshots = storeFor(checkpointsFor);
+      const agentGate = new CompletionGate({ ...(gateOn && check ? { check } : {}), rule: gateOn && !check, failFirst });
       const agent: Agent = new Agent({
         provider,
         profile: target.profile,
@@ -367,15 +408,31 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         maxTurns,
         maxCostUsd,
         signal: abort.signal,
-        ...(checkpointsFor ? { checkpoints: new CheckpointStore(join(homeDir(), "checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
+        // Whole-folder snapshots where git is installed; otherwise the file tools' own checkpoints.
+        ...(snapshots
+          ? {
+              onStep: (step: { kind: "run" | "tools"; messages: number; label: string }) => {
+                const text = typed.get(step.label) ?? step.label;
+                const taken = snapshots.take({ kind: step.kind, label: text, ...(step.kind === "run" ? { messages: step.messages } : {}) });
+                if (taken && step.kind === "run") sentAt.set(taken, text);
+              },
+            }
+          : checkpointsFor ? { checkpoints: new CheckpointStore(join(homeDir(), "checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
         // The hooks are looked up on each call, so an interface can take them over after the agent exists.
         onText: (delta) => ui.onText(delta),
         onToolCall: (name, input) => ui.onToolCall(name, input),
         onToolResult: (r) => ui.onToolResult(r),
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
-        onCompact: (result) => ui.onCompact?.(result),
-        ...(gateOn ? { gate: new CompletionGate(check ? { check } : {}), onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict) } : {}),
+        onCompact: (result) => {
+          // The messages a point counted are gone after a summary; its files can still be restored.
+          if (result !== "working" && result.done) snapshots?.forgetConversation();
+          ui.onCompact?.(result);
+        },
+        gate: agentGate,
+        onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict),
       });
+      gate = agentGate;
+      store = snapshots;
       return { agent: agent as SessionAgent, sandbox, ownRules: undefined as string | undefined, effort: effort ?? efforts.default, efforts };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -420,11 +477,47 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       if (midLine) err("\n");
       midLine = false;
     },
+    failFirst: (on) => {
+      failFirst = on && !values["no-gate"];
+      if (gate) gate.failFirst = failFirst;
+    },
+    receipt: () => {
+      if (session.ownRules) return undefined;
+      const start = store?.latest("run");
+      let files: Receipt["files"] | undefined;
+      try {
+        files = start && !store!.broken ? store!.changes(start) : undefined;
+      } catch {
+        files = undefined;
+      }
+      const receipt = buildReceipt(readTrace(session.traceDir), files);
+      if (receipt) saveReceipt(session.traceDir, receipt);
+      return receipt;
+    },
+    undo: () => {
+      if (store && !store.broken) return undoStep(store, session.agent);
+      const undone = session.agent.undo();
+      return undone && { title: undone.checkpoint.label, lines: [...undone.restored.map((p) => `restored ${relative(cwd, p)}`), ...undone.deleted.map((p) => `removed ${relative(cwd, p)}`)] };
+    },
+    redo: () => (store && !store.broken ? redoStep(store, session.agent) : undefined),
+    rewindPoints: () => (store && !store.broken ? rewindPoints(store) : []),
+    rewind: (point) => {
+      if (!store) throw new Error("Going back is not available in this session.");
+      const at = store.list().find((p) => p.id === point);
+      const text = (at && sentAt.get(at)) ?? at?.label ?? "";
+      return { ...rewindTo(store, session.agent, point), text };
+    },
+    snapshotNote: () => (session.ownRules ? "Claude Code does the work here under its own rules, so ah recorded nothing to go back to." : store ? store.broken : "git is not installed, so only edits made with the agent's file tools can be undone, not what its commands changed."),
+    moveHistory: (from, to) => {
+      if (stores.has(from)) stores.set(to, stores.get(from));
+    },
     withInstructions: (task) => {
       // Claude Code reads the project's instruction files itself.
       if (session.ownRules) return task;
       const instructions = projectInstructions(cwd, homeDir());
-      return instructions ? `${instructions}\n\n${task}` : task;
+      const sent = instructions ? `${instructions}\n\n${task}` : task;
+      typed.set(sent, task);
+      return sent;
     },
     start: async ({ model, messages, checkpointsFor, effort }) => {
       if (effort !== undefined) wanted = effort === null ? undefined : { level: effort, forced: false };

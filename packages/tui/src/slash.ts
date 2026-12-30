@@ -18,6 +18,8 @@ export interface CommandContext {
   clear: () => void;
   mode: () => ApprovalMode;
   setMode: (mode: ApprovalMode) => void;
+  /** Puts text in the box the user types in. */
+  setInput: (text: string) => void;
   /** Marks the conversation as new (instructions are sent again) or continued. */
   setFresh: (fresh: boolean) => void;
   usage: () => string;
@@ -158,14 +160,81 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "undo",
-    description: "Put back the files the agent last changed",
+    description: "Put the folder back to before the agent's last step, commands included",
     run: (_arg, { host, say }) => {
-      if (host.session.ownRules) return say("Undo is Claude Code's own here: keyser made no checkpoints. Use git, or Claude Code's /rewind in its own session.");
-      const undone = host.session.agent.undo();
-      if (!undone) return say("Nothing to undo. Only changes the agent made with its file tools are tracked, not what its commands changed.");
-      const cwd = host.session.cwd;
-      const lines = [...undone.restored.map((p) => `restored ${relative(cwd, p)}`), ...undone.deleted.map((p) => `removed ${relative(cwd, p)}`)];
-      say(`Undid ${undone.checkpoint.label}:\n${lines.join("\n")}\n${dim("The agent is told on its next step. Changes made by commands are not tracked.")}`);
+      if (host.session.ownRules) return say("Undo is Claude Code's own here: ah made no checkpoints. Use git, or Claude Code's /rewind in its own session.");
+      const note = host.historyNote?.();
+      const undone = host.undo ? host.undo() : legacyUndo(host);
+      if (!undone) return say(`Nothing to undo.${note ? ` ${note}` : ""}`);
+      say(`Undid: ${undone.title}\n${undone.lines.join("\n")}\n${dim(note ?? "The agent is told on its next step. /redo brings it back, /rewind goes further.")}`);
+    },
+  },
+  {
+    name: "redo",
+    description: "Bring back what the last /undo or /rewind took away",
+    run: (_arg, { host, say }) => {
+      const redone = host.redo?.();
+      if (!redone) return say(`Nothing to bring back.${host.historyNote?.() ? ` ${host.historyNote!()}` : ""}`);
+      say(`Brought back ${redone.title}:\n${redone.lines.join("\n") || dim("no files differed")}`);
+    },
+  },
+  {
+    name: "rewind",
+    description: "Go back to an earlier message: files and conversation as they were, to try another way",
+    run: async (_arg, { host, say, pick, clear, setFresh, setInput, recap }) => {
+      const points = host.rewindPoints?.() ?? [];
+      if (!points.length) return say(`There is no earlier message to go back to yet.${host.historyNote?.() ? ` ${host.historyNote!()}` : ""}`);
+      const chosen = await pick("Go back to just before which message?", points.map((p) => ({ value: String(p.id), label: p.label || "(empty message)", description: `${when(p.time)}${p.conversation ? "" : " · files only"}` })));
+      if (!chosen) return;
+      const back = await host.rewind!(Number(chosen));
+      if (back.conversation) {
+        clear();
+        setFresh(back.empty);
+        setInput(back.text);
+        say([dim(`Back to just before "${back.title}". Your message is in the box below: change it and press Enter to try another way.`), ...recap(), ...back.lines, dim("The conversation you left is still saved: /resume lists it. /redo brings its files back.")].filter(Boolean).join("\n"));
+      } else {
+        say(`The folder is back to how it was when you wrote "${back.title}".\n${back.lines.join("\n")}\n${dim("The conversation from then was summarised and could not go back, so the agent is told what changed. /redo reverses this.")}`);
+      }
+    },
+  },
+  {
+    name: "fix",
+    description: "Fix a bug test-first: a test must fail before the change and pass after it",
+    argumentHint: "<what is wrong>",
+    run: async (arg, { host, say, send }) => {
+      if (!arg) return say("Say what is wrong: /fix <the bug>. The agent must show a test failing before its change and passing after it.");
+      if (!host.failFirst) return say("Test-first proof is not available in this session.");
+      host.failFirst(true);
+      try {
+        await send(arg);
+      } finally {
+        host.failFirst(false);
+      }
+    },
+  },
+  {
+    name: "receipt",
+    description: "Show the proof receipt of the last task again, or save it as Markdown",
+    argumentHint: "[md]",
+    run: (arg, { host, say }) => {
+      const receipt = host.receipt?.();
+      if (!receipt) return say("No receipt yet: the last task changed no files.");
+      if (arg === "md") return say(receipt.markdown);
+      const width = Math.max(...receipt.rows.map((r) => r.label.length));
+      say(receipt.rows.flatMap((r) => r.lines.map((line, i) => `${bold((i ? "" : r.label).padEnd(width))}  ${line}`)).join("\n") + `\n${dim("/receipt md prints it as Markdown for a pull request.")}`);
+    },
+  },
+  {
+    name: "replay",
+    description: "Save this session as one web page that plays it back, to share",
+    argumentHint: "[file]",
+    run: (arg, { host, say }) => {
+      if (!host.replay) return say("Replay is not available in this session.");
+      try {
+        say(`Saved the replay to ${host.replay(arg || undefined)}\n${dim("Open it in any browser. Things that looked like keys or passwords were hidden; read it through before you share it.")}`);
+      } catch (err) {
+        say(yellow(`Could not save it: ${err instanceof Error ? err.message : String(err)}`));
+      }
     },
   },
   {
@@ -189,6 +258,13 @@ export const COMMANDS: Command[] = [
     run: (_arg, { quit }) => quit(),
   },
 ];
+
+/** Undo for a host that offers no folder history: the agent's own record of its file edits. */
+function legacyUndo(host: TuiHost) {
+  const undone = host.session.agent.undo();
+  const cwd = host.session.cwd;
+  return undone && { title: undone.checkpoint.label, lines: [...undone.restored.map((p) => `restored ${relative(cwd, p)}`), ...undone.deleted.map((p) => `removed ${relative(cwd, p)}`)] };
+}
 
 /** The permissions screen: how often the agent asks, whether that is the default, and the always-allowed commands. */
 async function permissions(ctx: CommandContext): Promise<void> {

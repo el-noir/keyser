@@ -1,7 +1,7 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
 import type { CheckpointStore, UndoResult } from "./checkpoint.ts";
 import { COMPACT_REQUEST, COMPACT_SYSTEM, compactedMessage, isOverflow, renderTranscript } from "./compact.ts";
-import type { CompletionGate, GateVerdict } from "./gate.ts";
+import { FAIL_FIRST_NOTE, type CompletionGate, type GateVerdict } from "./gate.ts";
 import { costOf, type Profile } from "./profile.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { executeCalls, type Tool } from "./tools/index.ts";
@@ -24,6 +24,11 @@ export interface AgentOptions {
   gate?: CompletionGate;
   /** Called when the gate starts looking and again with its verdict, so a screen can show both. */
   onGate?: (verdict: GateVerdict | "checking") => void;
+  /**
+   * Called when a run starts and before each batch of tool calls that can change something, with the length of the
+   * conversation at that moment. A session snapshots the folder here, so any step can be undone.
+   */
+  onStep?: (step: { kind: "run" | "tools"; turn: number; messages: number; label: string }) => Promise<void> | void;
   trace?: Trace;
   /** Most model calls in one run. */
   maxTurns?: number;
@@ -111,6 +116,18 @@ export class Agent {
     return result;
   }
 
+  /**
+   * Takes the conversation back to an earlier length, as recorded by `onStep` at the start of a run. The files are
+   * the caller's to restore. Returns false when that point no longer exists, as after a summary replaced it.
+   */
+  rewindTo(length: number): boolean {
+    if (length < 0 || length > this.messages.length || (length > 0 && this.messages[length]?.role !== "user")) return false;
+    this.messages.length = length;
+    this.steering = [];
+    this.trace.event("rewind", { messages: length });
+    return true;
+  }
+
   /** Adds tokens a helper spent on this agent's behalf, so the totals, the cost and the cost limit cover them. */
   charge(usage: Usage): void {
     this.usage = addUsage(this.usage, usage);
@@ -195,19 +212,25 @@ export class Agent {
       const summary = this.summary(status, startedAt, error);
       this.activeMs = summary.duration_ms;
       const unverified = status === "done" ? opts.gate?.open() : undefined;
-      trace.event("end", { status, ...(unverified ? { unverified } : {}), ...(error ? { error } : {}) });
+      const proof = opts.gate?.proof;
+      trace.event("end", { status, turns: this.turns, cost_usd: summary.cost_usd, duration_ms: summary.duration_ms, ...(proof ? { proof } : {}), ...(unverified ? { unverified } : {}), ...(error ? { error } : {}) });
       trace.summary(summary);
       return { status, text: lastText, summary, ...(unverified ? { unverified } : {}), ...(error ? { error } : {}) };
     };
 
     opts.gate?.startRun();
+    await opts.onStep?.({ kind: "run", turn: this.turns, messages: this.messages.length, label: task });
     // What was queued before this message was typed, such as a note sent during an interrupted run or an undo, comes first.
     this.drainSteering();
-    this.messages.push({ role: "user", text: task });
-    trace.event("user", { text: task });
+    const failFirst = opts.gate?.failFirst ?? false;
+    this.messages.push({ role: "user", text: failFirst ? `${FAIL_FIRST_NOTE}\n\n${task}` : task });
+    trace.event("user", { text: task, ...(failFirst ? { fail_first: true } : {}) });
     trace.summary(this.summary("running", startedAt));
 
     try {
+      // With fail-first and a check command, the check's state before any work is the "before" of the proof.
+      const before = await opts.gate?.baseline({ cwd: opts.cwd, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal });
+      if (before) trace.event("baseline", { ...before });
       for (;;) {
         if (opts.signal?.aborted) return end("aborted");
         if (turnsThisRun >= maxTurns) return end("max_turns");
@@ -274,10 +297,10 @@ export class Agent {
         if (calls.length === 0) {
           // The model is done, unless the user queued something while it worked.
           if (this.steering.length) continue;
-          if (opts.gate) {
+          if (opts.gate?.active) {
             opts.onGate?.("checking");
             const verdict = await opts.gate.review({ cwd: opts.cwd, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal });
-            trace.event("gate", { turn: this.turns, pass: verdict.pass, ...(verdict.reason ? { reason: verdict.reason } : {}) });
+            trace.event("gate", { turn: this.turns, pass: verdict.pass, ...(verdict.reason ? { reason: verdict.reason } : {}), ...(verdict.ran ? { ran: verdict.ran } : {}) });
             opts.onGate?.(verdict);
             if (!verdict.pass && verdict.message) {
               this.messages.push({ role: "user", text: verdict.message });
@@ -293,6 +316,9 @@ export class Agent {
         const declined = await this.askApproval(calls);
         const checkpoints = opts.checkpoints;
         checkpoints?.begin(`turn ${this.turns}`);
+        if (opts.onStep && calls.some((c) => !declined.has(c.id) && opts.tools.find((t) => t.spec.name === c.name)?.readOnly === false)) {
+          await opts.onStep({ kind: "tools", turn: this.turns, messages: this.messages.length, label: calls.map((c) => (c.name === "bash" ? `run ${String(c.input.command ?? "").replace(/\s+/g, " ").slice(0, 60)}` : typeof c.input.path === "string" ? `${c.name} ${c.input.path}` : c.name)).join(", ") });
+        }
         const ran = await executeCalls(calls.filter((c) => !declined.has(c.id)), opts.tools, {
           cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal,
           ...(checkpoints ? { checkpoint: (path: string) => checkpoints.save(path) } : {}),
