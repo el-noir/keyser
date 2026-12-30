@@ -35,6 +35,9 @@ export function readLine(): Promise<string | undefined> {
     process.stdin.on("data", (chunk) => { buffer += String(chunk); flush(); });
     process.stdin.on("end", () => { ended = true; flush(); });
   }
+  // An arrow-key list leaves the input paused when it closes. Paused input reads nothing, and with nothing left to wait
+  // for the program would end without a word.
+  if (!ended) process.stdin.resume();
   return new Promise((resolve) => { waiters.push(resolve); flush(); });
 }
 
@@ -57,7 +60,8 @@ export async function askHidden(question: string): Promise<string | undefined> {
     if (line === undefined) return undefined;
     // Apply backspaces, since the terminal did not.
     let out = "";
-    for (const ch of line) out = ch === "\u007f" || ch === "\b" ? out.slice(0, -1) : out + ch;
+    // A terminal's late answer to a query from an arrow-key list is not part of what was typed.
+    for (const ch of line.replace(/\u001b\[[0-9;?<>=]*[@-~]/g, "")) out = ch === "\u007f" || ch === "\b" ? out.slice(0, -1) : out + ch;
     return out.trim();
   } finally {
     raw = false;
