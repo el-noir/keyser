@@ -18,6 +18,8 @@ export interface Settings {
   effort?: string;
   /** Whether the agent may search the web and read web pages. On unless set to "off". */
   web?: "on" | "off";
+  /** The most one task may cost, in US dollars, as a number in text such as "0.50". Unset means no limit. */
+  budget?: string;
   /** Whether language servers may be started for type errors after edits and the lsp tool. Unset means: yes where the sandbox holds them, otherwise after asking. */
   lsp?: "on" | "off";
 }
@@ -25,7 +27,7 @@ export interface Settings {
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "web", "lsp"] as const;
+export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "web", "lsp", "budget"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 
@@ -75,6 +77,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "web") {
       if (value !== "on" && value !== "off") throw new Error(`${where}: "web" must be on or off.`);
       out.web = value;
+    } else if (key === "budget") {
+      if (typeof value !== "string" || !(Number(value) > 0)) throw new Error(`${where}: "budget" must be an amount in US dollars above zero, such as 0.50.`);
+      out.budget = value;
     } else if (key === "lsp") {
       if (value !== "on" && value !== "off") throw new Error(`${where}: "lsp" must be on or off.`);
       out.lsp = value;
@@ -114,6 +119,8 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
     if (settings.web === "on") delete settings.web;
     // A language server is a program that loads the project's code, so only the user can switch it on unasked.
     if (settings.lsp === "on") delete settings.lsp;
+    // A project may lower what a task can cost, but not raise the limit the user set.
+    if (settings.budget && loaded.values.budget && Number(settings.budget) > Number(loaded.values.budget)) delete settings.budget;
     // A check is a command that runs on your machine, so a repository you cloned must not be able to set one quietly.
     if (settings.check) {
       loaded.warnings.push(`${file} sets a check command (${settings.check}), which is ignored: a project file may not make keyser run commands. If you trust it, run: keyser config set check "${settings.check}"`);

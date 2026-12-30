@@ -165,6 +165,11 @@ function full(session: Session, version: string): Promise<number> {
       return back;
     },
     historyNote: session.snapshotNote,
+    budget: session.budget,
+    setBudget: (usd, save) => {
+      session.setBudget(usd);
+      if (save) saveUserSetting("budget", usd === undefined ? undefined : String(usd));
+    },
     ...(session.scope ? { scope: session.scope } : {}),
     failFirst: session.failFirst,
     receipt: () => {

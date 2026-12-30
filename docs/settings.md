@@ -10,6 +10,7 @@
 | `check` | a command, such as `bun test` | The agent may only call its work done once this passes. See [The session](session.md#the-proof-check) |
 | `approvals` | `ask`, `auto-edit`, `full-auto` | When a session asks before the agent acts. See [The session](session.md) |
 | `lsp` | `on`, `off` | Whether language servers may start, for type errors after edits and the `lsp` tool. Unset: yes inside the sandbox, otherwise after asking once per project. See [Code checks and helpers](code.md) |
+| `budget` | US dollars, such as `0.50` | The most one task may cost. See [Proof, undo and replay](proof.md#a-budget-for-each-task) |
 | `web` | `on`, `off` | Whether the agent may search the web and read pages. On unless set to `off`. See [The web](web.md) |
 
 ```sh

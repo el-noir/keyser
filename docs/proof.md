@@ -75,3 +75,53 @@ keyser replay -o review.html
 or `/replay [file]` in a session. The page is one file with no outside links: it plays the session back step by step,
 with each command, its output and the receipt. Text that looks like a key or a password is hidden when the page is
 written. Read it through before you share it, because a pattern check cannot know every secret.
+
+## Try it several ways
+
+```sh
+keyser best "make the slow search fast" -n 3
+keyser best "the cart total ignores quantity" --fail-first --models openai/gpt-5.5,anthropic/claude-sonnet-5
+```
+
+The task is run two to six times side by side, each in its own copy of the folder, so the attempts cannot touch
+each other or your files. When all have ended, they are ranked by what was recorded, not by what they say:
+
+1. proved test-first,
+2. your check command passed,
+3. some command passed after the last change,
+
+and among equals the smaller change wins, then the cheaper run. The best attempt's files are brought into your
+folder and its receipt is shown. If no attempt proved anything, nothing is changed and the attempts are kept for you
+to look at.
+
+| Flag | Effect |
+| --- | --- |
+| `-n <count>` | How many attempts, 2 to 6. Default 3 |
+| `--models a,b` | Give the attempts different models, in turn |
+| `--check <command>` | The command every attempt must pass. Your saved check is used when there is one |
+| `--fail-first` | Each attempt must show a test failing first |
+| `--budget <usd>` | The most each attempt may cost |
+| `--no-apply` | Rank them and change nothing here |
+| `--keep` | Keep the attempts' folders afterwards |
+
+`node_modules` and Python virtual environments are shared with the original and can be read, not written. `.git` is
+not copied, so an attempt cannot use git or touch your history. Files you change yourself while the attempts run
+are never overwritten: if the best attempt changed the same file, it is left in its own folder and you are told
+where. Every attempt costs what a normal run costs, so three attempts cost about three times as much. It needs git
+installed, and is not available in a folder with a security engagement.
+
+## A budget for each task
+
+```sh
+keyser config set budget 0.50     # every task, from now on
+keyser --budget 2                 # this session
+```
+
+or `/budget 0.50` and `/budget off` in a session; add `save` to keep it. At four fifths of the amount the agent is
+told to wrap up: finish the change it is in, leave the files working, and say what is left. At the limit it is
+stopped. Sending "continue" gives the next task the same amount again.
+
+The cost is counted between the model's replies, so a task can end a little over the limit, by at most one reply.
+A limit can only be kept for a model whose price is known. For others, and for Claude Code doing the work,
+`keyser` says at the start that the budget cannot be kept. A project's own settings file may lower your budget
+and may not raise it. `--max-cost` is a different, harder limit on the whole session, meant for scripts.
