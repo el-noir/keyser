@@ -1,6 +1,10 @@
-// The command sandbox on Windows. A command is started with a write-restricted token: it reads what the user can
-// read, and can write only where a marker identity made for this purpose has been granted access, which is the
-// working folder and a temp folder of its own. Nothing here needs administrator rights.
+// The command sandbox on Windows. A command is started with two limits, and neither needs administrator rights:
+//  - a write-restricted token, so it can write only where a marker identity made for this purpose has been granted
+//    access; and
+//  - low integrity, so it can neither change nor delete anything that is not labelled low. The first limit alone
+//    lets a delete through, because Windows does not count removing a file as writing to it.
+// The working folder and a temp folder of its own get both the grant and the label. The command still reads what
+// the user can read.
 //
 // Windows offers no way to close the network for such a token without them, so the network is not blocked: commands
 // are only pointed at a proxy address that does not answer, which a program can ignore.
@@ -35,10 +39,23 @@ static class Program {
   [DllImport("advapi32", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr info, int length, out int needed);
   [DllImport("advapi32", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int kind, IntPtr info, int length);
   [DllImport("advapi32", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disableCount, IntPtr disable, uint deleteCount, IntPtr delete, uint restrictCount, [In] SID_AND_ATTRIBUTES[] restrict, out IntPtr created);
+  [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, IntPtr size);
+  [DllImport("advapi32", SetLastError = true)] static extern bool GetSecurityDescriptorSacl(IntPtr descriptor, out bool present, out IntPtr sacl, out bool defaulted);
+  [DllImport("advapi32", CharSet = CharSet.Unicode)] static extern uint SetNamedSecurityInfoW(string name, int type, uint what, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
   [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref STARTUPINFO startup, out PROCESS_INFORMATION made);
 
   const uint WRITE_RESTRICTED = 0x8;
-  const int TokenDefaultDacl = 6, TokenLogonSid = 28;
+  const int TokenDefaultDacl = 6, TokenIntegrityLevel = 25, TokenLogonSid = 28;
+
+  // Labels a folder, and through inheritance what is and will be in it, as low integrity: a low process may change it.
+  static void LabelLow(string folder) {
+    IntPtr descriptor, sacl;
+    bool present, defaulted;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW("S:(ML;OICI;NW;;;LW)", 1, out descriptor, IntPtr.Zero)) throw Failed("ConvertStringSecurityDescriptorToSecurityDescriptor");
+    if (!GetSecurityDescriptorSacl(descriptor, out present, out sacl, out defaulted)) throw Failed("GetSecurityDescriptorSacl");
+    uint error = SetNamedSecurityInfoW(folder, 1, 0x10, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, sacl);
+    if (error != 0) throw new Exception("Labelling " + folder + " failed with Windows error " + error);
+  }
 
   static IntPtr Native(SecurityIdentifier sid) {
     var bytes = new byte[sid.BinaryLength];
@@ -75,6 +92,7 @@ static class Program {
       foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier)))
         if (rule.IdentityReference.Equals(marker) && rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & FileSystemRights.Modify) == FileSystemRights.Modify) has = true;
       if (has) continue;
+      LabelLow(folder);
       security.AddAccessRule(new FileSystemAccessRule(marker, FileSystemRights.Modify | FileSystemRights.DeleteSubdirectoriesAndFiles, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
       info.SetAccessControl(security);
     }
@@ -113,6 +131,14 @@ static class Program {
     var holder = Marshal.AllocHGlobal(IntPtr.Size);
     Marshal.WriteIntPtr(holder, aclMemory);
     if (!SetTokenInformation(token, TokenDefaultDacl, holder, IntPtr.Size)) throw Failed("SetTokenInformation");
+
+    // Low integrity: nothing outside the labelled folders can be changed or deleted, whatever its permissions say.
+    var level = new SID_AND_ATTRIBUTES[1];
+    level[0].Sid = Native(new SecurityIdentifier("S-1-16-4096"));
+    level[0].Attributes = 0x20;
+    var levelMemory = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SID_AND_ATTRIBUTES)));
+    Marshal.StructureToPtr(level[0], levelMemory, false);
+    if (!SetTokenInformation(token, TokenIntegrityLevel, levelMemory, Marshal.SizeOf(typeof(SID_AND_ATTRIBUTES)) + 12)) throw Failed("SetTokenInformation for the integrity level");
 
     var line = new StringBuilder();
     foreach (var part in command) { if (line.Length > 0) line.Append(' '); line.Append(Quote(part)); }
@@ -208,9 +234,10 @@ export function prepareWindowsSandbox(dir: string, env: Env = process.env, why: 
   }
 }
 
-/** Lets sandboxed commands write in these folders. True when every one of them was opened. */
-export function grantWindows(box: WindowsSandbox, folders: string[]): boolean {
-  return ran(box.helper, ["grant", box.marker, ...folders]).status === 0;
+/** Lets sandboxed commands write in these folders. Returns nothing when every one was opened, and otherwise what went wrong. */
+export function grantWindows(box: WindowsSandbox, folders: string[]): string | undefined {
+  const done = ran(box.helper, ["grant", box.marker, ...folders]);
+  return done.status === 0 ? undefined : (done.stderr || String(done.error ?? `exit code ${done.status}`)).trim().split("\n")[0];
 }
 
 /** The argv that runs a program under the write-restricted token. */

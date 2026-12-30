@@ -114,8 +114,9 @@ export function createSandbox(opts: SandboxOptions): Sandbox {
     const local = process.env.LOCALAPPDATA;
     windows = prepareWindowsSandbox(process.env.KEYSER_SANDBOX_DIR ?? (local ? join(local, "keyser", "sandbox") : join(homeDir(), "sandbox")), process.env, why);
     const folders = [opts.cwd, ...(opts.extraWritable ?? [])].filter((p) => existsSync(p));
-    if (windows && !grantWindows(windows, [windows.temp, ...folders])) {
-      why.reason = "this folder's permissions could not be changed to let sandboxed commands write in it";
+    const refused = windows && grantWindows(windows, [windows.temp, ...folders]);
+    if (refused) {
+      why.reason = `this folder's permissions could not be changed to let sandboxed commands write in it (${refused})`;
       windows = undefined;
     }
     if (windows && !opts.backend) {

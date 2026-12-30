@@ -8,11 +8,12 @@ The sandbox is on by default (`--sandbox auto`). It has two layers:
   on macOS: the whole filesystem is readable, only the working directory, temp and the trace directory are
   writable, and there is no network.
 
-On Windows, commands run with a write-restricted token: they can read what you can read, and can write only in the
-working directory and a temp folder of their own. A write anywhere else is refused by Windows as "access denied".
-Nothing is installed and no administrator rights are needed: a small helper is built once with the C# compiler that
-ships with Windows, and the working directory gets one extra permission entry, for an identity that belongs to no
-account.
+On Windows, commands run with a write-restricted token at low integrity: they can read what you can read, and can
+write, change or delete only in the working directory and a temp folder of their own. Anything else is refused by
+Windows as "access denied". Nothing is installed and no administrator rights are needed: a small helper is built
+once with the C# compiler that ships with Windows. The working directory gets one extra permission entry, for an
+identity that belongs to no account, and is labelled low integrity, which means other low-integrity programs on
+your machine, such as a browser's own sandboxed parts, could write in it too.
 
 **It runs commands in PowerShell.** Git Bash cannot start inside it, which other tools with a Windows sandbox find
 too. So with Git for Windows installed, the default (`--sandbox auto`) keeps your commands in Git Bash with no
