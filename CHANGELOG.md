@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- First-time setup is one screen with a rail of steps, a way back from every step, a key that is checked before
+  it is saved, failures explained by what to do next, and a first task to start on.
 - `keyser best` tries a task several ways side by side, each in its own copy of the folder, and keeps the
   attempt with the strongest proof.
 - A budget for each task: `keyser config set budget`, `--budget` and `/budget`. The agent is told to wrap up

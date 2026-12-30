@@ -1,7 +1,7 @@
 // One arrow-key question outside a session, for first-time setup. The list is drawn in place and removed afterwards,
 // leaving a single line that records the answer.
 import { ProcessTerminal, SelectList, Text, TuiMainScreen, matchesKey } from "@earendil-works/pi-tui";
-import { accent, accent2, bold, dim, green, selectTheme } from "./theme.ts";
+import { accent, bold, dim, green, selectTheme } from "./theme.ts";
 
 export interface Choice {
   value: string;
@@ -63,14 +63,6 @@ export function pickOne(step: string, question: string, choices: Choice[]): Prom
     tui.start();
   });
 }
-
-/** The few lines above the first setup question. */
-export function setupBanner(): string {
-  return `\n ${accent("█")}${accent2("▄▀")}   ${bold("Welcome to keyser")}\n ${accent("█")}${accent2("▀▄")}   ${dim("Three quick choices and you are working.")}\n\n`;
-}
-
-/** A finished setup step, in the same shape as an answered question. */
-export const stepDone = (step: string, text: string) => ` ${green("✓")} ${dim(step.padEnd(10))}${text}\n`;
 
 /** A saved time as the user's own clock shows it, such as "2026-03-09 14:05". Saved times are UTC, which reads hours off for most people. */
 export function when(iso: string): string {

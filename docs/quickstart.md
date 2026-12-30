@@ -72,13 +72,24 @@ cd your-project
 keyser
 ```
 
-The first time, `keyser` asks four things and then opens a session:
+The first time, `keyser` opens a setup screen. A rail across the top shows the steps and where you are, your
+answers so far stay under it, and the left arrow or Esc takes you back a step.
 
-1. **Which provider.** Providers that already work come first: a key in your environment, or Ollama or LM Studio
+![First-time setup, from the provider to the first finished task](images/onboarding.gif)
+
+1. **Provider.** Providers that already work come first: a key in your environment, or Ollama or LM Studio
    running on this machine.
-2. **The key or sign-in**, only if it is missing. What you paste is not shown, and it is saved readable only by you.
-3. **Which model** is your default, from the list the provider serves.
-4. **A test request**, so a wrong key or model name shows up now and not in the middle of a task.
+2. **Sign in**, only if it is missing. A pasted key is shown as dots and is checked with the provider before it is
+   saved, readable only by you. A refused key says what the provider answered and lets you paste again.
+3. **Model.** Your default, from the list the provider serves. One test message is sent, so a wrong key or model
+   shows up now and not in the middle of a task. If it fails, the screen says why in plain words and offers to try
+   again, pick another model or go back to the providers.
+4. **Effort.** How hard the model thinks, when the model has levels.
+5. **Permissions.** How often it asks before acting.
+6. **First task.** A tour of the project, a run of its tests with a fix for what fails, or your own words.
+
+In a narrow window the rail shortens to its marks and the name of the current step. When input is piped, setup asks
+the same things as numbered lists.
 
 Run `keyser setup` to change any of it later.
 
