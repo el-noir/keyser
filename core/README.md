@@ -11,7 +11,7 @@ measured gate on the rig.
 
 ```sh
 bash install.sh                       # fetches Bun if it is missing, installs dependencies
-export ANTHROPIC_API_KEY=...          # or OPENAI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY
+export ANTHROPIC_API_KEY=...          # or save a key once with: bin/ah login anthropic
 
 bin/ah run --model anthropic/claude-opus-5-6 --prompt "Fix the failing test in src/parser"
 bin/ah run --model openrouter/deepseek/deepseek-v4-flash --prompt-file task.md --max-turns 50
@@ -23,17 +23,41 @@ stderr, and the final reply alone goes to stdout. It exits 0 whenever the agent 
 hit the turn limit, or was refused), 1 when the harness itself failed, and 2 on bad arguments.
 This is the interface in [`rig/CONTRACT.md`](../rig/CONTRACT.md).
 
-`--model` is `<provider>/<model>`:
+`--model` is `<provider>/<model>`. The providers are data, in [`providers.json`](providers.json):
 
 | Provider | Wire format | Key |
 | --- | --- | --- |
 | `anthropic` | Anthropic Messages (official SDK) | `ANTHROPIC_API_KEY` |
-| `openai` | OpenAI-compatible chat completions | `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` |
-| `openrouter` | OpenAI-compatible | `OPENROUTER_API_KEY` |
-| `deepseek` | OpenAI-compatible | `DEEPSEEK_API_KEY` |
+| `openai` | OpenAI-compatible chat completions | `OPENAI_API_KEY` |
 | `gemini` | Google Gemini | `GEMINI_API_KEY` |
+| `openrouter`, `deepseek`, `groq`, `xai`, `mistral`, `together`, `fireworks`, `cerebras` | OpenAI-compatible | `<NAME>_API_KEY` |
+| `ollama`, `lmstudio` | OpenAI-compatible, local | none |
 
-For a local server such as vLLM or Ollama, use `--model openai/<name> --base-url http://localhost:8000/v1`.
+Any model a provider serves can be named. A model without its own profile runs on the generic one.
+
+### Keys
+
+Set the provider's environment variable, or save the key once:
+
+```sh
+bin/ah login groq        # reads the key from stdin and saves it in ~/.agent-harness/auth.json, readable only by you
+bin/ah providers         # lists providers and whether each has a key
+bin/ah logout groq
+```
+
+The environment variable wins over a saved key.
+
+### Your own providers
+
+Add any server that speaks one of the three wire formats in `~/.agent-harness/providers.json`:
+
+```json
+{ "mylab": { "wire": "openai", "baseUrl": "http://gpu-box:8000/v1", "keyEnv": "MYLAB_KEY" } }
+```
+
+Then `--model mylab/qwen-coder`. For a one-off, `--model openai/<name> --base-url http://localhost:8000/v1` also works.
+
+Sign-in with a Claude.ai subscription is not offered: Anthropic's terms do not allow third-party apps to use it.
 
 ## What is in the trace
 
@@ -78,7 +102,8 @@ Claude profiles turn on adaptive thinking, prompt caching, and the server-side r
 | Path | What it holds |
 | --- | --- |
 | `src/agent.ts` | The loop |
-| `src/providers/` | One file per wire format, plus the streaming HTTP client |
+| `src/providers/` | One file per wire format, the streaming HTTP client, and the provider and key registry |
+| `providers.json` | The built-in provider list |
 | `src/tools/` | `read`, `write`, `edit`, `search`, `bash`, output capping |
 | `src/profile.ts`, `profiles/` | Profile loading and the built-in profiles |
 | `src/trace.ts` | `summary.json` and `events.jsonl` |

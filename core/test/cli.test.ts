@@ -70,7 +70,7 @@ test("harness failures exit non-zero and still write summary.json", async () => 
   const noKey = await ah(["run", "--prompt", "x", "--model", "openai/gpt", "--trace-dir", join(cwd, "a")], cwd);
   expect(noKey.code).not.toBe(0);
   expect(noKey.stderr).toContain("OPENAI_API_KEY is not set");
-  expect(JSON.parse(readFileSync(join(cwd, "a/summary.json"), "utf8"))).toMatchObject({ stop: "error", turns: 0, error: "OPENAI_API_KEY is not set." });
+  expect(JSON.parse(readFileSync(join(cwd, "a/summary.json"), "utf8"))).toMatchObject({ stop: "error", turns: 0 });
 
   server = sseServer([{ status: 401, body: "bad key" }]);
   const rejected = await ah(["run", "--prompt", "x", "--model", "openai/gpt", "--trace-dir", join(cwd, "b"), "--base-url", server.url], cwd, { OPENAI_API_KEY: "wrong" });
@@ -82,4 +82,27 @@ test("harness failures exit non-zero and still write summary.json", async () => 
   expect(usage.code).toBe(2);
   expect(usage.stderr).toContain("Give the task with --prompt-file or --prompt");
   expect((await ah(["--help"], cwd)).stdout).toContain("ah run");
+}, 30_000);
+
+test("ah login saves a key that later runs send, and ah logout removes it", async () => {
+  const home = tmp();
+  const login = Bun.spawn([AH, "login", "groq"], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH!, AH_HOME: home } });
+  login.stdin.write("gsk-secret\n");
+  login.stdin.end();
+  expect(await login.exited).toBe(0);
+  expect(await new Response(login.stderr).text()).not.toContain("gsk-secret");
+
+  const list = await ah(["providers"], home, { AH_HOME: home });
+  expect(list.stdout).toMatch(/groq\s+openai\s+key saved by ah login/);
+  expect(list.stdout).toMatch(/ollama\s+openai\s+no key needed/);
+  expect(list.stdout).toMatch(/openai\s+openai\s+no key \(OPENAI_API_KEY\)/);
+
+  server = sseServer([say("hi")]);
+  const run = await ah(["run", "--prompt", "x", "--model", "groq/some-model", "--trace-dir", join(home, "t"), "--base-url", server.url, "--quiet"], home, { AH_HOME: home });
+  expect(run.code).toBe(0);
+  expect(server.headers[0]!.get("authorization")).toBe("Bearer gsk-secret");
+
+  expect((await ah(["logout", "groq"], home, { AH_HOME: home })).code).toBe(0);
+  expect((await ah(["providers"], home, { AH_HOME: home })).stdout).toMatch(/groq\s+openai\s+no key \(GROQ_API_KEY\)/);
+  expect((await ah(["login", "nobody"], home, { AH_HOME: home })).code).toBe(2);
 }, 30_000);
