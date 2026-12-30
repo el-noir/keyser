@@ -1,12 +1,19 @@
 // read, write and edit.
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { ToolError, type Tool } from "./types.ts";
+import { canWrite } from "../sandbox.ts";
+import { ToolError, type Tool, type ToolContext } from "./types.ts";
 
 const MAX_READ_LINES = 2000;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 export const abs = (cwd: string, path: string) => (isAbsolute(path) ? path : resolve(cwd, path));
+
+function guardWrite(ctx: ToolContext, path: string, shown: string): void {
+  if (ctx.sandbox && !canWrite(ctx.sandbox, path)) {
+    throw new ToolError(`${shown} is outside the sandbox. Files can only be written inside the working directory (${ctx.cwd}) and the temp directory.`);
+  }
+}
 
 async function loadText(path: string, shown: string): Promise<string> {
   let info;
@@ -72,6 +79,7 @@ export const writeTool: Tool = {
   async run(input, ctx) {
     const path = abs(ctx.cwd, String(input.path));
     const content = String(input.content);
+    guardWrite(ctx, path, String(input.path));
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content);
     return `Wrote ${input.path} (${content.split("\n").length} lines).`;
@@ -114,6 +122,7 @@ export const editTool: Tool = {
     const next = String(input.new);
     if (old === "") throw new ToolError("`old` is empty. Use write to create a file.");
     if (old === next) throw new ToolError("`old` and `new` are the same; nothing to change.");
+    guardWrite(ctx, path, shown);
     const text = await loadText(path, shown);
     const count = text.split(old).length - 1;
     if (count === 0) throw new ToolError(`\`old\` was not found in ${shown}.${nearMissHint(text, old)}`);

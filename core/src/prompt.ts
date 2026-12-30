@@ -15,8 +15,9 @@ Working rules:
 - Never weaken, skip or delete a test to make it pass, unless the task asks for that.
 - When the task is done, stop calling tools and reply with a short summary: what you changed, how you verified it, and anything left open. If you could not finish, say so plainly.`;
 
-export function buildSystemPrompt(profile: Profile, cwd: string): string {
+export function buildSystemPrompt(profile: Profile, cwd: string, sandboxNote = ""): string {
   const parts = [BASE, `Working directory: ${cwd}\nPlatform: ${process.platform}`];
+  if (sandboxNote) parts.push(sandboxNote);
   if (profile.promptAddendum) parts.push(profile.promptAddendum);
   return parts.join("\n\n");
 }

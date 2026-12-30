@@ -3,9 +3,9 @@
 The agent itself: a small loop, five tools, and per-model behaviour kept in data files.
 It is written in TypeScript and runs on [Bun](https://bun.sh).
 
-This is the first version. It covers the loop, the tools, four model wire formats, model profiles, and trace
-recording. The sandbox, the completion gate, anchored edits and the context manager come later, each behind a
-measured gate on the rig.
+It covers the loop, the tools, four model wire formats, model profiles, trace recording, and a sandbox that is
+on by default. Checkpoints, the completion gate, anchored edits and the context manager come later, each behind
+a measured gate on the rig.
 
 ## Run it
 
@@ -104,6 +104,28 @@ Every run writes a trace directory (`--trace-dir`, default `~/.agent-harness/tra
   first line was found. A timeout says how to raise it.
 - **Steering.** `agent.steer(text)` queues a message that is delivered before the next model call.
 
+## Sandbox
+
+The sandbox is on by default (`--sandbox auto`). It has two layers:
+
+- **File tools.** `write` and `edit` only touch the working directory and the temp directory. Paths are resolved
+  through symlinks first. This holds on every system.
+- **Commands.** `bash` runs under [bubblewrap](https://github.com/containers/bubblewrap) on Linux or `sandbox-exec`
+  on macOS: the whole filesystem is readable, only the working directory, temp and the trace directory are
+  writable, and there is no network.
+
+| Flag | Effect |
+| --- | --- |
+| `--sandbox auto` | Use the command sandbox where it works. Where it does not, say so on stderr and keep the file-tool rule |
+| `--sandbox on` | Refuse to run when no command sandbox works |
+| `--sandbox off` | No limits. Right for a throwaway container, which is already the sandbox |
+| `--allow-net` | Let commands use the network |
+| `--allow-write <dir>` | Also allow writes here. Repeatable |
+
+Bubblewrap needs unprivileged user namespaces, which most Docker containers and some CI runners block. `ah`
+checks by running a real sandboxed command at startup, not by looking for the binary. The model is told the
+sandbox's rules in its system prompt, and the trace's first event records which backend was used.
+
 ## Model profiles
 
 `profiles/*.json` hold everything that differs by model family: which tools are sent, the output cap, the bash
@@ -123,6 +145,7 @@ Claude profiles turn on adaptive thinking, prompt caching, and the server-side r
 | `providers.json` | The built-in provider list |
 | `src/tools/` | `read`, `write`, `edit`, `search`, `bash`, output capping |
 | `src/profile.ts`, `profiles/` | Profile loading and the built-in profiles |
+| `src/sandbox.ts` | Write rule and command sandbox |
 | `src/trace.ts` | `summary.json` and `events.jsonl` |
 | `src/prompt.ts` | The system prompt |
 | `src/auth/chatgpt.ts` | ChatGPT sign-in, token refresh and sign-out |
