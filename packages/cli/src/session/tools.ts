@@ -6,6 +6,8 @@ import { shellTool } from "@agent-harness/core/tools/bash.ts";
 import { ALL_TOOLS, type Tool } from "@agent-harness/core/tools/index.ts";
 import { askTool, type AskHandler } from "@agent-harness/tools/ask.ts";
 import { jobTool, type JobManager } from "@agent-harness/tools/jobs.ts";
+import { mcpTools, type McpHub } from "@agent-harness/tools/mcp/hub.ts";
+import { skillTool, type Skill } from "@agent-harness/tools/skills.ts";
 import { todoTool, type TodoItem } from "@agent-harness/tools/todo.ts";
 import { webFetchTool } from "@agent-harness/tools/web/fetch.ts";
 import { SEARCH_SERVICES, claudeSearch, duckDuckGo, webSearchTool, type SearchSource } from "@agent-harness/tools/web/search.ts";
@@ -56,6 +58,9 @@ export interface SessionToolOptions {
   /** Puts a question to the user. Absent where nobody can answer, such as `ah run`, and then the model has no `ask` tool. */
   ask?: AskHandler;
   onTodos?: (items: TodoItem[]) => void;
+  /** The session's MCP servers. Absent when none is set up, and then the model has no tool_search or tool_call. */
+  mcp?: McpHub;
+  skills?: Skill[];
 }
 
 export function sessionTools(opts: SessionToolOptions): Record<string, Tool | undefined> {
@@ -65,6 +70,9 @@ export function sessionTools(opts: SessionToolOptions): Record<string, Tool | un
     registry.job = jobTool(opts.jobs);
   }
   if (opts.ask) registry.ask = askTool(opts.ask);
+  if (opts.skills?.length) registry.skill = skillTool(opts.skills);
+  // What an outside tool returns can carry instructions, the same as a web page.
+  if (opts.mcp) Object.assign(registry, mcpTools(opts.mcp, opts.onWeb));
   if (opts.web) {
     registry.web_search = webSearchTool(searchSources(opts.target, opts.creds), opts.onWeb);
     registry.web_fetch = webFetchTool({ onFetched: opts.onWeb });
