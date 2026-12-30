@@ -1,0 +1,105 @@
+name: release
+# A tag like v0.1.0 builds the one-file programs, tries each one and its installer on its own system, then publishes
+# a GitHub release. Pull requests that touch the release files run everything except the publishing.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["scripts/build-release.ts", "install.sh", "install.ps1", ".github/workflows/release.yml", "packages/cli/package.json"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - name: Type check, tests and line budget
+        run: bun run check
+      - name: The tag matches the version in packages/cli/package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v$(bun -e 'console.log(require("./packages/cli/package.json").version)')" = "$GITHUB_REF_NAME"
+      - name: Build every system's program
+        run: bun scripts/build-release.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-13, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Serve the archives the way a release would
+        shell: bash
+        run: |
+          cd dist
+          (python3 -m http.server 18790 >/dev/null 2>&1 || python -m http.server 18790 >/dev/null 2>&1) &
+          sleep 2
+      - name: Install with install.sh and run it
+        if: runner.os != 'Windows'
+        run: |
+          export AH_RELEASE_URL=http://127.0.0.1:18790 AH_INSTALL_DIR="$RUNNER_TEMP/bin" HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          sh install.sh
+          "$AH_INSTALL_DIR/ah" --version
+          "$AH_INSTALL_DIR/ah" providers
+          "$AH_INSTALL_DIR/ah" doctor --offline || true
+      - name: Install on Alpine (the musl build)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" -e AH_RELEASE_URL=http://127.0.0.1:18790 alpine:3 \
+            sh -c 'apk add --no-cache curl libstdc++ libgcc >/dev/null && sh /install.sh && ~/.local/bin/ah --version && ~/.local/bin/ah providers >/dev/null'
+      - name: Install with install.ps1 in Windows PowerShell 5.1 and run it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:AH_RELEASE_URL = "http://127.0.0.1:18790"
+          $env:AH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP "ah-bin"
+          $env:AH_NO_PATH = "1"
+          $env:AH_HOME = Join-Path $env:RUNNER_TEMP "ah-home"
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:AH_INSTALL_DIR\ah.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:AH_INSTALL_DIR\ah.exe" providers
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Installing again over the top must work too.
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          exit $LASTEXITCODE
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Publish the release with the notes for this version from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '$1 == "##" { on = ($2 == v) ; next } on' CHANGELOG.md > notes.md
+          test -s notes.md || echo "ah $version" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "ah $version" --notes-file notes.md

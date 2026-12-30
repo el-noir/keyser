@@ -3,9 +3,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { resolveProfile, type Profile } from "../profile.ts";
 import { WIRES, type Wire } from "../types.ts";
+// Imported, not read from disk, so the list travels inside a compiled one-file program.
+import builtin from "../../providers.json" with { type: "json" };
 
 export interface ProviderEntry {
   wire: Wire;
@@ -21,7 +22,6 @@ type Env = Record<string, string | undefined>;
 
 export const homeDir = (env: Env = process.env) => env.AH_HOME ?? join(homedir(), ".ah");
 
-const builtinFile = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "providers.json");
 
 function readJson<T>(path: string): T | undefined {
   if (!existsSync(path)) return undefined;
@@ -34,7 +34,7 @@ function readJson<T>(path: string): T | undefined {
 
 export function loadProviders(env: Env = process.env): Record<string, ProviderEntry> {
   const userFile = join(homeDir(env), "providers.json");
-  const all = { ...readJson<Record<string, ProviderEntry>>(builtinFile), ...readJson<Record<string, ProviderEntry>>(userFile) };
+  const all = { ...(structuredClone(builtin) as Record<string, ProviderEntry>), ...readJson<Record<string, ProviderEntry>>(userFile) };
   for (const [name, entry] of Object.entries(all)) {
     if (!WIRES.includes(entry.wire)) throw new Error(`Provider "${name}" has unknown wire "${entry.wire}". Use one of: ${WIRES.join(", ")}.`);
     if (entry.wire !== "anthropic" && !entry.baseUrl && !entry.baseUrlEnv) throw new Error(`Provider "${name}" needs a baseUrl.`);
