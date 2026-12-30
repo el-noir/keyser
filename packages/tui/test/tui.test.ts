@@ -568,7 +568,7 @@ test("the travelling light keeps the line's text and is still when motion is off
 });
 
 test("the setup rail names every step when there is room, and shortens itself when there is not", () => {
-  setMotion(false);
+  setMotion(false, {}, "linux");
   const steps = ["Provider", "Sign in", "Model", "Effort", "Permissions", "First task"];
   const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
   expect(strip(rail(steps, 2, 100))).toBe("● Provider ── ● Sign in ── ◉ Model ── ○ Effort ── ○ Permissions ── ○ First task");
@@ -581,7 +581,7 @@ test("the setup rail names every step when there is room, and shortens itself wh
 });
 
 test("setup is one screen: answers stay above the question, and going back takes the last answer away", async () => {
-  setMotion(false);
+  setMotion(false, {}, "linux");
   const t = fakeTerminal();
   const w = new Wizard(["Provider", "Model", "First task"], "A minute of setup.", () => t.terminal);
   const first = w.pick("Which provider?", [{ value: "a", label: "alpha" }, { value: "b", label: "beta" }], { back: false });
