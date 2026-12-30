@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeDir } from "../../core/test/helpers.ts";
 import { ALL_TOOLS } from "@agent-harness/core/tools/index.ts";
 import type { ToolContext } from "@agent-harness/core/tools/types.ts";
 import { findServer, LspHub, SERVERS, type ServerSpec } from "../src/lsp/client.ts";
@@ -14,7 +15,7 @@ const hubs: LspHub[] = [];
 const dirs: string[] = [];
 afterEach(() => {
   for (const hub of hubs.splice(0)) hub.close();
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+  for (const d of dirs.splice(0)) removeDir(d);
 });
 function project(files: Record<string, string>) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ah-lsp-")));
