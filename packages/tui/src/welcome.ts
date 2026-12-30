@@ -17,7 +17,8 @@ const LOGO = [accent("▄▀█") + " " + accent2("█ █"), accent("█▀█"
 const TIPS: [string, string][] = [
   ["fix the failing test", "say what you want in plain words"],
   ["@", "point at a file"],
-  ["/", "see every command"],
+  ["/model", "choose the model from a list"],
+  ["/", "see every other command"],
   ["shift+tab", "change how often it asks first"],
   ["esc", "stop it mid-task and correct it"],
 ];

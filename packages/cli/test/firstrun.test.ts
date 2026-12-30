@@ -170,3 +170,13 @@ test("a check command comes from a flag or the user's own settings, never from a
   expect((await ah(["-p", "hello", "--no-gate", "--sandbox", "off"], project, home)).code).toBe(0);
 });
 
+
+test("ah model names the default model, shows it when piped, and refuses a name without a provider", async () => {
+  const home = tmp();
+  const project = tmp();
+  const set = await ah(["model", "anthropic/claude-haiku-5-5"], project, home);
+  expect(set.code).toBe(0);
+  expect(set.stderr).toContain("Default model is now anthropic/claude-haiku-5-5");
+  expect((await ah(["model"], project, home)).stdout.trim()).toBe("anthropic/claude-haiku-5-5");
+  expect((await ah(["model", "haiku"], project, home)).code).not.toBe(0);
+});

@@ -4,9 +4,11 @@ import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
 import { runTui } from "@agent-harness/tui/app.ts";
 import { pickOne } from "@agent-harness/tui/prompt.ts";
-import { CLAUDE_CODE, CLAUDE_CODE_MODELS } from "../claudecode.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../claudecode.ts";
+import { providerStatus } from "./accounts.ts";
 import { loadAllowed, saveAllowed } from "../config/allowed.ts";
-import { saveUserSetting } from "../config/settings.ts";
+import { loadSettings, saveUserSetting } from "../config/settings.ts";
+import { UsageError } from "../usage.ts";
 import { ask, readLine } from "../input.ts";
 import { listModels } from "../models.ts";
 import { gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
@@ -72,13 +74,7 @@ function full(session: Session, version: string): Promise<number> {
       title = saved.title;
       return saved.title;
     },
-    models: async () => {
-      const provider = session.model.split("/")[0]!;
-      if (provider === CLAUDE_CODE) return CLAUDE_CODE_MODELS.map((m) => `${CLAUDE_CODE}/${m}`);
-      const entry = loadProviders()[provider];
-      if (!entry) return [];
-      return (await listModels(entry, resolveCredentials(provider, entry))).map((m) => `${provider}/${m}`);
-    },
+    models: () => usableModels(session.model.split("/")[0]!),
     // The conversation moves to the new model, and file changes made so far can still be undone.
     setModel: (model) => session.start({ model, messages: session.agent.messages, checkpointsFor: id }),
     diff: async () => changes(session.cwd),
@@ -86,6 +82,44 @@ function full(session: Session, version: string): Promise<number> {
     allowed: loadAllowed,
     setAllowed: saveAllowed,
   });
+}
+
+/**
+ * Every model that can be used as things stand: the current provider's first, then each other provider that is signed
+ * in or needs no key. A provider that is slow or will not answer is left out rather than holding the list up.
+ */
+export async function usableModels(current: string): Promise<{ id: string; note?: string }[]> {
+  const providers = loadProviders();
+  const ready = Object.entries(providers).filter(([id, entry]) => id === current || providerStatus(id, entry).ready);
+  const lists = await Promise.all(ready.map(async ([id, entry]) => {
+    try {
+      return (await listModels(entry, resolveCredentials(id, entry), id === current ? 15_000 : 4_000)).map((m) => ({ id: `${id}/${m}` }));
+    } catch {
+      return [];
+    }
+  }));
+  const claudeCode = current === CLAUDE_CODE || claudeCodeStatus().signedIn ? CLAUDE_CODE_CHOICES.map((c) => ({ id: `${CLAUDE_CODE}/${c.id}`, note: c.note })) : [];
+  const all = [...lists.flat(), ...claudeCode];
+  return [...all.filter((m) => m.id.startsWith(`${current}/`)), ...all.filter((m) => !m.id.startsWith(`${current}/`))];
+}
+
+/** `ah model`: choose the default model from a list with the arrow keys, or name it. Saved for every later session. */
+export async function model(args: string[]): Promise<number> {
+  const current = loadSettings(process.cwd()).values.model;
+  let chosen = args[0];
+  if (!chosen) {
+    if (!process.stdin.isTTY || !process.stderr.isTTY) {
+      process.stdout.write(`${current ?? "No default model is set. Run ah setup."}\n`);
+      return 0;
+    }
+    const choices = await usableModels(current?.split("/")[0] ?? "");
+    if (!choices.length) throw new UsageError("No provider is signed in yet. Run `ah setup`, or name the model: ah model <provider>/<model>.");
+    chosen = await pickOne("Model", "Which model should be your default?", choices.map((c) => ({ value: c.id, label: c.id, description: c.id === current ? `current${c.note ? ` · ${c.note}` : ""}` : c.note ?? "" })));
+    if (!chosen) return 1;
+  }
+  if (!chosen.includes("/")) throw new UsageError("Name the model as <provider>/<model>, for example anthropic/claude-haiku-5-5.");
+  process.stderr.write(`Default model is now ${chosen}. Saved in ${saveUserSetting("model", chosen)}.\n`);
+  return 0;
 }
 
 async function plain({ agent, id, model, cwd, task, resumed, sandboxNote, quiet, err, endLine, withInstructions }: Session): Promise<number> {
