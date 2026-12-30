@@ -1,5 +1,5 @@
 name: release
-# A tag like v0.1.0 builds the one-file programs, tries each one and its installer on its own system, then publishes
+# A tag like v0.1.0, or the Run workflow button, builds the one-file programs, tries each one and its installer on its own system, then publishes
 # a GitHub release. Pull requests that touch the release files run everything except the publishing.
 on:
   push:
@@ -83,7 +83,7 @@ jobs:
           powershell -ExecutionPolicy Bypass -File install.ps1
           exit $LASTEXITCODE
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [build, try]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -99,7 +99,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          # From the Run workflow button there is no tag yet: the release creates v<version> at this commit.
+          version="$(sed -n 's/.*"version": "\(.*\)".*/\1/p' packages/cli/package.json)"
           awk -v v="$version" '$1 == "##" { on = ($2 == v) ; next } on' CHANGELOG.md > notes.md
           test -s notes.md || echo "keyser $version" > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "keyser $version" --notes-file notes.md
+          gh release create "v$version" dist/* --target "$GITHUB_SHA" --title "keyser $version" --notes-file notes.md
