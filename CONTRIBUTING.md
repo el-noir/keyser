@@ -12,5 +12,5 @@ cd rig && uv run pytest -q    # the rig's own tests
 - A change to how the agent behaves should come with a test, and where it can, with a rig run that shows the effect.
 - User-facing text is plain and says what to do next.
 
-To cut a release: set the version in `packages/cli/package.json`, add its section to `CHANGELOG.md`, and push a tag
-`v<version>`. CI builds, tries and publishes it.
+[docs/architecture.md](docs/architecture.md) shows how the packages fit and where a new thing belongs.
+[docs/releasing.md](docs/releasing.md) covers cutting a release.

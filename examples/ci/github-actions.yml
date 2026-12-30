@@ -1,0 +1,32 @@
+# Runs keyser on a task without a terminal. `keyser run` never asks a question and exits 0 when the agent stops on
+# its own. The trace folder holds summary.json (turns, tokens, cost) and every step.
+name: keyser
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What the agent should do
+        required: true
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install keyser
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/el-noir/keyser/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Run the task
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TASK: ${{ inputs.task }}
+        run: |
+          printf '%s\n' "$TASK" > "$RUNNER_TEMP/task.md"
+          keyser run --prompt-file "$RUNNER_TEMP/task.md" --model anthropic/claude-opus-5-6 --trace-dir "$RUNNER_TEMP/trace" --max-turns 40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keyser-trace
+          path: ${{ runner.temp }}/trace
