@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/el-noir/keyser/main/schemas/config.schema.json",
+  "title": "Keyser settings",
+  "description": "Settings for keyser: ~/.keyser/config.json for you, .keyser/config.json for a project, .keyser/config.local.json for you in one project.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "description": "Where this file's schema is, so an editor can complete and check it." },
+    "model": {
+      "type": "string",
+      "pattern": "^[^/\\s]+/\\S+$",
+      "description": "The default model, as <provider>/<model>.",
+      "examples": ["anthropic/claude-opus-5-6", "openai/gpt-5.5", "ollama/qwen3-coder"]
+    },
+    "effort": {
+      "type": "string",
+      "pattern": "^[a-z]+$",
+      "description": "How hard the model thinks: a level the chosen model accepts. Unset means the model's own default.",
+      "examples": ["low", "medium", "high"]
+    },
+    "sandbox": {
+      "enum": ["auto", "on", "off"],
+      "description": "Whether commands run inside the sandbox. auto uses it where one exists. A project file may only set on."
+    },
+    "approvals": {
+      "enum": ["ask", "auto-edit", "full-auto"],
+      "description": "When the session asks before the agent acts. A project file may only set ask."
+    },
+    "check": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A command that must pass before the agent may call its work done. Ignored in a project file.",
+      "examples": ["bun test", "npm test", "cargo test"]
+    },
+    "web": { "enum": ["on", "off"], "description": "Whether the agent may search the web and read web pages. On unless set to off." },
+    "lsp": { "enum": ["on", "off"], "description": "Whether language servers may be started for type errors after edits. A project file may only set off." },
+    "animations": { "enum": ["on", "off"], "description": "Whether the interface moves. On unless set to off." },
+    "budget": {
+      "type": "string",
+      "pattern": "^(?=.*[1-9])[0-9]*\\.?[0-9]+$",
+      "description": "The most one task may cost, in US dollars, as text. A project file may lower it, not raise it.",
+      "examples": ["0.50", "2"]
+    },
+    "turns": {
+      "type": "string",
+      "pattern": "^(off|[1-9][0-9]*)$",
+      "description": "The most model calls one message may take: a whole number as text, or off for no limit.",
+      "examples": ["500", "off"]
+    },
+    "theme": {
+      "type": "string",
+      "description": "The colours of the interface. terminal follows your terminal's own palette.",
+      "examples": ["terminal", "night", "ember", "ocean", "daylight", "mono"]
+    },
+    "diff": { "enum": ["auto", "split", "inline"], "description": "How an edit is drawn: old beside new, old above new, or beside when the window is wide." },
+    "panel": { "enum": ["auto", "on", "off"], "description": "The panel of files, plan and proof while the agent works. auto shows it once there is something in it." }
+  }
+}

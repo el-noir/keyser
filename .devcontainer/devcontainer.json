@@ -1,0 +1,18 @@
+{
+  "name": "Keyser",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "ubuntu",
+  "postCreateCommand": "bun install --frozen-lockfile",
+  "customizations": {
+    "vscode": {
+      "extensions": ["oven.bun-vscode", "editorconfig.editorconfig"],
+      "settings": {
+        "json.schemas": [
+          { "fileMatch": ["**/.keyser/config.json", "**/.keyser/config.local.json", "/examples/settings/*.json"], "url": "./schemas/config.schema.json" },
+          { "fileMatch": ["**/.keyser/mcp.json", "/examples/mcp.json"], "url": "./schemas/mcp.schema.json" },
+          { "fileMatch": ["**/.keyser/providers.json", "/examples/providers.json"], "url": "./schemas/providers.schema.json" }
+        ]
+      }
+    }
+  }
+}

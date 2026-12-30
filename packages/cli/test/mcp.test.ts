@@ -71,13 +71,13 @@ test("a project's servers stay off until the user trusts the file, and again aft
   expect(loadMcpConfig(cwd, env).untrusted).toBeUndefined();
 }, 60_000);
 
-test("keyser run finds an outside tool, runs it, and loads a skill; without servers or skills those tools are not offered", async () => {
+test("keyser run finds an outside tool, runs it, and loads a skill; without servers the outside-tool tools are not offered", async () => {
   const cwd = project();
   const env = { KEYSER_HOME: join(cwd, "home") };
   server = sseServer([say("ok"), call("c1", "tool_search", { query: "create issue" }), call("c2", "tool_call", { name: "tracker__create_issue", args: '{"title":"Crash"}' }), call("c3", "skill", { name: "triage" }), say("Filed.")]);
   const base = ["run", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"];
   await keyser([...base, "-p", "hi"], cwd, env);
-  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo", "task"]);
+  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo", "task", "skill"]);
 
   await keyser(["mcp", "add", "tracker", "--", "bun", SERVER], cwd, env);
   mkdirSync(join(cwd, ".keyser", "skills", "triage"), { recursive: true });

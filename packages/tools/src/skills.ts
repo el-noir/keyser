@@ -4,11 +4,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ToolError, type Tool } from "@agent-harness/core/tools/types.ts";
+import { BUILTIN_SKILL_TEXT } from "./builtin-skills.ts";
 
 export interface Skill {
   name: string;
   description: string;
-  /** The skill's folder, which may hold more files the instructions refer to. */
+  /** The skill's folder, which may hold more files the instructions refer to. Empty for a skill that comes with keyser. */
   dir: string;
   body: string;
 }
@@ -25,9 +26,17 @@ export function parseSkill(text: string): { meta: Record<string, string>; body: 
   return { meta, body: text.slice(m[0].length).trim() };
 }
 
-/** Reads every skill under `dirs`. A later folder wins when two skills share a name. */
-export function loadSkills(dirs: string[]): Skill[] {
-  const byName = new Map<string, Skill>();
+/** The skills that come with keyser. */
+export function builtinSkills(): Skill[] {
+  return Object.entries(BUILTIN_SKILL_TEXT).map(([folder, text]) => {
+    const { meta, body } = parseSkill(text);
+    return { name: meta.name || folder, description: meta.description ?? "", dir: "", body };
+  });
+}
+
+/** Reads every skill under `dirs`, on top of the ones that come with keyser. A later folder wins when two skills share a name. */
+export function loadSkills(dirs: string[], builtin: Skill[] = builtinSkills()): Skill[] {
+  const byName = new Map<string, Skill>(builtin.map((s) => [s.name, s]));
   for (const root of dirs) {
     if (!existsSync(root)) continue;
     let entries: string[];
@@ -72,7 +81,7 @@ export function skillTool(skills: Skill[]): Tool {
     readOnly: true,
     spec: {
       name: "skill",
-      description: `Load the user's instructions for a kind of work before you start it. Use one whenever the task matches its description.\n${lines.join("\n")}${left ? `\n(${left} more not shown)` : ""}`,
+      description: `Load the instructions for a kind of work before you start it. Use one whenever the task matches its description.\n${lines.join("\n")}${left ? `\n(${left} more not shown)` : ""}`,
       schema: {
         type: "object",
         properties: { name: { type: "string", description: "The skill's name from the list" } },
@@ -86,12 +95,12 @@ export function skillTool(skills: Skill[]): Tool {
       if (!skill) throw new ToolError(`There is no skill "${wanted}". Skills: ${skills.map((s) => s.name).join(", ")}.`);
       let others: string[] = [];
       try {
-        others = readdirSync(skill.dir).filter((f) => f !== "SKILL.md").slice(0, 30);
+        if (skill.dir) others = readdirSync(skill.dir).filter((f) => f !== "SKILL.md").slice(0, 30);
       } catch {
         // The folder went away; the text is still good.
       }
-      const body = skill.body.length > BODY_CAP ? `${skill.body.slice(0, BODY_CAP)}\n[... cut. Read the rest in ${join(skill.dir, "SKILL.md")} ...]` : skill.body;
-      return `Skill "${skill.name}", from ${skill.dir}${others.length ? `\nOther files in that folder, to read when the instructions mention them: ${others.join(", ")}` : ""}\n\n${body}`;
+      const body = skill.body.length > BODY_CAP ? `${skill.body.slice(0, BODY_CAP)}\n[... cut${skill.dir ? `. Read the rest in ${join(skill.dir, "SKILL.md")}` : ""} ...]` : skill.body;
+      return `Skill "${skill.name}", ${skill.dir ? `from ${skill.dir}` : "which comes with keyser"}${others.length ? `\nOther files in that folder, to read when the instructions mention them: ${others.join(", ")}` : ""}\n\n${body}`;
     },
   };
 }

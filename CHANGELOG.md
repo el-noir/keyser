@@ -5,6 +5,15 @@
 - The repository is laid out in more, smaller parts: web, browser, language servers, MCP and security testing are
   packages of their own; model profiles, themes and pictures are folders at the root (`profiles/`, `themes/`,
   `assets/`); the docs are grouped into guides, reference and architecture. Nothing changes for users.
+- Five skills now come with Keyser and need no setup: `code-review`, `commit-message`, `debugging`,
+  `release-notes` and `security-review`. `keyser skills` lists them, and a skill of your own with the same name
+  replaces one. They live in `skills/`, where new ones can be contributed.
+- Editor help for Keyser's files: `schemas/` has JSON schemas for `config.json`, `mcp.json` and `providers.json`.
+  A `"$schema"` line at the top of a file is now accepted, and `keyser config set` keeps it.
+- `docker/` builds a container image that runs Keyser with one project folder and nothing else of your machine.
+- `.devcontainer/` opens the repository ready to work on, with the right Bun and the tools the tests need.
+- `tests/` holds tests that run the real `keyser` command the way a person does, with a stand-in model.
+- New `ROADMAP.md` and `SUPPORT.md`.
 
 ## 0.3.0
 

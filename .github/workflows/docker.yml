@@ -1,0 +1,29 @@
+name: docker
+on:
+  push:
+    branches: [main, dev]
+    paths: ["docker/**", ".devcontainer/**", ".github/workflows/docker.yml"]
+  pull_request:
+    paths: ["docker/**", ".devcontainer/**", ".github/workflows/docker.yml"]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -f docker/Dockerfile -t keyser .
+      - name: The program starts, not as root, with its skills inside and git able to read a mounted project
+        run: |
+          docker run --rm keyser --version
+          test "$(docker run --rm --entrypoint id keyser -u)" = "1000"
+          docker run --rm keyser skills | grep -q "code-review: "
+          git init -q "$RUNNER_TEMP/project"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/project:/work" keyser config set web off
+          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/project:/work" --entrypoint git keyser status --short
+      - name: The dev container builds and the project's checks pass inside it
+        run: |
+          docker build -t keyser-dev .devcontainer
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspaces/keyser" -w /workspaces/keyser keyser-dev sh -c "bun install --frozen-lockfile && bun run check"

@@ -35,6 +35,8 @@ function readJson<T>(path: string): T | undefined {
 export function loadProviders(env: Env = process.env): Record<string, ProviderEntry> {
   const userFile = join(homeDir(env), "providers.json");
   const all = { ...(structuredClone(builtin) as Record<string, ProviderEntry>), ...readJson<Record<string, ProviderEntry>>(userFile) };
+  // "$schema" is for the user's editor, not a provider.
+  delete (all as Record<string, unknown>).$schema;
   for (const [name, entry] of Object.entries(all)) {
     if (!WIRES.includes(entry.wire)) throw new Error(`Provider "${name}" has unknown wire "${entry.wire}". Use one of: ${WIRES.join(", ")}.`);
     if (entry.wire !== "anthropic" && !entry.baseUrl && !entry.baseUrlEnv) throw new Error(`Provider "${name}" needs a baseUrl.`);
