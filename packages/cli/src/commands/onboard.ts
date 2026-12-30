@@ -1,7 +1,7 @@
 // First-time setup in a terminal: one screen with a rail of steps, a way back from every step, errors that say what
 // to do, and a first task to start on. `setup.ts` keeps the numbered version for piped input.
 import { readdirSync } from "node:fs";
-import { createSandbox } from "@agent-harness/core/sandbox.ts";
+import { createSandbox, holdsNetwork } from "@agent-harness/core/sandbox.ts";
 import { loadProviders, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 import { modeChoices } from "@agent-harness/tui/approvals.ts";
 import { setMotion, wantsMotion } from "@agent-harness/tui/motion.ts";
@@ -274,9 +274,9 @@ export async function onboard(offerTask: boolean): Promise<SetupResult> {
       }
       case "Permissions": {
         const probe = createSandbox({ mode: "auto", cwd: process.cwd(), allowNet: false, extraWritable: [] });
-        const sandboxed = probe.enabled && probe.backend !== "none";
+        const sandboxed = holdsNetwork(probe);
         const choices = modeChoices(sandboxed).map((c) => (c.value === "auto-edit" ? { ...c, label: `${c.label} (recommended)` } : c)).sort((a, b) => Number(b.value === "auto-edit") - Number(a.value === "auto-edit"));
-        const mode = await w.pick("How often should it ask before acting?", choices, { note: `${sandboxed ? "This computer can sandbox commands, so they cannot reach the network or write outside the folder." : "This computer has no sandbox for commands, so asking first is the safer choice."} Every file edit can be undone with /undo. /permissions changes this at any time.` });
+        const mode = await w.pick("How often should it ask before acting?", choices, { note: `${sandboxed ? "Commands run in a sandbox here, so they cannot reach the network or write outside the folder." : "Commands are not held back from the network here, so asking first is the safer choice."} Every file edit can be undone with /undo. /permissions changes this at any time.` });
         if (mode === undefined) return stop();
         if (mode === BACK) {
           move(w.at - 1);

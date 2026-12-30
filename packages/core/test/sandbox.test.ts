@@ -1,10 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { canWrite, createSandbox, describeSandbox, detectBackend, wrapCommand } from "../src/sandbox.ts";
 import { executeCalls, toolsFor } from "../src/tools/index.ts";
-import { profile, tmp } from "./helpers.ts";
+import { defaultShell, resetShell } from "../src/shell.ts";
+import { exec } from "../src/tools/bash.ts";
+import { profile, removeDir, SANDBOX_DIR, tmp } from "./helpers.ts";
 
 const backend = detectBackend();
 
@@ -74,7 +76,7 @@ describe("command wrapping", () => {
   });
 
   test("--sandbox on fails clearly when nothing can enforce it", () => {
-    expect(() => createSandbox({ mode: "on", cwd: "/tmp", backend: "none" })).toThrow("needs bubblewrap");
+    expect(() => createSandbox({ mode: "on", cwd: "/tmp", backend: "none" })).toThrow("needs a command sandbox");
     expect(createSandbox({ mode: "auto", cwd: "/tmp", backend: "none" })).toMatchObject({ enabled: true, backend: "none" });
   });
 });
@@ -111,4 +113,88 @@ describe.skipIf(backend !== "bwrap")("commands under bubblewrap", () => {
     const open = setup({ backend: "bwrap", allowNet: true });
     expect((await open.call("bash", { command: "tail -n +3 /proc/net/dev | wc -l" })).output).not.toBe("1");
   });
+});
+
+// Runs on Windows only, where the helper is built with the compiler that ships with the system.
+describe.skipIf(process.platform !== "win32")("commands under the Windows write-restricted token", () => {
+  // "on" switches this process to PowerShell; the tests after these must find the machine's own shell again.
+  afterEach(() => resetShell());
+  const open = (mode: "auto" | "on" = "on") => {
+    resetShell();
+    process.env.KEYSER_SANDBOX_DIR = SANDBOX_DIR;
+    const cwd = join(tmp(), "work");
+    mkdirSync(cwd);
+    const outside = join(homedir(), `.keyser-sandbox-test-${process.pid}-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(outside);
+    writeFileSync(join(outside, "readable.txt"), "can be read\n");
+    const before = defaultShell().kind;
+    const sandbox = createSandbox({ mode, cwd });
+    const call = async (command: string, timeoutMs = 60_000) => {
+      const r = await exec(command, { cwd, timeoutMs, cap: 20_000, sandbox });
+      return { output: r.output.trim(), code: r.exitCode, timedOut: r.timedOut };
+    };
+    return { cwd, outside, sandbox, call, before };
+  };
+
+  test("with Git Bash, auto leaves commands as they were and says how to get the sandbox; on switches to PowerShell", () => {
+    const auto = open("auto");
+    removeDir(auto.outside);
+    if (auto.before === "bash") {
+      expect(auto.sandbox.backend).toBe("none");
+      expect(auto.sandbox.why).toContain("keyser config set sandbox on");
+    }
+    const on = open("on");
+    removeDir(on.outside);
+    // The reason is part of the failure, so a broken setup on a machine nobody can reach explains itself.
+    expect({ backend: on.sandbox.backend, why: on.sandbox.why }).toEqual({ backend: "restricted", why: undefined });
+    expect(defaultShell().kind).toBe("powershell");
+    expect(describeSandbox(on.sandbox)).toContain("access denied");
+  });
+
+  test("a command writes in the working folder and its temp folder, reads elsewhere, and cannot write elsewhere", async () => {
+    const { cwd, outside, call } = open();
+    try {
+      const inside = await call("'data' | Set-Content inside.txt; Get-Content inside.txt | Sort-Object; New-Item -ItemType Directory sub | Out-Null; 'more' | Set-Content sub/deep.txt; cmd /c \"echo from-cmd\"; 'done'");
+      expect(inside.output).toContain("data");
+      expect(inside.output).toContain("from-cmd");
+      expect(inside.output).toContain("done");
+      expect(inside.code).toBe(0);
+      expect(readFileSync(join(cwd, "inside.txt"), "utf8").trim()).toBe("data");
+      expect(readFileSync(join(cwd, "sub", "deep.txt"), "utf8").trim()).toBe("more");
+
+      const ps = (path: string) => path.replaceAll("'", "''");
+      const read = await call(`Get-Content '${ps(join(outside, "readable.txt"))}'`);
+      expect(read.output).toContain("can be read");
+
+      const blocked = await call(`'x' | Set-Content '${ps(join(outside, "out.txt"))}'`);
+      expect(blocked.code).not.toBe(0);
+      expect(existsSync(join(outside, "out.txt"))).toBe(false);
+      const overwrite = await call(`'changed' | Set-Content '${ps(join(outside, "readable.txt"))}'`);
+      expect(overwrite.code).not.toBe(0);
+      expect(readFileSync(join(outside, "readable.txt"), "utf8")).toBe("can be read\n");
+      const removal = await call(`Remove-Item '${ps(join(outside, "readable.txt"))}'`);
+      // What matters is that the file is still there; the output is in the comparison so a failure shows what happened.
+      expect({ kept: existsSync(join(outside, "readable.txt")), code: removal.code === 0 ? 0 : "failed", output: removal.output.slice(0, 300) }).toMatchObject({ kept: true, code: "failed" });
+      const moved = await call(`Move-Item '${ps(join(outside, "readable.txt"))}' '${ps(join(outside, "moved.txt"))}'`);
+      expect({ kept: existsSync(join(outside, "readable.txt")), output: moved.output.slice(0, 300) }).toMatchObject({ kept: true });
+
+      const temp = await call("'t' | Set-Content (Join-Path $env:TEMP 'keyser-probe.txt'); Get-Content (Join-Path $env:TEMP 'keyser-probe.txt'); $env:HTTPS_PROXY");
+      expect(temp.output).toContain("t");
+      expect(temp.output).toContain("127.0.0.1:9");
+      expect(temp.code).toBe(0);
+
+      expect((await call("exit 7")).code).toBe(7);
+    } finally {
+      removeDir(outside);
+    }
+  }, 120_000);
+
+  test("a command that runs too long is still stopped", async () => {
+    const { outside, call } = open();
+    removeDir(outside);
+    const started = Date.now();
+    const r = await call("Start-Sleep 30", 2000);
+    expect(r.timedOut).toBe(true);
+    expect(Date.now() - started).toBeLessThan(15_000);
+  }, 60_000);
 });

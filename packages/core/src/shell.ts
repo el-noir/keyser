@@ -50,6 +50,16 @@ export function detectShell(platform: string = process.platform, env: Env = proc
 let cached: Shell | undefined;
 export const defaultShell = (): Shell => (cached ??= detectShell());
 
+/** Makes PowerShell the shell for the rest of this process. The Windows sandbox needs it: Git Bash cannot start inside one. */
+export function usePowerShell(env: Env = process.env): Shell {
+  return (cached = detectShell("win32", { ...env, KEYSER_SHELL: "powershell" }));
+}
+
+/** Forgets the choice, so the next command looks again. For tests. */
+export function resetShell(): void {
+  cached = undefined;
+}
+
 /** The argv that runs one command in the shell. */
 export function shellArgv(shell: Shell, command: string): string[] {
   if (shell.kind === "bash") return [shell.path, "-c", command];
