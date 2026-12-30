@@ -72,6 +72,23 @@ export const COMMANDS: Command[] = [
     run: (_arg, ctx) => permissions(ctx),
   },
   {
+    name: "mcp",
+    description: "Show the MCP servers and how many tools each one brings",
+    run: async (_arg, { host, say }) => {
+      say(dim("Checking the servers…"));
+      const lines = (await host.mcpStatus?.()) ?? [];
+      say(lines.length ? `${lines.join("\n")}\n${dim("Add or remove servers outside the session with: ah mcp add, ah mcp remove")}` : "No MCP servers are set up. Add one outside the session with: ah mcp add <name> -- <command>");
+    },
+  },
+  {
+    name: "skills",
+    description: "List the skills the agent can load",
+    run: (_arg, { host, say }) => {
+      const skills = host.skills?.() ?? [];
+      say(skills.length ? skills.join("\n") : "No skills yet. Run `ah skills` outside the session to see where to put one.");
+    },
+  },
+  {
     name: "new",
     description: "Start a new conversation",
     run: async (_arg, { host, say, clear, setFresh }) => {
