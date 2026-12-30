@@ -3,7 +3,8 @@ import { loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { tokenFor } from "../auth.ts";
 import { loadProviders, resolveCredentials, resolveModel, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
-import { saveUserSetting } from "../config/settings.ts";
+import { loadSettings, saveUserSetting } from "../config/settings.ts";
+import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
 import { modeChoices } from "@agent-harness/tui/approvals.ts";
 import { pickOne, setupBanner, stepDone } from "@agent-harness/tui/prompt.ts";
 import { bold, dim } from "@agent-harness/tui/theme.ts";
@@ -11,7 +12,7 @@ import { createSandbox } from "@agent-harness/core/sandbox.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTICE, ClaudeCodeAgent, claudeCodeStatus } from "../claudecode.ts";
 import { nullTrace } from "@agent-harness/core/trace.ts";
 import { ask, choose } from "../input.ts";
-import { listModels } from "../models.ts";
+import { effortsFor, listModels } from "../models.ts";
 import { providerStatus, saveKeyFromInput, signInWithChatgpt, signInWithClaude, signInWithClaudeCode } from "./accounts.ts";
 
 const say = (text: string) => process.stderr.write(text + "\n");
@@ -152,13 +153,25 @@ export async function setup(): Promise<number> {
   }
 
   const path = saveUserSetting("model", model);
+  // A level saved for an earlier model may not exist on this one.
+  const efforts = effortsFor(model);
+  const savedEffort = loadSettings(process.cwd()).values.effort;
+  if (savedEffort && !efforts.levels.includes(savedEffort)) saveUserSetting("effort", undefined);
+  if (rich && efforts.levels.length) {
+    const usual = efforts.default;
+    const level = await pickOne("Effort", "How hard should it think?", [
+      { value: "", label: `the model's default${usual ? ` (${usual})` : ""}`, description: "recommended" },
+      ...efforts.levels.map((l) => ({ value: l, label: l, description: EFFORT_HELP[l] ?? "" })),
+    ]);
+    if (level !== undefined) saveUserSetting("effort", level || undefined);
+  }
   if (rich) {
     // How often it asks is the one safety choice worth making up front. The wording depends on whether a sandbox works here.
     const probe = createSandbox({ mode: "auto", cwd: process.cwd(), allowNet: false, extraWritable: [] });
     const sandboxed = probe.enabled && probe.backend !== "none";
     const mode = await pickOne("Asking", "How often should it ask before acting?", modeChoices(sandboxed).map((c) => (c.value === "auto-edit" ? { ...c, label: `${c.label} (recommended)` } : c)).sort((a, b) => Number(b.value === "auto-edit") - Number(a.value === "auto-edit")));
     if (mode) saveUserSetting("approvals", mode);
-    process.stderr.write(`\n ${bold("All set.")} ${dim(`Your choices are in ${path}; /model and /permissions change them later.`)}\n`);
+    process.stderr.write(`\n ${bold("All set.")} ${dim(`Your choices are in ${path}; /model, /effort and /settings change them later.`)}\n`);
     return 0;
   }
   say(`\nSaved ${model} as your default in ${path}.`);

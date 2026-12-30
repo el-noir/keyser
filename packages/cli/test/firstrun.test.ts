@@ -180,3 +180,20 @@ test("ah model names the default model, shows it when piped, and refuses a name 
   expect((await ah(["model"], project, home)).stdout.trim()).toBe("anthropic/claude-haiku-5-5");
   expect((await ah(["model", "haiku"], project, home)).code).not.toBe(0);
 });
+
+test("ah effort takes only a level the default model accepts, and a model change clears one it does not", async () => {
+  const home = tmp();
+  const project = tmp();
+  await ah(["model", "anthropic/claude-opus-4-6"], project, home);
+  const refused = await ah(["effort", "xhigh"], project, home);
+  expect(refused.code).not.toBe(0);
+  expect(refused.stderr).toContain("It takes: low, medium, high, max");
+  expect((await ah(["effort", "max"], project, home)).code).toBe(0);
+  expect((await ah(["effort"], project, home)).stdout.trim()).toBe("max");
+  // Opus 4.5 has no max, so the saved level goes.
+  const changed = await ah(["model", "anthropic/claude-opus-4-5"], project, home);
+  expect(changed.stderr).toContain('Effort "max" is not a level of anthropic/claude-opus-4-5');
+  expect((await ah(["effort"], project, home)).stdout.trim()).toBe("the model's default (high)");
+  await ah(["model", "anthropic/claude-haiku-4-5"], project, home);
+  expect((await ah(["effort"], project, home)).stdout.trim()).toContain("has no effort setting");
+});

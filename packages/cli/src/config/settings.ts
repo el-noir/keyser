@@ -14,6 +14,8 @@ export interface Settings {
   approvals?: ApprovalMode;
   /** A command that must pass before the agent may call its work done, such as the project's tests. */
   check?: string;
+  /** How hard the model thinks: a level the chosen model accepts, such as low, medium or high. Unset means the model's own default. */
+  effort?: string;
   /** Whether the agent may search the web and read web pages. On unless set to "off". */
   web?: "on" | "off";
   /** Whether language servers may be started for type errors after edits and the lsp tool. Unset means: yes where the sandbox holds them, otherwise after asking. */
@@ -23,7 +25,7 @@ export interface Settings {
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "sandbox", "approvals", "check", "web", "lsp"] as const;
+export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "web", "lsp"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 
@@ -67,6 +69,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "check") {
       if (typeof value !== "string" || !value.trim()) throw new Error(`${where}: "check" must be a command, such as "bun test".`);
       out.check = value;
+    } else if (key === "effort") {
+      if (typeof value !== "string" || !/^[a-z]+$/.test(value)) throw new Error(`${where}: "effort" must be a level such as low, medium or high.`);
+      out.effort = value;
     } else if (key === "web") {
       if (value !== "on" && value !== "off") throw new Error(`${where}: "web" must be on or off.`);
       out.web = value;

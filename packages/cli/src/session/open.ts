@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent } from "@agent-harness/core/agent.ts";
-import { ClaudeCodeAgent, isClaudeCode } from "../claudecode.ts";
+import { CLAUDE_CODE_EFFORTS, ClaudeCodeAgent, isClaudeCode } from "../claudecode.ts";
 import { loadAllowed } from "../config/allowed.ts";
 import { tokenFor } from "../auth.ts";
-import { loadBuiltinProfiles, parseProfile } from "@agent-harness/core/profile.ts";
+import { effortLevels, loadBuiltinProfiles, parseProfile } from "@agent-harness/core/profile.ts";
 import { buildSystemPrompt, projectInstructions } from "@agent-harness/core/prompt.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
@@ -87,6 +87,12 @@ export interface Session {
   /** The command that must pass before the agent may call its work done, when one is set. */
   check: string | undefined;
   approvals: ApprovalMode;
+  /** The effort level in force, or undefined when the model takes none. */
+  effort: string | undefined;
+  /** The levels the current model accepts, lowest first, and the one used when none is chosen. Empty for a model with no such setting. */
+  efforts: { levels: string[]; default: string | undefined };
+  /** Set by `start` when the level asked for could not be used with the new model, in words for the user. */
+  effortNote: string | undefined;
   /** True once a web search or a web page has entered the conversation. Text from the web can carry instructions, so the interface is more careful with commands after it. */
   webSeen: boolean;
   /** One line per MCP server, starting them if they have not started yet. Empty when none is set up. */
@@ -104,7 +110,7 @@ export interface Session {
    * Replaces the agent: a new conversation, another model, or a saved one. With `checkpointsFor`, file changes can be
    * undone, and the saved originals are kept beside that session. Throws, and keeps the current agent, when the model cannot be used.
    */
-  start: (opts: { model?: string; messages?: Message[]; checkpointsFor?: string }) => Promise<void>;
+  start: (opts: { model?: string; messages?: Message[]; checkpointsFor?: string; effort?: string | null }) => Promise<void>;
 }
 
 /** Parses the flags, builds the agent, and hands it to `use`. A failure anywhere still leaves an error summary in the trace directory. */
@@ -119,6 +125,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       plain: { type: "boolean", default: false },
       approvals: { type: "string" },
       model: { type: "string" },
+      effort: { type: "string" },
       "prompt-file": { type: "string" },
       prompt: { type: "string", short: "p" },
       "trace-dir": { type: "string" },
@@ -228,6 +235,18 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     },
   };
 
+  // The level the user asked for, by flag or setting. A flag is passed on as given, so a level newer than ah's own
+  // list can still be used; a setting the model does not accept is dropped with a note.
+  let wanted: { level: string; forced: boolean } | undefined = values.effort ? { level: values.effort, forced: true } : settings.values.effort ? { level: settings.values.effort, forced: false } : undefined;
+  let effortNote: string | undefined;
+  /** The level the user chose, where this model takes it. Undefined leaves the model on its own default. */
+  const pickEffort = (model: string, efforts: { levels: string[]; default: string | undefined }): string | undefined => {
+    effortNote = undefined;
+    if (!wanted) return undefined;
+    if (efforts.levels.includes(wanted.level) || wanted.forced) return wanted.level;
+    effortNote = efforts.levels.length ? `${model} does not take effort "${wanted.level}" (it takes ${efforts.levels.join(", ")}). Using its default${efforts.default ? `, ${efforts.default}` : ""}.` : `${model} has no effort setting, so "${wanted.level}" is not sent.`;
+    return undefined;
+  };
   let live: Session | undefined;
   /** Builds an agent for one model. A failure is the harness's own, and the trace directory must still say so. */
   const build = async (model: string, traceDir: string, checkpointsFor?: string) => {
@@ -235,8 +254,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     const startedAt = Date.now();
     if (isClaudeCode(model)) {
       // The user's installed Claude Code does the work, signed in by the user in that program. Nothing of ah's engine runs.
+      const efforts = { levels: CLAUDE_CODE_EFFORTS, default: undefined };
+      const effort = pickEffort(model, efforts);
       const agent: SessionAgent = new ClaudeCodeAgent({
         model,
+        ...(effort ? { effort } : {}),
         cwd,
         trace,
         ...(checkpointsFor ? { sessionKey: checkpointsFor } : {}),
@@ -248,11 +270,16 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         onToolResult: (r) => ui.onToolResult(r),
         onDenied: (tool) => ui.onToolResult({ id: "", name: tool, output: "Claude Code did not allow this. Its own permission rules apply: allow it in Claude Code's settings, or choose a looser mode with /permissions.", isError: true }),
       });
-      return { agent, sandbox: createSandbox({ mode: "off", cwd, allowNet: true, extraWritable: [] }), ownRules: "Claude Code's own rules" };
+      return { agent, sandbox: createSandbox({ mode: "off", cwd, allowNet: true, extraWritable: [] }), ownRules: "Claude Code's own rules", effort, efforts };
     }
     try {
       const override = values.profile ? parseProfile(readFileSync(values.profile, "utf8"), values.profile) : undefined;
       const target = resolveModel(model, loadBuiltinProfiles(), loadProviders(), override);
+      // The profile describes the family; which levels this model takes is looked up by its own name.
+      const efforts = effortLevels(target.profile, (target.model.split("/").pop() ?? target.model).split(":")[0] ?? target.model);
+      const effort = pickEffort(model, efforts);
+      // Only a level the user chose is put in. Otherwise the request goes out as the profile has it.
+      if (effort) target.profile = { ...target.profile, effort };
       const creds = resolveCredentials(target.provider, target.entry, process.env, values["base-url"]);
       // The Anthropic SDK has its own credential sources beyond the key, and a custom address may need no key at all.
       if (creds.source === "missing" && target.entry.wire !== "anthropic" && !values["base-url"] && !(target.entry.baseUrlEnv && process.env[target.entry.baseUrlEnv])) {
@@ -331,7 +358,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
         ...(gateOn ? { gate: new CompletionGate(check ? { check } : {}), onGate: (verdict: GateVerdict | "checking") => ui.onGate?.(verdict) } : {}),
       });
-      return { agent: agent as SessionAgent, sandbox, ownRules: undefined as string | undefined };
+      return { agent: agent as SessionAgent, sandbox, ownRules: undefined as string | undefined, effort: effort ?? efforts.default, efforts };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       trace.event("end", { status: "error", error: message });
@@ -346,6 +373,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // The full interface shows this in its status line instead.
   if (!first.ownRules && sandbox.enabled && sandbox.backend === "none" && (values.plain || !process.stdin.isTTY || !process.stdout.isTTY)) err("ah: no command sandbox works on this system (bubblewrap or sandbox-exec). File writes are still limited to the working directory; commands are not.\n");
   if (resumed) first.agent.messages.push(...resumed.messages);
+  if (effortNote) err(`ah: ${effortNote}\n`);
 
   const session: Session = {
     id,
@@ -362,6 +390,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     commandsSandboxed: sandbox.enabled && sandbox.backend !== "none",
     check: gateOn ? check : undefined,
     approvals,
+    effort: first.effort,
+    efforts: first.efforts,
+    effortNote: undefined,
     webSeen: false,
     mcpStatus: async () => [...(mcp ? await mcp.status() : []), ...mcpConfig.notes],
     skillList: skills.map((s) => `${s.name}: ${s.description}`),
@@ -377,12 +408,16 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       const instructions = projectInstructions(cwd, homeDir());
       return instructions ? `${instructions}\n\n${task}` : task;
     },
-    start: async ({ model, messages, checkpointsFor }) => {
+    start: async ({ model, messages, checkpointsFor, effort }) => {
+      if (effort !== undefined) wanted = effort === null ? undefined : { level: effort, forced: false };
       const traceDir = newTraceDir();
       const next = await build(model ?? session.model, traceDir, checkpointsFor);
       if (messages) next.agent.messages.push(...messages);
       session.agent = next.agent;
       session.ownRules = next.ownRules;
+      session.effort = next.effort;
+      session.efforts = next.efforts;
+      session.effortNote = effortNote;
       session.model = model ?? session.model;
       session.traceDir = traceDir;
       // A new conversation has read nothing yet and started nothing; a continued one may have.

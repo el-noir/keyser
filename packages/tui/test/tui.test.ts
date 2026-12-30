@@ -136,12 +136,12 @@ function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
   return {
     session: {
       agent: { messages: [], run: async () => { throw new Error("no model in this test"); }, steer: () => {}, undo: () => undefined } as unknown as TuiHost["session"]["agent"],
-      ownRules: undefined, model: "test/model-a", cwd: process.cwd(), sandboxNote: "", commandsSandboxed: false, check: undefined, approvals: "auto-edit",
+      ownRules: undefined, model: "test/model-a", cwd: process.cwd(), sandboxNote: "", commandsSandboxed: false, check: undefined, approvals: "auto-edit", effort: "medium", efforts: { levels: ["low", "medium", "high"], default: "medium" }, effortNote: undefined,
       ui: { onText: () => {}, onToolCall: () => {}, onToolResult: () => {} },
       withInstructions: (task) => task,
     },
     version: "0.0.0", save: () => {}, newSession: async () => {}, sessions: () => [], resume: async () => "", models: async () => [{ id: "test/model-a" }, { id: "test/model-b", note: "newest" }, { id: "other/big-one" }],
-    setModel: async () => {}, diff: async () => "", saveMode: () => "", allowed: () => [], setAllowed: () => {}, allowedSites: () => [], setAllowedSites: () => {}, gateLine: () => "", unverifiedLine: () => "", initPrompt: "",
+    setModel: async () => {}, setEffort: async () => {}, settings: () => [{ key: "effort", label: "Effort", value: "medium" }, { key: "web", label: "Web", value: "on", choices: [{ value: "on", description: "" }, { value: "off", description: "stay off the web" }], nextSession: true }], saveSetting: () => "/tmp/config.json", status: async () => ["model      test/model-a"], exportTo: () => "/tmp/out.md", diff: async () => "", saveMode: () => "", allowed: () => [], setAllowed: () => {}, allowedSites: () => [], setAllowedSites: () => {}, gateLine: () => "", unverifiedLine: () => "", initPrompt: "",
     ...over,
   };
 }
@@ -335,4 +335,37 @@ test("helper and code-lookup calls are named plainly on their cards", () => {
   expect(describeCall("task", { description: "Find the gate", prompt: "a long prompt" })).toBe("Helper Find the gate");
   expect(describeCall("lsp", { action: "references", path: "src/gate.ts", symbol: "CompletionGate" })).toBe("Code references CompletionGate in src/gate.ts");
   expect(describeCall("lsp", { action: "diagnostics", path: "a.ts" })).toBe("Code diagnostics in a.ts");
+});
+
+test("/effort lists only the levels the model accepts and changes it; /settings shows every setting", async () => {
+  const t = fakeTerminal();
+  const host = fakeHost();
+  let set: string | null | undefined;
+  host.setEffort = async (level) => { set = level; host.session.effort = level ?? undefined; };
+  const done = runTui(host, t.terminal);
+  await settle();
+  expect(t.drawn()).toContain("/effort");
+  for (const ch of "/effort\r") t.type(ch);
+  await settle();
+  expect(t.drawn()).toContain("in use · this model's default");
+  expect(t.drawn()).not.toContain("xhigh");
+  // The list opens on the level in use, so one step down is the next level up.
+  t.type("\x1b[B");
+  t.type("\r");
+  await settle();
+  expect(set).toBe("high");
+  expect(t.drawn()).toContain("Effort is now high");
+  // A level the model does not take is refused by name.
+  for (const ch of "/effort max\r") t.type(ch);
+  await settle();
+  expect(t.drawn()).toContain('does not take "max"');
+  const before = t.drawn().length;
+  for (const ch of "/settings\r") t.type(ch);
+  await settle();
+  expect(t.drawn().slice(before)).toContain("Web");
+  expect(t.drawn().slice(before)).toContain("takes hold in the next session");
+  t.type("\x1b");
+  await settle();
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
 });

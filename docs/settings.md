@@ -5,6 +5,7 @@
 | Setting | Values | What it does |
 | --- | --- | --- |
 | `model` | `<provider>/<model>` | The default model, used when `--model` is not given |
+| `effort` | a level the model accepts, such as `low`, `medium`, `high` | How hard the model thinks. Unset: the model's own default. Choose it with `ah effort`, `/effort` or `--effort`. See [The session](session.md#effort) |
 | `sandbox` | `auto`, `on`, `off` | The default for `--sandbox`. See [Sandbox](sandbox.md) |
 | `check` | a command, such as `bun test` | The agent may only call its work done once this passes. See [The session](session.md#the-proof-check) |
 | `approvals` | `ask`, `auto-edit`, `full-auto` | When a session asks before the agent acts. See [The session](session.md) |

@@ -5,6 +5,28 @@
   ],
   "wire": "anthropic",
   "effort": "medium",
+  "effortLevels": [
+    {
+      "match": [
+        "*"
+      ],
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "medium"
+    },
+    {
+      "match": [
+        "claude-haiku-4*",
+        "claude-haiku-3*"
+      ],
+      "levels": []
+    }
+  ],
   "price": {
     "input": 0.1,
     "output": 0.5

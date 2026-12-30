@@ -217,3 +217,21 @@ describe("pictures from tools", () => {
     expect(toAnthropicMessages(plain)[0]!.content).toEqual([{ type: "tool_result", tool_use_id: "c1", content: "text", is_error: false }]);
   });
 });
+
+test("each model offers only the effort levels it accepts", async () => {
+  const { effortLevels, loadBuiltinProfiles, resolveProfile } = await import("../src/profile.ts");
+  const profiles = loadBuiltinProfiles();
+  const levels = (model: string) => effortLevels(resolveProfile(model, profiles)!, model);
+  // The profile sends its own level when the user chose none, so that is what counts as the default.
+  expect(levels("claude-opus-5-6")).toEqual({ levels: ["low", "medium", "high", "xhigh", "max"], default: "high" });
+  expect(levels("claude-fable-5-2").default).toBe("high");
+  expect(levels("claude-haiku-5-5").default).toBe("medium");
+  // Older models take fewer levels, or none.
+  expect(levels("claude-opus-4-6").levels).toEqual(["low", "medium", "high", "max"]);
+  expect(levels("claude-opus-4-5-20251101").levels).toEqual(["low", "medium", "high"]);
+  expect(levels("claude-haiku-4-5").levels).toEqual([]);
+  expect(levels("gpt-5.5").levels).toEqual(["none", "low", "medium", "high"]);
+  expect(levels("o3-mini").levels).toEqual(["low", "medium", "high"]);
+  expect(levels("gpt-4o").levels).toEqual([]);
+  expect(levels("some-local-model").levels).toEqual([]);
+});
