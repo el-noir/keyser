@@ -82,6 +82,9 @@ test("harness failures exit non-zero and still write summary.json", async () => 
   expect(usage.code).toBe(2);
   expect(usage.stderr).toContain("Give the task with --prompt-file or --prompt");
   expect((await ah(["--help"], cwd)).stdout).toContain("ah run");
+  const runHelp = await ah(["run", "--help"], cwd);
+  expect(runHelp.code).toBe(0);
+  expect(runHelp.stdout).toContain("--sandbox");
 }, 30_000);
 
 test("ah login saves a key that later runs send, and ah logout removes it", async () => {
