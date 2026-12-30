@@ -1,7 +1,9 @@
 // bash: every command has a timeout, no stdin, and bounded output. A hung command cannot hang the run.
+// On Windows the same tool runs Git Bash or PowerShell; see shell.ts.
 import { spawn } from "node:child_process";
 import { closeSync, openSync, writeSync } from "node:fs";
 import { wrapCommand, type Sandbox } from "../sandbox.ts";
+import { defaultShell, shellArgv, type Shell } from "../shell.ts";
 import { ToolError, type Tool } from "./types.ts";
 import { spillPath } from "./output.ts";
 
@@ -18,22 +20,34 @@ export interface ExecOptions {
   timeoutMs: number;
   /** Characters of output kept in memory: half from the start, half from the end. */
   cap: number;
-  spillDir: string;
+  /** Without one, output over the cap is dropped instead of written to a file. */
+  spillDir?: string;
   sandbox?: Sandbox;
+  shell?: Shell;
   signal?: AbortSignal;
 }
 
 const KILL_GRACE_MS = 2000;
 const PIPE_GRACE_MS = 300;
 
+const WINDOWS = process.platform === "win32";
+
+/** Runs a shell command. */
 export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
+  const wrapped = opts.sandbox?.enabled && opts.sandbox.backend !== "none";
+  return execArgv(wrapped ? wrapCommand(opts.sandbox!, command) : shellArgv(opts.shell ?? defaultShell(), command), opts);
+}
+
+/** Runs a program directly, with no shell in between. */
+export function execArgv(argv: string[], opts: ExecOptions): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    const argv = opts.sandbox ? wrapCommand(opts.sandbox, command) : ["bash", "-c", command];
     const child = spawn(argv[0]!, argv.slice(1), {
       cwd: opts.cwd,
-      // Own process group, so a timeout kills the command and everything it started.
-      detached: true,
+      // Own process group, so a timeout kills the command and everything it started. Windows has no process
+      // groups, and `detached` there would open a console window; taskkill /T walks the tree instead.
+      detached: !WINDOWS,
+      windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, CI: "1", TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", DEBIAN_FRONTEND: "noninteractive" },
     });
@@ -48,7 +62,7 @@ export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
     const onChunk = (chunk: Buffer) => {
       const text = chunk.toString("utf8");
       total += text.length;
-      if (spill === undefined && total > opts.cap) {
+      if (spill === undefined && opts.spillDir && total > opts.cap) {
         spillFile = spillPath(opts.spillDir, "bash");
         spill = openSync(spillFile, "w");
         writeSync(spill, head + tail);
@@ -70,14 +84,16 @@ export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
     let settled = false;
     const killGroup = (sig: NodeJS.Signals) => {
       try {
-        if (child.pid) process.kill(-child.pid, sig);
+        if (!child.pid) return;
+        if (WINDOWS) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill());
+        else process.kill(-child.pid, sig);
       } catch {
         // Already gone.
       }
     };
     const terminate = () => {
       killGroup("SIGTERM");
-      setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref();
+      if (!WINDOWS) setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref();
     };
     const timer = setTimeout(() => { timedOut = true; terminate(); }, opts.timeoutMs);
     const onAbort = () => terminate();
@@ -95,7 +111,7 @@ export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
       if (tail.length > half) tail = tail.slice(-half);
       const omitted = total - head.length - tail.length;
       const output = omitted > 0
-        ? `${head}\n\n[... ${omitted} characters omitted. Full output: ${spillFile} (use read with offset, or search) ...]\n${tail}`
+        ? `${head}\n\n[... ${omitted} characters omitted.${spillFile ? ` Full output: ${spillFile} (use read with offset, or search)` : ""} ...]\n${tail}`
         : head + tail;
       resolve({ output, exitCode, signal, timedOut, ms: Date.now() - started });
     };
@@ -111,12 +127,23 @@ export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
   });
 }
 
-export const bashTool: Tool = {
+const NOTES = "No stdin: use non-interactive flags. Each call is a fresh shell. Commands are killed at the timeout;";
+
+function describe(shell: Shell): string {
+  if (shell.kind === "powershell") {
+    return `Run a PowerShell command in the working directory. This machine is Windows without bash, so write PowerShell, not bash. ${NOTES} start long-lived servers in the background with Start-Process.`;
+  }
+  const windows = WINDOWS ? " This is Git Bash on Windows: write paths with forward slashes, and Windows programs are available." : "";
+  return `Run a bash command in the working directory.${windows} ${NOTES} start long-lived servers in the background with \`nohup ... > log 2>&1 &\`.`;
+}
+
+/** The command tool for one shell. Its name stays `bash` on every platform, so profiles and traces compare. */
+export function shellTool(shell: Shell): Tool {
+  return {
   readOnly: false,
   spec: {
     name: "bash",
-    description:
-      "Run a bash command in the working directory. No stdin: use non-interactive flags. Each call is a fresh shell. Commands are killed at the timeout; start long-lived servers in the background with `nohup ... > log 2>&1 &`.",
+    description: describe(shell),
     schema: {
       type: "object",
       properties: {
@@ -130,7 +157,7 @@ export const bashTool: Tool = {
   async run(input, ctx) {
     const { bashTimeoutSec, bashMaxTimeoutSec, toolOutputCap } = ctx.profile;
     const timeoutSec = Math.min(bashMaxTimeoutSec, Math.max(1, Number(input.timeout_sec ?? bashTimeoutSec)));
-    const r = await exec(String(input.command), { cwd: ctx.cwd, timeoutMs: timeoutSec * 1000, cap: toolOutputCap - 300, spillDir: ctx.spillDir, sandbox: ctx.sandbox, signal: ctx.signal });
+    const r = await exec(String(input.command), { cwd: ctx.cwd, timeoutMs: timeoutSec * 1000, cap: toolOutputCap - 300, spillDir: ctx.spillDir, sandbox: ctx.sandbox, shell, signal: ctx.signal });
     const body = r.output.trimEnd();
     if (r.timedOut) {
       throw new ToolError(
@@ -141,4 +168,7 @@ export const bashTool: Tool = {
     const status = r.exitCode === null ? `killed by ${r.signal}` : `exit code ${r.exitCode}`;
     throw new ToolError(`${body}\n\n[${status}]`.trimStart());
   },
-};
+  };
+}
+
+export const bashTool: Tool = shellTool(defaultShell());

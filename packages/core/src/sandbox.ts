@@ -73,7 +73,7 @@ export function createSandbox(opts: SandboxOptions): Sandbox {
   if (opts.mode === "off") return NO_SANDBOX;
   const backend = opts.backend ?? detectBackend();
   if (opts.mode === "on" && backend === "none") {
-    throw new Error("--sandbox on needs bubblewrap (bwrap) on Linux or sandbox-exec on macOS, and neither works here. Install bubblewrap, or use --sandbox auto.");
+    throw new Error("--sandbox on needs bubblewrap (bwrap) on Linux or sandbox-exec on macOS, and neither works here. Install bubblewrap, or use --sandbox auto. Windows has no command sandbox yet.");
   }
   const roots = [opts.cwd, tmpdir(), "/tmp", "/var/tmp", ...(opts.extraWritable ?? [])].filter((p) => existsSync(p)).map((p) => realpathSync(p));
   return { enabled: true, backend, allowNet: opts.allowNet ?? false, writable: [...new Set(roots)] };
