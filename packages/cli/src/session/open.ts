@@ -12,6 +12,8 @@ import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
 import { createSandbox, describeSandbox, type SandboxMode } from "@agent-harness/core/sandbox.ts";
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
+import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
+import { BrowserSession } from "@agent-harness/tools/browser/tool.ts";
 import { JobManager } from "@agent-harness/tools/jobs.ts";
 import { McpHub } from "@agent-harness/tools/mcp/hub.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
@@ -179,6 +181,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const mcp = Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers) : undefined;
   if (mcp) process.on("exit", () => mcp.close());
   const skills = loadSkills(skillDirs(cwd));
+  // The browser is started only when the agent first uses it. Without one installed the tool is not offered.
+  const browser = findBrowser() ? new BrowserSession() : undefined;
+  if (browser) process.on("exit", () => browser.kill());
 
   const abort = new AbortController();
   let interrupts = 0;
@@ -259,6 +264,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         tools: toolsFor(target.profile, sessionTools({
           web, target, creds, jobs, skills,
           ...(mcp ? { mcp } : {}),
+          ...(browser ? { browser } : {}),
           onWeb: () => { if (live) live.webSeen = true; },
           onTodos: (items) => ui.onTodos?.(items),
           ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
@@ -336,6 +342,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       if (!messages) {
         session.webSeen = false;
         jobs.stopAll();
+        browser?.kill();
       }
     },
   };

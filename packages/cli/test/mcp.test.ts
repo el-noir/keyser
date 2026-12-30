@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
 import { ahArgv, childEnv, data, sseServer, tmp } from "../../core/test/helpers.ts";
 import { loadMcpConfig, projectMcpFile, trust } from "../src/config/mcp.ts";
 
+const BROWSER = findBrowser() ? ["browser"] : [];
 const AH = ahArgv(join(import.meta.dir, "..", "bin"));
 const SERVER = join(import.meta.dir, "..", "..", "tools", "test", "fixtures", "mcp-server.ts");
 let server: ReturnType<typeof sseServer> | undefined;
@@ -75,7 +77,7 @@ test("ah run finds an outside tool, runs it, and loads a skill; without servers 
   server = sseServer([say("ok"), call("c1", "tool_search", { query: "create issue" }), call("c2", "tool_call", { name: "tracker__create_issue", args: '{"title":"Crash"}' }), call("c3", "skill", { name: "triage" }), say("Filed.")]);
   const base = ["run", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"];
   await ah([...base, "-p", "hi"], cwd, env);
-  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "todo"]);
+  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo"]);
 
   await ah(["mcp", "add", "tracker", "--", "bun", SERVER], cwd, env);
   mkdirSync(join(cwd, ".ah", "skills", "triage"), { recursive: true });
@@ -84,7 +86,7 @@ test("ah run finds an outside tool, runs it, and loads a skill; without servers 
   const r = await ah([...base, "-p", "file the crash"], cwd, env);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("Filed.\n");
-  expect(toolNames(server.bodies[1]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "todo", "skill", "tool_search", "tool_call"]);
+  expect(toolNames(server.bodies[1]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo", "skill", "tool_search", "tool_call"]);
   // Nothing about the server's own tools is in the prefix.
   expect(JSON.stringify(server.bodies[1]!.tools)).not.toContain("list_issues");
   const results = (server.bodies[4]!.messages as { role: string; content: string }[]).filter((m) => m.role === "tool").map((m) => m.content);

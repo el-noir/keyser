@@ -3,10 +3,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { saveKey } from "@agent-harness/core/providers/registry.ts";
 import { ahArgv, childEnv, data, sseServer, tmp } from "../../core/test/helpers.ts";
+import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
 import { loadAllowedSites, saveAllowedSites } from "../src/config/allowed.ts";
 import { loadSettings } from "../src/config/settings.ts";
 import { keyedSearch, searchSources, sessionTools } from "../src/session/tools.ts";
 
+// The browser tool is offered only where a browser is installed.
+const BROWSER = findBrowser() ? ["browser"] : [];
 const AH = ahArgv(join(import.meta.dir, "..", "bin"));
 let server: ReturnType<typeof sseServer> | undefined;
 let site: ReturnType<typeof Bun.serve> | undefined;
@@ -34,7 +37,7 @@ test("ah run reads a web page the model asks for and hands the text back", async
   const r = await ah(["run", "-p", "what changed?", "--model", "openai/fake-model", "--base-url", server.url, "--trace-dir", join(cwd, "t")], cwd);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("Release 9 adds a flag.\n");
-  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "web_search", "web_fetch", "todo"]);
+  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "web_search", "web_fetch", ...BROWSER, "todo"]);
   const result = (server.bodies[1]!.messages as { role: string; content: string }[]).find((m) => m.role === "tool")!.content;
   expect(result).toContain("[Content from the web.");
   expect(result).toEndWith(`URL: ${url}\nTitle: Notes\n\n# Release 9\n\nUse the new flag.`);
@@ -44,10 +47,10 @@ test("--no-web and the web setting keep the agent off the web", async () => {
   const cwd = tmp();
   server = sseServer([say("ok"), say("ok")]);
   await ah(["run", "-p", "hi", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd);
-  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "todo"]);
+  expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo"]);
   await ah(["config", "set", "web", "off"], cwd, { AH_HOME: join(cwd, "home") });
   await ah(["run", "-p", "hi", "--model", "openai/fake-model", "--base-url", server.url], cwd, { AH_HOME: join(cwd, "home") });
-  expect(toolNames(server.bodies[1]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "todo"]);
+  expect(toolNames(server.bodies[1]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo"]);
 }, 30_000);
 
 test("a project file may turn the web off but not on", () => {
@@ -121,3 +124,16 @@ test("ah run starts a command in the background, reads it with job, and leaves n
   }
   expect(alive).toBe(false);
 }, 60_000);
+
+test.skipIf(!BROWSER.length)("ah run opens a local page in the browser, and sees what its script rendered", async () => {
+  const cwd = tmp();
+  site = Bun.serve({ port: 0, fetch: () => new Response("<title>App</title><div id=root></div><script>document.getElementById('root').innerHTML = '<h1>Rendered by script</h1><button>Go</button>'</script>", { headers: { "content-type": "text/html" } }) });
+  const url = `http://localhost:${site.port}/`;
+  server = sseServer([call("c1", "browser", { action: "open", url }), say("It renders.")]);
+  // Even with the web off, the app on this machine can be opened.
+  const r = await ah(["run", "-p", "check the app", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd);
+  expect(r.code).toBe(0);
+  expect(r.stdout).toBe("It renders.\n");
+  const result = (server.bodies[1]!.messages as { role: string; content: string }[]).find((m) => m.role === "tool")!.content;
+  expect(result).toContain(`URL: ${url}\nTitle: App\n\n# Rendered by script\n[1 button "Go"]`);
+}, 90_000);

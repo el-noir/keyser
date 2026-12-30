@@ -1,4 +1,5 @@
 // `ah doctor`: checks the install and says how to fix what is wrong. `ah models` lives here too, as both ask the provider.
+import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
 import { loadMcpConfig, skillDirs } from "../config/mcp.ts";
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
@@ -92,6 +93,10 @@ export async function doctor(args: string[], version: string): Promise<number> {
   } catch {
     // The settings problem is already reported above.
   }
+
+  const browserPath = findBrowser();
+  if (browserPath) ok(`browser for the agent: ${browserPath}`);
+  else note("no Chrome, Edge or Chromium found, so the agent has no browser tool (install one, or set AH_BROWSER to its path)");
 
   const mcpConfig = loadMcpConfig(cwd);
   for (const line of mcpConfig.notes) note(line);

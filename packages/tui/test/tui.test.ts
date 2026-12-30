@@ -311,3 +311,22 @@ test("an outside tool waits for a yes outside never-ask, and each one is remembe
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
 });
+
+test("the browser asks once per site when it opens a page, and not for what it does inside it", async () => {
+  expect(describeCall("browser", { action: "open", url: "http://localhost:3000" })).toBe("Browser open http://localhost:3000");
+  expect(describeCall("browser", { action: "type", target: "2", text: "Buy milk" })).toBe("Browser type 2 ← Buy milk");
+  const t = fakeTerminal();
+  const host = fakeHost();
+  const done = runTui(host, t.terminal);
+  await settle();
+  const approve = host.session.ui.approve!;
+  expect(await approve({ id: "1", name: "browser", input: { action: "open", url: "http://localhost:3000" } })).toBe(true);
+  expect(await approve({ id: "2", name: "browser", input: { action: "click", target: "Save" } })).toBe(true);
+  const asked = approve({ id: "3", name: "browser", input: { action: "open", url: "https://shop.example.org/cart" } });
+  await settle();
+  expect(t.drawn()).toContain("The agent wants to open this web page in its browser:");
+  t.type("n");
+  expect(await asked).toBe("");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});

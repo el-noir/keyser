@@ -184,7 +184,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const site = siteOf(call.input.url);
     if (!site || mode === "full-auto" || always.has("web_fetch") || isLocalSite(site) || siteAllowed(site, host.allowedSites())) return true;
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
-      "The agent wants to read this web page:",
+      call.name === "browser" ? "The agent wants to open this web page in its browser:" : "The agent wants to read this web page:",
       "",
       `  ${bold(String(call.input.url ?? "").trim())}`,
       "",
@@ -232,6 +232,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   };
   session.ui.approve = async (call: ToolCall) => {
     if (call.name === "web_fetch") return approveSite(call);
+    // Opening a page is the browser's one question, asked per site like any other page. What follows acts inside that page.
+    if (call.name === "browser") return call.input.action === "open" ? approveSite(call) : true;
     const afterWeb = mode === "full-auto" && Boolean(session.webSeen);
     // Outside tools are remembered one by one: a yes to reading issues is not a yes to closing them.
     const outside = call.name === "tool_call" ? String(call.input.name ?? "") : undefined;
