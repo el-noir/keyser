@@ -62,6 +62,11 @@ test("a project file may lower the budget the user set, and may not raise it", (
   expect(loadSettings(project, env).values.budget).toBe("1");
   writeFileSync(join(project, ".keyser", "config.json"), JSON.stringify({ budget: "0.25" }));
   expect(loadSettings(project, env).values.budget).toBe("0.25");
+  // The turn limit follows the same rule: a project may lower it, and may not lift it.
+  writeFileSync(join(project, ".keyser", "config.json"), JSON.stringify({ turns: "off" }));
+  expect(loadSettings(project, env).values.turns).toBeUndefined();
+  writeFileSync(join(project, ".keyser", "config.json"), JSON.stringify({ turns: "50" }));
+  expect(loadSettings(project, env).values.turns).toBe("50");
   writeFileSync(join(home, "config.json"), JSON.stringify({ budget: "free" }));
   expect(() => loadSettings(project, env)).toThrow("budget");
 });

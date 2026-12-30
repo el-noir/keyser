@@ -372,6 +372,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       spent.set(agent, result.summary);
       if (result.status === "aborted") say(dim("Interrupted. The conversation is kept; type to carry on."));
       else if (result.error) say(red(`${result.status}: ${result.error}`));
+      else if (result.status === "max_turns") say(yellow(`Stopped at the turn limit after ${result.summary.turns} model calls. Type "continue" to carry on. To change the limit: the Turn limit row in /settings, or keyser config set turns off.`));
       else if (result.status !== "done" && result.status !== "max_cost") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
       ended = result.error ? "bad" : result.status === "done" ? "ok" : "work";
       if (result.unverified) say(yellow(`⚠ ${host.unverifiedLine(result.unverified)}`));
