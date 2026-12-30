@@ -208,6 +208,28 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (answer === "yes" || answer === "remember" || answer === "always") return true;
     return answer === "note" ? noteInstead() : "";
   };
+  // The agent's own question: its choices, plus room for an answer it did not think of.
+  session.ui.ask = async (asked, options) => {
+    const question = new Panel(accent(bold("The agent has a question")), accent, () => [asked]);
+    working("Waiting for your answer");
+    const answer = await pick("", [...options.map((label, i) => ({ value: `o${i}`, label, ...(i === 0 ? { description: "recommended" } : {}) })), { value: "other", label: "Something else", description: "type your own answer" }], question);
+    working("Thinking");
+    cards.find((c) => !c.done && c.name === "ask")?.restart();
+    if (answer === undefined) return undefined;
+    if (answer !== "other") {
+      const chosen = options[Number(answer.slice(1))]!;
+      say(dim(`You chose: ${chosen}`));
+      return chosen;
+    }
+    say(dim("Type your answer, then press Enter."));
+    return new Promise<string>((resolve) => {
+      onNote = (text) => {
+        onNote = undefined;
+        showUser(text);
+        resolve(text);
+      };
+    });
+  };
   session.ui.approve = async (call: ToolCall) => {
     if (call.name === "web_fetch") return approveSite(call);
     const afterWeb = mode === "full-auto" && Boolean(session.webSeen);
