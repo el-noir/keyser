@@ -19,7 +19,7 @@ Set up:
   ah models [provider]        List the models a provider serves
   ah init                     Write AGENTS.md for this project
   ah config                   Show every setting and the file that set it
-  ah config set <name> <val>  Change a setting: model, sandbox
+  ah config set <name> <val>  Change a setting: model, sandbox, approvals
   ah doctor                   Check the install and say how to fix what is wrong
   ah --version                Print the version
 
@@ -37,5 +37,10 @@ Options:
   --sandbox <auto|on|off>     auto (default): sandbox commands where the system can; on: refuse to run without it
   --allow-net                 Let sandboxed commands use the network
   --allow-write <dir>         Also let the agent write here (repeatable)
+  --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto
+  --plain                     Line-by-line session without the full-screen interface
   --quiet                     Print only the final reply
+
+In a session, /help lists the commands. Esc interrupts the agent, Shift+Tab changes when it asks.
+ah run and ah -p never ask: they are for scripts, and rely on the sandbox.
 `;

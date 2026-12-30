@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Agent } from "../src/agent.ts";
 import { toolsFor } from "../src/tools/index.ts";
@@ -7,14 +7,14 @@ import { FileTrace } from "../src/trace.ts";
 import type { Message } from "../src/types.ts";
 import { profile, ScriptedProvider, tmp, type Step } from "./helpers.ts";
 
-function make(steps: Step[], over: { maxTurns?: number; maxCostUsd?: number; price?: boolean; hook?: (turn: number) => void; signal?: AbortSignal } = {}) {
+function make(steps: Step[], over: { maxTurns?: number; maxCostUsd?: number; price?: boolean; hook?: (turn: number) => void; signal?: AbortSignal; approve?: (call: { name: string }) => Promise<true | string> } = {}) {
   const cwd = tmp();
   const traceDir = join(cwd, ".trace");
   const provider = new ScriptedProvider(steps, over.hook);
   const p = profile(over.price ? { price: { input: 10, output: 100 } } : {});
   const agent = new Agent({
     provider, profile: p, model: "test/scripted", system: "SYSTEM", tools: toolsFor(p), cwd,
-    spillDir: join(traceDir, "outputs"), trace: new FileTrace(traceDir), maxTurns: over.maxTurns, maxCostUsd: over.maxCostUsd, signal: over.signal,
+    spillDir: join(traceDir, "outputs"), trace: new FileTrace(traceDir), maxTurns: over.maxTurns, maxCostUsd: over.maxCostUsd, signal: over.signal, approve: over.approve,
   });
   const summary = () => JSON.parse(readFileSync(join(traceDir, "summary.json"), "utf8"));
   const events = () => readFileSync(join(traceDir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -155,3 +155,36 @@ describe("agent loop", () => {
     writeFileSync(join(t.cwd, "x"), "");
   });
 });
+
+describe("approval and interrupting", () => {
+  test("a declined call is not run and the model is told why; read-only calls are never asked about", async () => {
+    const asked: string[] = [];
+    const t = make([
+      { calls: [{ name: "write", input: { path: "a.txt", content: "a\n" } }, { name: "read", input: { path: "missing.txt" } }, { name: "bash", input: { command: "echo hi > b.txt" } }] },
+      { text: "ok" },
+    ], { approve: async (call) => { asked.push(call.name); return call.name === "bash" ? "Use the write tool." : true; } });
+    const result = await t.agent.run("go");
+    expect(result.status).toBe("done");
+    expect(asked).toEqual(["write", "bash"]);
+    expect(existsSync(join(t.cwd, "a.txt"))).toBe(true);
+    expect(existsSync(join(t.cwd, "b.txt"))).toBe(false);
+    const results = (t.agent.messages[2] as Extract<Message, { role: "tool" }>).results;
+    expect(results.map((r) => r.name)).toEqual(["write", "read", "bash"]);
+    expect(results[2]).toMatchObject({ isError: true, output: "The user declined this call, so it was not run. Use the write tool." });
+  });
+
+  test("a signal passed to run stops that run only, and the conversation carries on", async () => {
+    const stop = new AbortController();
+    const t = make([
+      { calls: [{ name: "bash", input: { command: "sleep 30" } }] },
+      { text: "carried on" },
+    ], { hook: (turn) => { if (turn === 1) setTimeout(() => stop.abort(new Error("interrupted")), 50); } });
+    const first = await t.agent.run("wait", stop.signal);
+    expect(first.status).toBe("aborted");
+    // Every call the model made has a result, so the next request is one a provider accepts.
+    expect(roles(t.agent.messages)).toBe("user assistant tool");
+    const second = await t.agent.run("never mind");
+    expect(second).toMatchObject({ status: "done", text: "carried on" });
+  });
+});
+

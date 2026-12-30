@@ -15,6 +15,7 @@ Start with the [quickstart](docs/quickstart.md).
 | --- | --- |
 | [`packages/core/`](packages/core) | The engine: loop, tools, providers, model profiles, sandbox, trace. No terminal code |
 | [`packages/cli/`](packages/cli) | The `ah` command, one file per command |
+| [`packages/tui/`](packages/tui) | The full-screen session: transcript, composer, slash commands, approvals |
 | [`docs/`](docs) | User docs: [quickstart](docs/quickstart.md), [providers](docs/providers.md), [settings](docs/settings.md), [sandbox](docs/sandbox.md) |
 | [`scripts/`](scripts) | Source install and the engine's line budget |
 | [`rig/`](rig) | The measuring rig: task sets, baseline agents, scoring report |

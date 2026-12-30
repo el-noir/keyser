@@ -4,7 +4,7 @@ import { costOf, type Profile } from "./profile.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { executeCalls, type Tool } from "./tools/index.ts";
 import { nullTrace, summarize, type RunStatus, type Summary, type Trace } from "./trace.ts";
-import { addUsage, zeroUsage, type Message, type ModelResponse, type Provider, type ToolResult, type Usage } from "./types.ts";
+import { addUsage, zeroUsage, type Message, type ModelResponse, type Provider, type ToolCall, type ToolResult, type Usage } from "./types.ts";
 
 export interface AgentOptions {
   provider: Provider;
@@ -26,6 +26,11 @@ export interface AgentOptions {
   onText?: (delta: string) => void;
   onToolCall?: (name: string, input: Record<string, unknown>) => void;
   onToolResult?: (result: ToolResult) => void;
+  /**
+   * Asked before each call to a tool that changes something. Return true to run it, or a sentence saying why not, which
+   * the model is shown. Without this every call runs, which is what a headless run needs.
+   */
+  approve?: (call: ToolCall) => Promise<true | string>;
 }
 
 export interface RunResult {
@@ -95,9 +100,13 @@ export class Agent {
     }
   }
 
-  /** Runs one task to completion. Call again on the same agent to continue the conversation. */
-  async run(task: string): Promise<RunResult> {
-    const { opts, trace } = this;
+  /**
+   * Runs one task to completion. Call again on the same agent to continue the conversation.
+   * `signal` stops this run only, so an interactive session can interrupt a turn and carry on.
+   */
+  async run(task: string, signal?: AbortSignal): Promise<RunResult> {
+    const { trace } = this;
+    const opts = { ...this.opts, signal: signal && this.opts.signal ? AbortSignal.any([signal, this.opts.signal]) : (signal ?? this.opts.signal) };
     const startedAt = Date.now();
     const maxTurns = opts.maxTurns ?? 200;
     let turnsThisRun = 0;
@@ -105,6 +114,7 @@ export class Agent {
     let lastText = "";
 
     const end = (status: RunStatus, error?: string): RunResult => {
+      this.closeOpenCalls(status === "aborted" ? "Interrupted by the user before this call finished." : "This call did not finish: the run stopped.");
       const summary = this.summary(status, startedAt, error);
       this.activeMs = summary.duration_ms;
       trace.event("end", { status, ...(error ? { error } : {}) });
@@ -180,18 +190,40 @@ export class Agent {
 
         for (const c of calls) opts.onToolCall?.(c.name, c.input);
         const toolsStarted = Date.now();
+        const declined = await this.askApproval(calls);
         const checkpoints = opts.checkpoints;
         checkpoints?.begin(`turn ${this.turns}`);
-        const results = await executeCalls(calls, opts.tools, {
+        const ran = await executeCalls(calls.filter((c) => !declined.has(c.id)), opts.tools, {
           cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal,
           ...(checkpoints ? { checkpoint: (path: string) => checkpoints.save(path) } : {}),
         });
+        // Results go back in the order the model asked, whether a call ran or was declined.
+        const results = calls.map((c) => declined.get(c.id) ?? ran.find((r) => r.id === c.id)!);
         this.pushResults(results, Date.now() - toolsStarted);
       }
     } catch (err) {
       if (opts.signal?.aborted) return end("aborted");
       return end("error", err instanceof Error ? err.message : String(err));
     }
+  }
+
+  /** Asks about each call that changes something, one at a time, and returns the ones the user declined. */
+  private async askApproval(calls: ToolCall[]): Promise<Map<string, ToolResult>> {
+    const declined = new Map<string, ToolResult>();
+    if (!this.opts.approve) return declined;
+    for (const call of calls) {
+      if (this.opts.tools.find((t) => t.spec.name === call.name)?.readOnly !== false) continue;
+      const answer = await this.opts.approve(call);
+      if (answer !== true) declined.set(call.id, { id: call.id, name: call.name, output: `The user declined this call, so it was not run. ${answer}`.trim(), isError: true });
+    }
+    return declined;
+  }
+
+  /** Every tool call needs a result before the next model call. A run that stops in between leaves some without one. */
+  private closeOpenCalls(reason: string): void {
+    const last = this.messages.at(-1);
+    if (last?.role !== "assistant" || last.toolCalls.length === 0) return;
+    this.pushResults(last.toolCalls.map((c) => ({ id: c.id, name: c.name, output: reason, isError: true })), 0);
   }
 
   private pushResults(results: ToolResult[], ms: number): void {
