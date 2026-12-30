@@ -5,7 +5,8 @@ import type { Message, ToolCall } from "@agent-harness/core/types.ts";
 import { commandPrefix, isAllowed, isLocalSite, needsApproval, nextMode, siteAllowed, siteOf, type ApprovalMode } from "./approvals.ts";
 import { Footer, gitBranch, shortPath } from "./footer.ts";
 import { Panel } from "./panel.ts";
-import { welcome } from "./welcome.ts";
+import { motion, setMotion, shimmer, spinner, wantsMotion } from "./motion.ts";
+import { WELCOME_MS, welcome } from "./welcome.ts";
 import type { TuiHost } from "./host.ts";
 import { COMMANDS, confirmUnprotected, parseCommand, type CommandContext } from "./slash.ts";
 import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow } from "./theme.ts";
@@ -46,7 +47,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const tui = new TuiMainScreen(terminal);
   const editor = new Editor(tui, editorTheme);
   const branch = gitBranch(session.cwd);
-  const loader = new Loader(tui, accent, (text) => text, "");
+  setMotion(wantsMotion(process.env, terminal instanceof ProcessTerminal && Boolean(process.stdout.isTTY), host.animations));
+  const loader = new Loader(tui, accent, (text) => text, "", spinner());
   editor.setAutocompleteProvider(new CombinedAutocompleteProvider(COMMANDS.map((c) => ({ name: c.name, description: c.description, ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}) })), session.cwd));
 
   let mode: ApprovalMode = session.approvals;
@@ -98,7 +100,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const working = (what = activity) => {
     activity = what;
     const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-    loader.setMessage(`${what}${dim(`  ${elapsed}s · esc to stop`)}`);
+    loader.setMessage(`${shimmer(what)}${dim(`  ${elapsed}s · esc to stop`)}`);
   };
   const compose = () => {
     setTail(busy ? [loader, editor, status] : [editor, status]);
@@ -314,7 +316,9 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     startedAt = Date.now();
     working("Thinking");
     loader.start();
-    ticker = setInterval(() => working(), 1000);
+    // With motion on the line is redrawn often enough for the light to cross it and for running tools to pulse.
+    ticker = setInterval(() => working(), motion() ? 90 : 1000);
+    terminal.setProgress(true);
     compose();
     turn = new AbortController();
     const agent = session.agent;
@@ -335,6 +339,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     turn = undefined;
     loader.stop();
     clearInterval(ticker);
+    terminal.setProgress(false);
     closePicker?.();
     onNote = undefined;
     compose();
@@ -450,7 +455,12 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     finish = resolve;
     const safety = session.ownRules ? `${session.ownRules} apply` : mode === "full-auto" ? yellow("never asks before acting") : session.commandsSandboxed ? "commands run in a sandbox" : mode === "ask" ? "asks before every change" : "asks before each command";
     tui.addChild(new Spacer(1));
-    tui.addChild(welcome({ version: host.version, model: session.model, folder: shortPath(session.cwd), branch, safety }));
+    tui.addChild(welcome({ version: host.version, model: session.model, folder: shortPath(session.cwd), branch, safety }, Date.now()));
+    if (motion()) {
+      // Redraw while the welcome card arrives, then stop.
+      const arriving = setInterval(() => tui.requestRender(), 50);
+      setTimeout(() => clearInterval(arriving), WELCOME_MS + 100);
+    }
     if (host.resumedTitle) {
       insert(new Text(dim(`Continuing "${host.resumedTitle}"`), 1, 1));
       for (const line of recap(session.agent.messages)) insert(new Text(line, 1, 0));
