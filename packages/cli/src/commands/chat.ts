@@ -11,7 +11,7 @@ import { loadSettings, saveUserSetting } from "../config/settings.ts";
 import { UsageError } from "../usage.ts";
 import { ask, readLine } from "../input.ts";
 import { checkModelName, listModels } from "../models.ts";
-import { gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
+import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
 
@@ -55,6 +55,7 @@ function full(session: Session, version: string): Promise<number> {
     initPrompt: INIT_PROMPT,
     gateLine,
     unverifiedLine,
+    compactLine,
     save: (text) => {
       title ||= titleOf(text === INIT_PROMPT ? "Write AGENTS.md" : text);
       saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });

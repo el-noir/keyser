@@ -117,6 +117,17 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "compact",
+    description: "Summarise the conversation so far, to make room in a long session",
+    run: async (_arg, { host, say }) => {
+      const compact = host.session.agent.compact;
+      if (!compact) return say("Claude Code keeps its own conversation here and summarises it itself when it grows long.");
+      say(dim("Summarising the conversation…"));
+      // What it did is said by the same line that reports an automatic summary.
+      await compact.call(host.session.agent);
+    },
+  },
+  {
     name: "undo",
     description: "Put back the files the agent last changed",
     run: (_arg, { host, say }) => {

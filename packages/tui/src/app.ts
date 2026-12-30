@@ -168,6 +168,12 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (!verdict.pass) say(yellow(`↺ ${host.gateLine(verdict)}`));
     working("Thinking");
   };
+  session.ui.onCompact = (result) => {
+    block = undefined;
+    if (result === "working") return working("Summarising the conversation to make room");
+    say(dim(`≈ ${host.compactLine?.(result) ?? (result.done ? "Summarised the conversation so far, to make room." : "The conversation could not be summarised.")}`));
+    working("Thinking");
+  };
   /** What the user typed in place of a yes, handed to the agent. */
   const noteInstead = () => {
     say(dim("Type what the agent should do instead, then press Enter."));

@@ -4,6 +4,7 @@
     "gemini-*"
   ],
   "wire": "google",
+  "contextWindow": 1000000,
   "maxOutputTokens": 32000,
   "tools": [
     "read",

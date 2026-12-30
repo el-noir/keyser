@@ -8,6 +8,7 @@
     "chatgpt-*"
   ],
   "wire": "openai",
+  "contextWindow": 200000,
   "maxOutputTokens": 16000,
   "openai": {
     "maxTokensParam": "max_tokens"

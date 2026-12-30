@@ -408,3 +408,24 @@ test("/resume shows where the conversation stood, and /help lines its commands u
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
 });
+
+test("/compact summarises on request, and the session says when the agent does it by itself", async () => {
+  const t = fakeTerminal();
+  let asked = 0;
+  const host = fakeHost({ compactLine: (r) => (r.done ? `Summarised about ${r.before / 1000}k tokens.` : "nothing to do") });
+  host.session.agent.compact = async () => {
+    asked++;
+    const result = { done: true, before: 150_000, messagesBefore: 40 };
+    host.session.ui.onCompact?.("working");
+    host.session.ui.onCompact?.(result);
+    return result;
+  };
+  const done = runTui(host, t.terminal);
+  await settle();
+  for (const ch of "/compact\r") t.type(ch);
+  await settle();
+  expect(asked).toBe(1);
+  expect(t.drawn()).toContain("Summarised about 150k tokens.");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});
