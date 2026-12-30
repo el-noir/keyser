@@ -9,6 +9,31 @@ packages/cli/bin/ah          # the first run asks for a provider, a key and a de
 
 Start with the [quickstart](docs/quickstart.md).
 
+## What it looks like
+
+A session: your message, each thing the agent did as a card with its diff or output, then its reply. The footer shows
+the model, how often it asks, the sandbox, the folder and what has been used.
+
+![A session](docs/images/session.png)
+
+Before a command runs where no sandbox can hold it, the agent asks. One key answers, and "always allow" stops it
+asking about that command again.
+
+![The permission question](docs/images/permission-question.png)
+
+`/permissions` turns asking on or off, for one session or as your default.
+
+![The permissions screen](docs/images/permissions.png)
+
+The first run is three choices with the arrow keys, then the welcome card.
+
+![First-time setup](docs/images/setup.png)
+
+![The welcome card](docs/images/welcome.png)
+
+The pictures are the program's real output with a stand-in model behind it. Colours follow your terminal's own
+palette. [The session](docs/session.md) describes every key and command.
+
 ## Layout
 
 | Folder | What it holds |
