@@ -3,6 +3,8 @@ import { commandPrefix, isAllowed, modeChoices, needsApproval, nextMode } from "
 import { Footer, shortPath } from "../src/footer.ts";
 import { welcome } from "../src/welcome.ts";
 import { recap, runTui, usageLine } from "../src/app.ts";
+import { BACK, Wizard, rail } from "../src/wizard.ts";
+import { setMotion } from "../src/motion.ts";
 import type { Terminal } from "@earendil-works/pi-tui";
 import type { TuiHost } from "../src/host.ts";
 import { COMMANDS, parseCommand } from "../src/slash.ts";
@@ -563,4 +565,51 @@ test("the travelling light keeps the line's text and is still when motion is off
     expect(fade(line, "ok", 0, 900, 100)).not.toBe(fade(line, "ok", 0, 900, 5000));
   }
   setMotion(false);
+});
+
+test("the setup rail names every step when there is room, and shortens itself when there is not", () => {
+  setMotion(false, {}, "linux");
+  const steps = ["Provider", "Sign in", "Model", "Effort", "Permissions", "First task"];
+  const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+  expect(strip(rail(steps, 2, 100))).toBe("● Provider ── ● Sign in ── ◉ Model ── ○ Effort ── ○ Permissions ── ○ First task");
+  expect(strip(rail(steps, 2, 50))).toBe("● ● ◉ ○ ○ ○  step 3 of 6 · Model");
+  expect(strip(rail(steps, 2, 24))).toBe("● ● ◉ ○ ○ ○  step 3 of 6");
+  // The classic Windows console gets marks its font has.
+  setMotion(false, {}, "win32");
+  expect(strip(rail(steps, 1, 50))).toBe("* > o o o o  step 2 of 6 · Sign in");
+  setMotion(false, {}, "linux");
+});
+
+test("setup is one screen: answers stay above the question, and going back takes the last answer away", async () => {
+  setMotion(false, {}, "linux");
+  const t = fakeTerminal();
+  const w = new Wizard(["Provider", "Model", "First task"], "A minute of setup.", () => t.terminal);
+  const first = w.pick("Which provider?", [{ value: "a", label: "alpha" }, { value: "b", label: "beta" }], { back: false });
+  await settle();
+  expect(t.drawn()).toContain("Which provider?");
+  // The first step has nowhere to go back to, and says so by leaving the hint out.
+  expect(t.drawn()).not.toContain("← back");
+  t.type("\x1b[B");
+  t.type("\r");
+  expect(await first).toBe("b");
+  w.answer("beta");
+  w.go(1);
+  const second = w.pick("Which model?", [{ value: "m", label: "model-m" }], { error: { what: "The key was refused.", fix: "Paste it again." } });
+  await settle();
+  expect(t.drawn()).toContain("Paste it again.");
+  t.type("\x1b[D");
+  expect(await second).toBe(BACK);
+  w.go(0);
+  expect(w.answers).toEqual([]);
+  // A typed secret is never drawn.
+  w.go(1);
+  const key = w.type("Paste your key", { secret: true });
+  await settle();
+  t.type("sk-very-secret");
+  await settle();
+  t.type("\r");
+  expect(await key).toBe("sk-very-secret");
+  expect(t.drawn()).not.toContain("sk-very-secret");
+  expect(t.drawn()).toContain("14 characters");
+  w.finish(["done"]);
 });

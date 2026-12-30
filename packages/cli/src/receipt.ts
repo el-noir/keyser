@@ -184,7 +184,7 @@ const short = (command: string, max = 90) => {
 
 const fileLine = (f: ReceiptFile) => `${f.status === "new" ? "+" : f.status === "removed" ? "-" : "~"} ${f.path}${f.added || f.removed ? `  (+${f.added ?? 0} -${f.removed ?? 0})` : ""}`;
 
-const usage = (r: Receipt) => `${r.costUsd === null ? "cost unknown" : `$${r.costUsd.toFixed(4)}`} · ${r.steps} step${r.steps === 1 ? "" : "s"} · ${r.seconds}s`;
+const usage = (r: Receipt) => `${r.costUsd === null ? "" : `$${r.costUsd.toFixed(4)} · `}${r.steps} step${r.steps === 1 ? "" : "s"} · ${r.seconds}s`;
 
 /** The receipt as rows of label and text, for a terminal. */
 export function receiptRows(r: Receipt): { label: string; lines: string[] }[] {

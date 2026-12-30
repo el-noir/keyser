@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- First-time setup is one screen with a rail of steps, a way back from every step, a key that is checked before
+  it is saved, failures explained by what to do next, and a first task to start on.
 - Windows: commands now run with a write-restricted token, so they can write only in the project folder and
   their own temp folder. This is used when commands run in PowerShell; with Git Bash, turn it on with
   `keyser config set sandbox on`. The network is not blocked there.

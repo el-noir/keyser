@@ -109,3 +109,6 @@ export function fade(line: string, tone: keyof typeof TONES, born: number, ms: n
 
 /** The block that follows text while it is still being written. Nothing when motion is off. */
 export const caret = (now: number = Date.now()): string => (on ? (Math.floor(now / 400) % 2 ? " ▍" : " ▏") : "");
+
+/** A mark for terminals that can draw it, and its stand-in for the classic Windows console, whose font lacks many. */
+export const glyph = (fancy: string, plain: string): string => (plainGlyphs ? plain : fancy);
