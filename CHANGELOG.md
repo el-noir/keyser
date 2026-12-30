@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Windows: commands now run with a write-restricted token, so they can write only in the project folder and
+  their own temp folder. This is used when commands run in PowerShell; with Git Bash, turn it on with
+  `keyser config set sandbox on`. The network is not blocked there.
 - `keyser best` tries a task several ways side by side, each in its own copy of the folder, and keeps the
   attempt with the strongest proof.
 - A budget for each task: `keyser config set budget`, `--budget` and `/budget`. The agent is told to wrap up
