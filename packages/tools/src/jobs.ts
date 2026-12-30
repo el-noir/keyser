@@ -1,0 +1,185 @@
+// Background jobs: commands that keep running after the call that started them, such as a dev server. Each job
+// writes to its own log file, and the `job` tool reads what is new, waits for more, or stops it.
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { closeSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { commandArgv, commandEnv, type JobStarter } from "@agent-harness/core/tools/bash.ts";
+import { ToolError, type Tool } from "@agent-harness/core/tools/types.ts";
+
+const WINDOWS = process.platform === "win32";
+const MAX_JOBS = 8;
+const MAX_WAIT_SEC = 120;
+
+interface Job {
+  id: string;
+  command: string;
+  child: ChildProcess;
+  log: string;
+  /** How much of the log the model has already been shown. */
+  shown: number;
+  startedAt: number;
+  exit?: { code: number | null; signal: string | null };
+  stopped?: boolean;
+}
+
+export class JobManager implements JobStarter {
+  private jobs = new Map<string, Job>();
+  private n = 0;
+
+  /** `dir` is where the log files go. `cap` is the most characters of output one read returns. */
+  constructor(private dir: string, private cap = 12_000) {}
+
+  start(command: string, opts: Parameters<JobStarter["start"]>[1]): string {
+    const running = [...this.jobs.values()].filter((j) => !j.exit);
+    if (running.length >= MAX_JOBS) throw new ToolError(`${MAX_JOBS} background jobs are already running: ${running.map((j) => j.id).join(", ")}. Stop one with the job tool first.`);
+    mkdirSync(this.dir, { recursive: true });
+    const id = `job${++this.n}`;
+    const log = join(this.dir, `${id}.log`);
+    const out = openSync(log, "w");
+    const argv = commandArgv(command, opts.sandbox, opts.shell);
+    let child: ChildProcess;
+    try {
+      // Own process group, so stopping the job stops everything it started. Windows walks the tree with taskkill instead.
+      child = spawn(argv[0]!, argv.slice(1), { cwd: opts.cwd, detached: !WINDOWS, windowsHide: true, stdio: ["ignore", out, out], env: commandEnv() });
+    } finally {
+      closeSync(out);
+    }
+    const job: Job = { id, command, child, log, shown: 0, startedAt: Date.now() };
+    child.on("exit", (code, signal) => { job.exit = { code, signal }; });
+    child.on("error", (err) => { job.exit ??= { code: -1, signal: err.message }; });
+    this.jobs.set(id, job);
+    return `Started in the background as ${id}. It keeps running after this call. Read its output with job (id="${id}", action="output"; add wait_sec to wait for it to print or finish), and stop it with action="stop".`;
+  }
+
+  private get(id: string): Job {
+    const job = this.jobs.get(id);
+    if (!job) throw new ToolError(this.jobs.size ? `There is no job "${id}". Jobs: ${[...this.jobs.keys()].join(", ")}.` : `There is no job "${id}". No background job has been started; start one with bash and background=true.`);
+    return job;
+  }
+
+  private status(job: Job): string {
+    if (!job.exit) return `running for ${Math.round((Date.now() - job.startedAt) / 1000)}s`;
+    if (job.stopped) return "stopped";
+    return job.exit.code === null ? `killed by ${job.exit.signal}` : `exited with code ${job.exit.code}`;
+  }
+
+  private size(job: Job): number {
+    try {
+      return statSync(job.log).size;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** What the job printed since the last read. Waits up to `waitSec` for new output or for the job to end. */
+  async output(id: string, waitSec = 0, signal?: AbortSignal): Promise<string> {
+    const job = this.get(id);
+    const deadline = Date.now() + Math.min(MAX_WAIT_SEC, Math.max(0, waitSec)) * 1000;
+    while (!job.exit && this.size(job) <= job.shown && Date.now() < deadline && !signal?.aborted) await new Promise((r) => setTimeout(r, 150));
+    // The exit event can arrive a moment before the last bytes reach the file.
+    if (job.exit) await new Promise((r) => setTimeout(r, 50));
+    const size = this.size(job);
+    let text = "";
+    let skipped = 0;
+    if (size > job.shown) {
+      // Only the newest part of a flood is worth the model's attention; the file has the rest.
+      const from = Math.max(job.shown, size - this.cap);
+      skipped = from - job.shown;
+      const buf = Buffer.alloc(size - from);
+      const fd = openSync(job.log, "r");
+      try {
+        readSync(fd, buf, 0, buf.length, from);
+      } finally {
+        closeSync(fd);
+      }
+      text = buf.toString("utf8").replaceAll("\r\n", "\n");
+      job.shown = size;
+    }
+    const head = `[${job.id}: ${this.status(job)}]`;
+    const note = skipped ? `[... ${skipped} earlier bytes skipped. Full log: ${job.log} ...]\n` : "";
+    return `${head}\n${note}${text.trimEnd() || (job.exit ? "(no more output)" : "(no new output yet)")}`;
+  }
+
+  async stop(id: string): Promise<string> {
+    const job = this.get(id);
+    if (job.exit) return `${job.id} had already ended (${this.status(job)}).`;
+    job.stopped = true;
+    this.kill(job);
+    for (let i = 0; i < 40 && !job.exit; i++) await new Promise((r) => setTimeout(r, 100));
+    return job.exit ? `Stopped ${job.id}.` : `Asked ${job.id} to stop, but it has not ended yet.`;
+  }
+
+  list(): string {
+    if (!this.jobs.size) return "No background jobs.";
+    return [...this.jobs.values()].map((j) => `${j.id}  ${this.status(j)}  ${j.command.replace(/\s+/g, " ").slice(0, 100)}`).join("\n");
+  }
+
+  private kill(job: Job): void {
+    const pid = job.child.pid;
+    if (!pid) return;
+    try {
+      if (WINDOWS) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      else process.kill(-pid, "SIGTERM");
+    } catch {
+      // Already gone.
+    }
+    if (!WINDOWS) {
+      setTimeout(() => {
+        try {
+          if (!job.exit) process.kill(-pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }, 2000).unref();
+    }
+  }
+
+  /** Stops every job at once, for when the session ends. Nothing started here may outlive it. */
+  stopAll(): void {
+    for (const job of this.jobs.values()) {
+      if (job.exit) continue;
+      job.stopped = true;
+      const pid = job.child.pid;
+      if (!pid) continue;
+      try {
+        if (WINDOWS) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+        else process.kill(-pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+
+  get running(): number {
+    return [...this.jobs.values()].filter((j) => !j.exit).length;
+  }
+}
+
+export function jobTool(jobs: JobManager): Tool {
+  return {
+    // Reading a job's output changes nothing, but stopping one does, so calls run one at a time.
+    readOnly: false,
+    asks: false,
+    spec: {
+      name: "job",
+      description: 'Follow or stop a background job started by bash with background=true. action "output" returns what it printed since your last look and whether it is still running; "stop" ends it; "list" shows every job.',
+      schema: {
+        type: "object",
+        properties: {
+          action: { type: "string", description: '"output", "stop" or "list"' },
+          id: { type: "string", description: "The job id, such as job1. Not needed for list" },
+          wait_sec: { type: "integer", description: `With output: wait up to this many seconds for new output or for the job to end. Max ${MAX_WAIT_SEC}` },
+        },
+        required: ["action"],
+        additionalProperties: false,
+      },
+    },
+    async run(input, ctx) {
+      const action = String(input.action);
+      if (action === "list") return jobs.list();
+      if (action !== "output" && action !== "stop") throw new ToolError('action must be "output", "stop" or "list".');
+      if (!input.id) throw new ToolError(`Give the job id. ${jobs.list()}`);
+      return action === "stop" ? jobs.stop(String(input.id)) : jobs.output(String(input.id), Number(input.wait_sec ?? 0), ctx.signal);
+    },
+  };
+}

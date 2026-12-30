@@ -25,6 +25,7 @@ export interface HostSession {
     onToolResult: (result: ToolResult) => void;
     approve?: (call: ToolCall) => Promise<true | string>;
     onGate?: (verdict: GateVerdict | "checking") => void;
+    ask?: (question: string, options: string[]) => Promise<string | undefined>;
   };
   withInstructions: (task: string) => string;
 }

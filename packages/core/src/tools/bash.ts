@@ -32,10 +32,17 @@ const PIPE_GRACE_MS = 300;
 
 const WINDOWS = process.platform === "win32";
 
+/** What every command is started with: no pager, no prompts, no colour codes. */
+export const commandEnv = (): Record<string, string | undefined> => ({ ...process.env, CI: "1", TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", DEBIAN_FRONTEND: "noninteractive" });
+
+/** The program and arguments that run one command line, inside the sandbox when there is one. */
+export function commandArgv(command: string, sandbox?: Sandbox, shell: Shell = defaultShell()): string[] {
+  return sandbox?.enabled && sandbox.backend !== "none" ? wrapCommand(sandbox, command) : shellArgv(shell, command);
+}
+
 /** Runs a shell command. */
 export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
-  const wrapped = opts.sandbox?.enabled && opts.sandbox.backend !== "none";
-  return execArgv(wrapped ? wrapCommand(opts.sandbox!, command) : shellArgv(opts.shell ?? defaultShell(), command), opts);
+  return execArgv(commandArgv(command, opts.sandbox, opts.shell), opts);
 }
 
 /** Runs a program directly, with no shell in between. */
@@ -49,7 +56,7 @@ export function execArgv(argv: string[], opts: ExecOptions): Promise<ExecResult>
       detached: !WINDOWS,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, CI: "1", TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", DEBIAN_FRONTEND: "noninteractive" },
+      env: commandEnv(),
     });
 
     const half = Math.floor(opts.cap / 2);
@@ -129,32 +136,41 @@ export function execArgv(argv: string[], opts: ExecOptions): Promise<ExecResult>
 
 const NOTES = "No stdin: use non-interactive flags. Each call is a fresh shell. Commands are killed at the timeout;";
 
-function describe(shell: Shell): string {
+function describe(shell: Shell, jobs: boolean): string {
+  const servers = jobs ? "start servers and other long-lived programs with background=true, then follow them with the job tool." : undefined;
   if (shell.kind === "powershell") {
-    return `Run a PowerShell command in the working directory. This machine is Windows without bash, so write PowerShell, not bash. ${NOTES} start long-lived servers in the background with Start-Process.`;
+    return `Run a PowerShell command in the working directory. This machine is Windows without bash, so write PowerShell, not bash. ${NOTES} ${servers ?? "start long-lived servers in the background with Start-Process."}`;
   }
   const windows = WINDOWS ? " This is Git Bash on Windows: write paths with forward slashes, and Windows programs are available." : "";
-  return `Run a bash command in the working directory.${windows} ${NOTES} start long-lived servers in the background with \`nohup ... > log 2>&1 &\`.`;
+  return `Run a bash command in the working directory.${windows} ${NOTES} ${servers ?? "start long-lived servers in the background with \`nohup ... > log 2>&1 &\`."}`;
+}
+
+/** Starts commands that outlive the call that started them. The session supplies one; without it `bash` only runs to completion. */
+export interface JobStarter {
+  /** Returns what the model is told: the job's id and how to follow it. */
+  start(command: string, opts: { cwd: string; sandbox?: Sandbox; shell: Shell }): string;
 }
 
 /** The command tool for one shell. Its name stays `bash` on every platform, so profiles and traces compare. */
-export function shellTool(shell: Shell): Tool {
+export function shellTool(shell: Shell, jobs?: JobStarter): Tool {
   return {
   readOnly: false,
   spec: {
     name: "bash",
-    description: describe(shell),
+    description: describe(shell, Boolean(jobs)),
     schema: {
       type: "object",
       properties: {
         command: { type: "string", description: "The command to run" },
         timeout_sec: { type: "integer", description: "Timeout in seconds. Raise it for slow builds and test suites" },
+        ...(jobs ? { background: { type: "boolean" as const, description: "Start the command and return at once with a job id, for servers and watchers" } } : {}),
       },
       required: ["command"],
       additionalProperties: false,
     },
   },
   async run(input, ctx) {
+    if (jobs && input.background === true) return jobs.start(String(input.command), { cwd: ctx.cwd, sandbox: ctx.sandbox, shell });
     const { bashTimeoutSec, bashMaxTimeoutSec, toolOutputCap } = ctx.profile;
     const timeoutSec = Math.min(bashMaxTimeoutSec, Math.max(1, Number(input.timeout_sec ?? bashTimeoutSec)));
     const r = await exec(String(input.command), { cwd: ctx.cwd, timeoutMs: timeoutSec * 1000, cap: toolOutputCap - 300, spillDir: ctx.spillDir, sandbox: ctx.sandbox, shell, signal: ctx.signal });

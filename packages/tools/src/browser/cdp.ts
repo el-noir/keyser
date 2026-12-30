@@ -4,7 +4,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, win32 } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 type Env = Record<string, string | undefined>;
 
@@ -21,7 +21,7 @@ export function browserCandidates(platform: string = process.platform, env: Env 
   }
   const names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable", "brave-browser"];
   const dirs = (env.PATH ?? "").split(":").filter(Boolean);
-  return [...named, ...names.flatMap((name) => dirs.map((dir) => join(dir, name))), "/opt/pw-browsers/chromium"];
+  return [...named, ...names.flatMap((name) => dirs.map((dir) => posix.join(dir, name))), "/opt/pw-browsers/chromium"];
 }
 
 export function findBrowser(platform: string = process.platform, env: Env = process.env, exists: (path: string) => boolean = existsSync): string | undefined {

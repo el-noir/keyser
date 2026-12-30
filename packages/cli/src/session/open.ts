@@ -12,6 +12,8 @@ import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
 import { createSandbox, describeSandbox, type SandboxMode } from "@agent-harness/core/sandbox.ts";
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
+import { JobManager } from "@agent-harness/tools/jobs.ts";
+import type { TodoItem } from "@agent-harness/tools/todo.ts";
 import { sessionTools } from "./tools.ts";
 import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
 import { zeroUsage, type Message, type ToolCall, type ToolResult } from "@agent-harness/core/types.ts";
@@ -47,6 +49,10 @@ export interface SessionUi {
   onGate?: (verdict: GateVerdict | "checking") => void;
   /** Asked before a call that changes something. Absent means every call runs. */
   approve?: (call: ToolCall) => Promise<true | string>;
+  /** Puts the agent's question to the user. Resolves with the answer, or undefined when they close it. */
+  ask?: (question: string, options: string[]) => Promise<string | undefined>;
+  /** Called with the agent's task list each time it changes. */
+  onTodos?: (items: TodoItem[]) => void;
 }
 
 export interface Session {
@@ -91,7 +97,7 @@ export interface Session {
 }
 
 /** Parses the flags, builds the agent, and hands it to `use`. A failure anywhere still leaves an error summary in the trace directory. */
-export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean } = {}): Promise<number> {
+export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean; interactive?: boolean } = {}): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -144,6 +150,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const check = values.check ?? settings.values.check;
   const gateOn = !values["no-gate"] && (Boolean(check) || values.gate);
   const web = !values["no-web"] && settings.values.web !== "off";
+  // The model gets a way to ask the user only where the full interface will be there to show the question.
+  const canAsk = Boolean(opts.interactive) && !values.plain && !values.quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
   const numberFlag = (name: "max-turns" | "max-cost") => {
     if (values[name] === undefined) return undefined;
     const n = Number(values[name]);
@@ -154,6 +162,10 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const maxCostUsd = numberFlag("max-cost");
   const newTraceDir = () => join(homeDir(), "traces", new Date().toISOString().replace(/[:.]/g, "-"));
   const firstTraceDir = resolve(values["trace-dir"] ?? newTraceDir());
+
+  // Background jobs belong to this process: they are stopped when it ends, however it ends.
+  const jobs = new JobManager(join(firstTraceDir, "jobs"));
+  process.on("exit", () => jobs.stopAll());
 
   const abort = new AbortController();
   let interrupts = 0;
@@ -231,7 +243,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         profile: target.profile,
         model,
         system: buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)),
-        tools: toolsFor(target.profile, sessionTools({ web, target, creds, onWeb: () => { if (live) live.webSeen = true; } })),
+        tools: toolsFor(target.profile, sessionTools({
+          web, target, creds, jobs,
+          onWeb: () => { if (live) live.webSeen = true; },
+          onTodos: (items) => ui.onTodos?.(items),
+          ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
+        })),
         cwd,
         spillDir: join(traceDir, "outputs"),
         sandbox: sandbox.enabled ? sandbox : undefined,
@@ -299,8 +316,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       session.ownRules = next.ownRules;
       session.model = model ?? session.model;
       session.traceDir = traceDir;
-      // A new conversation has read nothing yet; a continued one may have.
-      if (!messages) session.webSeen = false;
+      // A new conversation has read nothing yet and started nothing; a continued one may have.
+      if (!messages) {
+        session.webSeen = false;
+        jobs.stopAll();
+      }
     },
   };
   live = session;
