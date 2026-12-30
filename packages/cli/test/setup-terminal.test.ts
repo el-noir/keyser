@@ -11,7 +11,7 @@ test.skipIf(process.platform === "win32")("setup keeps running after a provider 
   let out = "";
   const options = {
     cwd: home,
-    env: childEnv(home, { AH_HOME: home, TERM: "xterm-256color" }),
+    env: childEnv(home, { KEYSER_HOME: home, TERM: "xterm-256color" }),
     terminal: { cols: 100, rows: 40, data: (_terminal: unknown, chunk: Uint8Array) => { out += Buffer.from(chunk).toString(); } },
   };
   const proc = Bun.spawn([...ahArgv(join(import.meta.dir, "..", "bin")), "setup"], options as never) as unknown as { terminal: { write(s: string): void }; exitCode: number | null; kill(): void };

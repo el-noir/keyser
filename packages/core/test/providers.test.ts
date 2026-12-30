@@ -243,7 +243,7 @@ test("Claude with no key at all says how to save one, not the SDK's list of cred
   try {
     const p = new AnthropicProvider("claude-opus-5-6", loadBuiltinProfiles().find((x) => x.id === "claude-opus")!, { baseUrl: "http://127.0.0.1:1" });
     const failure = await p.complete({ system: "s", tools: [], messages: [{ role: "user", text: "hi" }] }, {}).then(() => undefined, (e: Error) => e.message);
-    expect(failure).toBe("No Anthropic API key was found. Save one with `ah login anthropic`, or set ANTHROPIC_API_KEY.");
+    expect(failure).toBe("No Anthropic API key was found. Save one with `keyser login anthropic`, or set ANTHROPIC_API_KEY.");
   } finally {
     names.forEach((name, i) => { if (saved[i] !== undefined) process.env[name] = saved[i]; });
   }

@@ -51,10 +51,10 @@ async function main(argv: string[]): Promise<number> {
   const command = argv[0];
   const rest = argv.slice(1);
   if (command === "--version" || command === "-v" || command === "version") {
-    process.stdout.write(`ah ${pkg.version}\n`);
+    process.stdout.write(`keyser ${pkg.version}\n`);
     return 0;
   }
-  // Help works after a command too (`ah run --help`); the rig reads it to see which flags this version has.
+  // Help works after a command too (`keyser run --help`); the rig reads it to see which flags this version has.
   if (command === "help" || argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(USAGE);
     return 0;
@@ -90,11 +90,11 @@ async function main(argv: string[]): Promise<number> {
     case "skills":
       return skills();
   }
-  // No command: `ah -p "..."` answers once, anything else opens a session, with the words as its first message.
+  // No command: `keyser -p "..."` answers once, anything else opens a session, with the words as its first message.
   if (argv.some((arg) => HEADLESS_FLAGS.includes(arg))) return run(argv);
   // One word that is nearly a command is far more likely a slip than a message for the agent.
   const meant = argv.length === 1 ? nearCommand(argv[0]!) : undefined;
-  if (meant) throw new UsageError(`There is no command "${argv[0]}". Did you mean \`ah ${meant}\`? To send the word to the agent as a message, run: ah chat ${argv[0]}`);
+  if (meant) throw new UsageError(`There is no command "${argv[0]}". Did you mean \`keyser ${meant}\`? To send the word to the agent as a message, run: keyser chat ${argv[0]}`);
   // On a first run in a terminal, set up before opening the session.
   if (interactive() && !argv.includes("--model") && !loadSettings(process.cwd()).values.model) {
     const code = await setup();
@@ -112,8 +112,8 @@ if (import.meta.main) {
       // The argument parser's own wording goes on about positional arguments; say which flag, and the one it resembles.
       const unknown = (e as { code?: string })?.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'(-[^']*)'/.exec(message)?.[1]?.split("=")[0] : undefined;
       if (unknown) message = `There is no option ${unknown}.${nearFlag(unknown) ? ` Did you mean ${nearFlag(unknown)}?` : ""}`;
-      process.stderr.write(`ah: ${message}\n`);
-      if (e instanceof UsageError || (e as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")) process.stderr.write("\nRun `ah --help` for the commands and flags.\n");
+      process.stderr.write(`keyser: ${message}\n`);
+      if (e instanceof UsageError || (e as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")) process.stderr.write("\nRun `keyser --help` for the commands and flags.\n");
       process.exit(2);
     },
   );

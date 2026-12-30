@@ -3,7 +3,7 @@
 # with a fixed edit so the rig's adapter, verifier and report can be tested.
 set -e
 if [ "$1" = "--version" ]; then echo "fake-core 0.0.0"; exit 0; fi
-[ "$1" = "run" ] || { echo "usage: ah run --prompt-file F --model M --trace-dir D" >&2; exit 2; }
+[ "$1" = "run" ] || { echo "usage: keyser run --prompt-file F --model M --trace-dir D" >&2; exit 2; }
 shift
 while [ $# -gt 0 ]; do
   case "$1" in

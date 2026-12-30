@@ -22,19 +22,19 @@ const call = (id: string, name: string, args: unknown) => [
 ];
 const say = (text: string) => [data({ choices: [{ delta: { content: text }, finish_reason: "stop" }] }), data({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } })];
 
-async function ah(args: string[], cwd: string, env: Record<string, string> = {}) {
+async function keyser(args: string[], cwd: string, env: Record<string, string> = {}) {
   const proc = Bun.spawn([...AH, ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: childEnv(cwd, env) });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { stdout, stderr, code };
 }
 const toolNames = (body: Record<string, unknown>) => (body.tools as { function: { name: string } }[]).map((t) => t.function.name);
 
-test("ah run reads a web page the model asks for and hands the text back", async () => {
+test("keyser run reads a web page the model asks for and hands the text back", async () => {
   const cwd = tmp();
   site = Bun.serve({ port: 0, fetch: () => new Response("<html><title>Notes</title><body><h1>Release 9</h1><p>Use the new flag.</p></body></html>", { headers: { "content-type": "text/html" } }) });
   const url = `http://127.0.0.1:${site.port}/notes`;
   server = sseServer([call("c1", "web_fetch", { url }), say("Release 9 adds a flag.")]);
-  const r = await ah(["run", "-p", "what changed?", "--model", "openai/fake-model", "--base-url", server.url, "--trace-dir", join(cwd, "t")], cwd);
+  const r = await keyser(["run", "-p", "what changed?", "--model", "openai/fake-model", "--base-url", server.url, "--trace-dir", join(cwd, "t")], cwd);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("Release 9 adds a flag.\n");
   expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", "web_search", "web_fetch", ...BROWSER, "todo", "task"]);
@@ -46,10 +46,10 @@ test("ah run reads a web page the model asks for and hands the text back", async
 test("--no-web and the web setting keep the agent off the web", async () => {
   const cwd = tmp();
   server = sseServer([say("ok"), say("ok")]);
-  await ah(["run", "-p", "hi", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd);
+  await keyser(["run", "-p", "hi", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd);
   expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo", "task"]);
-  await ah(["config", "set", "web", "off"], cwd, { AH_HOME: join(cwd, "home") });
-  await ah(["run", "-p", "hi", "--model", "openai/fake-model", "--base-url", server.url], cwd, { AH_HOME: join(cwd, "home") });
+  await keyser(["config", "set", "web", "off"], cwd, { KEYSER_HOME: join(cwd, "home") });
+  await keyser(["run", "-p", "hi", "--model", "openai/fake-model", "--base-url", server.url], cwd, { KEYSER_HOME: join(cwd, "home") });
   expect(toolNames(server.bodies[1]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo", "task"]);
 }, 30_000);
 
@@ -57,16 +57,16 @@ test("a project file may turn the web off but not on", () => {
   const home = tmp();
   const project = tmp();
   Bun.spawnSync(["git", "init", "-q"], { cwd: project });
-  const env = { AH_HOME: home };
+  const env = { KEYSER_HOME: home };
   writeFileSync(join(home, "config.json"), JSON.stringify({ web: "off" }));
-  mkdirSync(join(project, ".ah"), { recursive: true });
-  writeFileSync(join(project, ".ah", "config.json"), JSON.stringify({ web: "on" }));
+  mkdirSync(join(project, ".keyser"), { recursive: true });
+  writeFileSync(join(project, ".keyser", "config.json"), JSON.stringify({ web: "on" }));
   expect(loadSettings(project, env).values.web).toBe("off");
 });
 
 test("search uses a saved key first, the environment before that, and always ends with the keyless page", () => {
   const home = tmp();
-  const env: Record<string, string> = { AH_HOME: home };
+  const env: Record<string, string> = { KEYSER_HOME: home };
   expect(searchSources(undefined, undefined, env).map((s) => s.name)).toEqual(["DuckDuckGo (no key)"]);
   saveKey("search:tavily", "saved-key", env);
   expect(keyedSearch(env)).toEqual([{ service: "tavily", key: "saved-key", from: "saved" }]);
@@ -76,7 +76,7 @@ test("search uses a saved key first, the environment before that, and always end
   const anthropic = { entry: { wire: "anthropic" as const, keyEnv: "ANTHROPIC_API_KEY" }, model: "claude-x" };
   expect(searchSources(anthropic, { apiKey: "k", source: "environment" }, env).map((s) => s.name)).toEqual(["Brave Search", "Tavily", "Claude web search", "DuckDuckGo (no key)"]);
   // A plan sign-in is not an API key, so Claude's own search is left out.
-  expect(searchSources({ entry: { wire: "anthropic" as const, auth: "claude" as const }, model: "claude-x" }, { source: "sign-in" }, { AH_HOME: home }).map((s) => s.name)).toEqual(["Tavily", "DuckDuckGo (no key)"]);
+  expect(searchSources({ entry: { wire: "anthropic" as const, auth: "claude" as const }, model: "claude-x" }, { source: "sign-in" }, { KEYSER_HOME: home }).map((s) => s.name)).toEqual(["Tavily", "DuckDuckGo (no key)"]);
 });
 
 test("with the web off the session offers no web tools", () => {
@@ -88,29 +88,29 @@ test("with the web off the session offers no web tools", () => {
 });
 
 test("allowed sites are saved lower-cased, once each", () => {
-  const env = { AH_HOME: tmp() };
+  const env = { KEYSER_HOME: tmp() };
   saveAllowedSites(["Docs.Python.org", "docs.python.org", "bun.sh"], env);
   expect(loadAllowedSites(env)).toEqual(["bun.sh", "docs.python.org"]);
 });
 
-test("ah login search saves a key read from input, and ah providers shows where search comes from", async () => {
+test("keyser login search saves a key read from input, and keyser providers shows where search comes from", async () => {
   const home = tmp();
-  const proc = Bun.spawn([...AH, "login", "search", "brave"], { cwd: home, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { AH_HOME: home }) });
+  const proc = Bun.spawn([...AH, "login", "search", "brave"], { cwd: home, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { KEYSER_HOME: home }) });
   proc.stdin.write("my-brave-key\n");
   proc.stdin.end();
   expect(await proc.exited).toBe(0);
-  expect(keyedSearch({ AH_HOME: home })).toEqual([{ service: "brave", key: "my-brave-key", from: "saved" }]);
-  expect((await ah(["providers"], home, { AH_HOME: home })).stdout).toMatch(/web search\s+Brave Search, key saved by ah login search/);
-  expect((await ah(["logout", "search"], home, { AH_HOME: home })).code).toBe(0);
-  expect(keyedSearch({ AH_HOME: home })).toEqual([]);
-  expect((await ah(["login", "search", "bing"], home, { AH_HOME: home })).stderr).toContain('no search service "bing"');
+  expect(keyedSearch({ KEYSER_HOME: home })).toEqual([{ service: "brave", key: "my-brave-key", from: "saved" }]);
+  expect((await keyser(["providers"], home, { KEYSER_HOME: home })).stdout).toMatch(/web search\s+Brave Search, key saved by keyser login search/);
+  expect((await keyser(["logout", "search"], home, { KEYSER_HOME: home })).code).toBe(0);
+  expect(keyedSearch({ KEYSER_HOME: home })).toEqual([]);
+  expect((await keyser(["login", "search", "bing"], home, { KEYSER_HOME: home })).stderr).toContain('no search service "bing"');
 }, 30_000);
 
-test("ah run starts a command in the background, reads it with job, and leaves nothing running", async () => {
+test("keyser run starts a command in the background, reads it with job, and leaves nothing running", async () => {
   const cwd = tmp();
   const command = `bun -e "console.log('pid ' + process.pid); setInterval(() => {}, 1000)"`;
   server = sseServer([call("c1", "bash", { command, background: true }), call("c2", "job", { action: "output", id: "job1", wait_sec: 20 }), call("c3", "todo", { items: "[x] Start it" }), say("It is up.")]);
-  const r = await ah(["run", "-p", "start the server", "--model", "openai/fake-model", "--base-url", server.url, "--sandbox", "off", "--trace-dir", join(cwd, "t")], cwd);
+  const r = await keyser(["run", "-p", "start the server", "--model", "openai/fake-model", "--base-url", server.url, "--sandbox", "off", "--trace-dir", join(cwd, "t")], cwd);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("It is up.\n");
   const results = (server.bodies[3]!.messages as { role: string; content: string }[]).filter((m) => m.role === "tool").map((m) => m.content);
@@ -125,17 +125,17 @@ test("ah run starts a command in the background, reads it with job, and leaves n
   expect(alive).toBe(false);
 }, 60_000);
 
-test.skipIf(!BROWSER.length)("ah run opens a local page in the browser, and sees what its script rendered", async () => {
+test.skipIf(!BROWSER.length)("keyser run opens a local page in the browser, and sees what its script rendered", async () => {
   const cwd = tmp();
   site = Bun.serve({ port: 0, fetch: () => new Response("<title>App</title><div id=root></div><script>document.getElementById('root').innerHTML = '<h1>Rendered by script</h1><button>Go</button>'</script>", { headers: { "content-type": "text/html" } }) });
   const url = `http://localhost:${site.port}/`;
   server = sseServer([call("c1", "browser", { action: "open", url }), say("It renders.")]);
-  // Chrome on Windows does not come up in the cut-down environment these tests give `ah`, so there it keeps the
-  // machine's own and only ah's folder moves.
+  // Chrome on Windows does not come up in the cut-down environment these tests give `keyser`, so there it keeps the
+  // machine's own and only keyser's folder moves.
   const machine = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
-  const env = process.platform === "win32" ? { ...machine, AH_HOME: join(cwd, "home") } : {};
+  const env = process.platform === "win32" ? { ...machine, KEYSER_HOME: join(cwd, "home") } : {};
   // Even with the web off, the app on this machine can be opened.
-  const r = await ah(["run", "-p", "check the app", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd, env);
+  const r = await keyser(["run", "-p", "check the app", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"], cwd, env);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("It renders.\n");
   const result = (server.bodies[1]!.messages as { role: string; content: string }[]).find((m) => m.role === "tool")!.content;

@@ -242,8 +242,8 @@ describe("shell choice", () => {
     expect(detectShell("win32", env, files("D:\\tools\\Git\\cmd\\git.exe", besideGit))).toEqual({ kind: "bash", path: besideGit });
     expect(detectShell("win32", env, files("C:\\Windows\\System32\\bash.exe"))).toEqual({ kind: "powershell", path: "powershell.exe" });
     expect(detectShell("win32", env, files("C:\\pw\\pwsh.exe"))).toEqual({ kind: "powershell", path: "C:\\pw\\pwsh.exe" });
-    expect(detectShell("win32", { ...env, AH_SHELL: "powershell" }, files(standard)).kind).toBe("powershell");
-    expect(detectShell("win32", { ...env, AH_SHELL: "E:\\msys\\bash.exe" }, files())).toEqual({ kind: "bash", path: "E:\\msys\\bash.exe" });
+    expect(detectShell("win32", { ...env, KEYSER_SHELL: "powershell" }, files(standard)).kind).toBe("powershell");
+    expect(detectShell("win32", { ...env, KEYSER_SHELL: "E:\\msys\\bash.exe" }, files())).toEqual({ kind: "bash", path: "E:\\msys\\bash.exe" });
   });
 
   test("PowerShell commands report failure and the tool says which shell it is", () => {
@@ -259,7 +259,7 @@ describe("shell choice", () => {
 describe.skipIf(process.platform !== "win32")("PowerShell on Windows", () => {
   const ps = () => {
     const s = setup();
-    const tool = shellTool(detectShell("win32", { ...process.env, AH_SHELL: "powershell" }));
+    const tool = shellTool(detectShell("win32", { ...process.env, KEYSER_SHELL: "powershell" }));
     const call = async (input: Record<string, unknown>) => (await executeCalls([{ id: "1", name: "bash", input }], [tool], s.ctx))[0]!;
     return { ...s, call };
   };

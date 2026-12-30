@@ -21,7 +21,7 @@ test("instructions come from the user's folder, then each folder from the projec
   expect(projectRoot(cwd)).toBe(repo);
   expect(projectInstructions(cwd, home)).toBe(
     [
-      '<project-instructions file="~/.ah/AGENTS.md">\nMine.\n</project-instructions>',
+      '<project-instructions file="~/.keyser/AGENTS.md">\nMine.\n</project-instructions>',
       '<project-instructions file="../../CLAUDE.md">\nRoot.\n</project-instructions>',
       '<project-instructions file="AGENTS.md">\nNearest.\n</project-instructions>',
     ].join("\n\n"),

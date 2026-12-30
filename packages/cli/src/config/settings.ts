@@ -87,7 +87,7 @@ function validate(data: Record<string, unknown>, where: string): Settings {
 
 export function loadSettings(cwd: string, env: Env = process.env): LoadedSettings {
   const userFile = userSettingsFile(env);
-  const projectDir = join(projectRoot(cwd), ".ah");
+  const projectDir = join(projectRoot(cwd), ".keyser");
   // In the home folder the two are the same place, and the user's file must keep its full say.
   const projectFiles = projectDir === homeDir(env) ? [] : [join(projectDir, "config.json"), join(projectDir, "config.local.json")];
   const loaded: LoadedSettings = { values: {}, sources: {}, warnings: [], files: [userFile, ...projectFiles] };
@@ -116,12 +116,12 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
     if (settings.lsp === "on") delete settings.lsp;
     // A check is a command that runs on your machine, so a repository you cloned must not be able to set one quietly.
     if (settings.check) {
-      loaded.warnings.push(`${file} sets a check command (${settings.check}), which is ignored: a project file may not make ah run commands. If you trust it, run: ah config set check "${settings.check}"`);
+      loaded.warnings.push(`${file} sets a check command (${settings.check}), which is ignored: a project file may not make keyser run commands. If you trust it, run: keyser config set check "${settings.check}"`);
       delete settings.check;
     }
     apply(settings, file);
   }
-  if (env.AH_MODEL) apply(validate({ model: env.AH_MODEL }, "AH_MODEL"), "AH_MODEL");
+  if (env.KEYSER_MODEL) apply(validate({ model: env.KEYSER_MODEL }, "KEYSER_MODEL"), "KEYSER_MODEL");
   return loaded;
 }
 

@@ -7,7 +7,7 @@ if exist "%bun%" goto run
 set "bun=bun"
 where /q bun
 if not errorlevel 1 goto run
-echo ah: Bun is not installed. Run: powershell -ExecutionPolicy Bypass -File "%root%\scripts\install.ps1" 1>&2
+echo keyser: Bun is not installed. Run: powershell -ExecutionPolicy Bypass -File "%root%\scripts\install.ps1" 1>&2
 exit /b 127
 :run
 "%bun%" "%root%\packages\cli\src\main.ts" %*

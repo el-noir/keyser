@@ -10,7 +10,7 @@ const SCOPE = "openid profile email offline_access resource.invoke chatgpt.token
 const PLAN_SCOPE = "chatgpt.tokens.use.direct";
 const RESOURCE = "https://api.openai.com/v1";
 const REGISTER_CLIENT = "dynamic_agent_client";
-const APP_NAME = "agent-harness";
+const APP_NAME = "keyser";
 const CALLBACK_PATH = "/auth/callback";
 const DEFAULT_PORT = 1455;
 /** Refresh this long before the access token expires. */
@@ -28,7 +28,7 @@ export interface Session {
   tokens?: { access: string; refresh: string; idToken: string; expiresAt: number; scope: string; sub: string; email?: string };
 }
 
-const issuer = (env: Env) => (env.AH_CHATGPT_ISSUER ?? "https://auth.openai.com").replace(/\/$/, "");
+const issuer = (env: Env) => (env.KEYSER_CHATGPT_ISSUER ?? "https://auth.openai.com").replace(/\/$/, "");
 const sessionFile = (env: Env) => join(homeDir(env), "chatgpt.json");
 
 export function loadSession(env: Env = process.env): Session {
@@ -173,7 +173,7 @@ async function authorize(opts: LoginOptions, env: Env, session: Session, attempt
   // The listener is up before the browser opens. The redirect must name 127.0.0.1, never localhost.
   let server;
   try {
-    server = Bun.serve({ hostname: "127.0.0.1", port: Number(env.AH_CHATGPT_PORT ?? DEFAULT_PORT), fetch: handler });
+    server = Bun.serve({ hostname: "127.0.0.1", port: Number(env.KEYSER_CHATGPT_PORT ?? DEFAULT_PORT), fetch: handler });
   } catch {
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handler });
   }
@@ -267,7 +267,7 @@ async function withLock<T>(env: Env, fn: () => Promise<T>): Promise<T> {
 /** A valid access token for the signed-in account, refreshed when it is close to expiry. */
 export async function accessToken(env: Env = process.env): Promise<string> {
   let session = loadSession(env);
-  const signIn = "Run `ah login chatgpt`.";
+  const signIn = "Run `keyser login chatgpt`.";
   if (!session.tokens || !session.clientId) throw new Error(`Not signed in to ChatGPT. ${signIn}`);
   if (!planUsageGranted(session)) throw new Error(`This ChatGPT sign-in did not approve plan usage. ${signIn} and allow it, or use an API key.`);
   if (session.tokens.expiresAt - Date.now() > REFRESH_MARGIN_MS) return session.tokens.access;

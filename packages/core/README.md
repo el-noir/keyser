@@ -2,7 +2,7 @@
 
 The engine: a small loop, five tools, and per-model behaviour kept in data files. Tools beyond those five, such as
 web search and background jobs, live in [`../tools`](../tools) and are named in the same profiles. It is written in TypeScript and
-runs on [Bun](https://bun.sh). It has no terminal code. The `ah` command that drives it lives in
+runs on [Bun](https://bun.sh). It has no terminal code. The `keyser` command that drives it lives in
 [`../cli`](../cli), and the rig measures the two together through [`rig/CONTRACT.md`](../../rig/CONTRACT.md).
 
 It covers the loop, the tools, four model wire formats, model profiles, trace recording, and a sandbox that is
@@ -13,7 +13,7 @@ Using the agent is covered in [`docs/`](../../docs/quickstart.md).
 
 ## What is in the trace
 
-Every run writes a trace directory (`--trace-dir`, default `~/.ah/traces/<time>`):
+Every run writes a trace directory (`--trace-dir`, default `~/.keyser/traces/<time>`):
 
 - `summary.json` is rewritten after every model call, so a run killed from outside still leaves its token
   counts. `stop` is `running`, `done`, `max_turns`, `max_cost`, `refusal`, `aborted` or `error`.

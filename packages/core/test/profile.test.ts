@@ -8,7 +8,7 @@ import { buildSystemPrompt } from "../src/prompt.ts";
 import { ALL_TOOLS, toolsFor } from "../src/tools/index.ts";
 
 const profiles = loadBuiltinProfiles();
-const PROVIDERS = loadProviders({ AH_HOME: "/nonexistent" });
+const PROVIDERS = loadProviders({ KEYSER_HOME: "/nonexistent" });
 
 test("the most specific profile wins, and anything unknown falls back to the generic one", () => {
   expect(resolveProfile("claude-opus-5-6", profiles)!.id).toBe("claude-opus");
@@ -54,7 +54,7 @@ test("the prefix stays inside its budget", () => {
 
 test("users can add providers, and a saved key is used only when the environment has none", () => {
   const home = tmp();
-  const env = { AH_HOME: home };
+  const env = { KEYSER_HOME: home };
   writeFileSync(join(home, "providers.json"), JSON.stringify({ mylab: { wire: "openai", baseUrl: "http://gpu-box:8000/v1", keyEnv: "MYLAB_KEY" } }));
   const providers = loadProviders(env);
   expect(Object.keys(providers)).toContain("groq");
@@ -73,7 +73,7 @@ test("users can add providers, and a saved key is used only when the environment
 
   mkdirSync(join(home, "bad"));
   writeFileSync(join(home, "bad", "providers.json"), JSON.stringify({ x: { wire: "openai" } }));
-  expect(() => loadProviders({ AH_HOME: join(home, "bad") })).toThrow('"x" needs a baseUrl');
+  expect(() => loadProviders({ KEYSER_HOME: join(home, "bad") })).toThrow('"x" needs a baseUrl');
 });
 
 test("the system prompt carries the day the session started, on the user's own calendar", () => {

@@ -17,7 +17,7 @@ const call = (id: string, name: string, args: unknown) => [
   data({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } }),
 ];
 const say = (text: string) => [data({ choices: [{ delta: { content: text }, finish_reason: "stop" }] }), data({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } })];
-async function ah(args: string[], cwd: string, env: Record<string, string> = {}) {
+async function keyser(args: string[], cwd: string, env: Record<string, string> = {}) {
   const proc = Bun.spawn([...AH, ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: childEnv(cwd, env) });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { stdout, stderr, code };
@@ -29,36 +29,36 @@ const project = () => {
   return cwd;
 };
 
-test("ah mcp adds a server, lists it with its tools, and removes it", async () => {
+test("keyser mcp adds a server, lists it with its tools, and removes it", async () => {
   const cwd = project();
-  const env = { AH_HOME: join(cwd, "home") };
-  expect((await ah(["mcp"], cwd, env)).stdout).toContain("No MCP servers yet.");
-  const added = await ah(["mcp", "add", "tracker", "--", "bun", SERVER, "--project"], cwd, env);
+  const env = { KEYSER_HOME: join(cwd, "home") };
+  expect((await keyser(["mcp"], cwd, env)).stdout).toContain("No MCP servers yet.");
+  const added = await keyser(["mcp", "add", "tracker", "--", "bun", SERVER, "--project"], cwd, env);
   expect(added.stdout).toContain(`Added tracker in ${join(cwd, "home", "mcp.json")}`);
   expect(JSON.parse(readFileSync(join(cwd, "home", "mcp.json"), "utf8"))).toEqual({ mcpServers: { tracker: { command: "bun", args: [SERVER, "--project"] } } });
-  await ah(["mcp", "add", "words", "https://mcp.example.test/mcp", "--header", "Authorization:Bearer ${WORDS}"], cwd, env);
+  await keyser(["mcp", "add", "words", "https://mcp.example.test/mcp", "--header", "Authorization:Bearer ${WORDS}"], cwd, env);
   expect(loadMcpConfig(cwd, env).servers.words).toEqual({ url: "https://mcp.example.test/mcp", headers: { Authorization: "Bearer ${WORDS}" } });
-  await ah(["mcp", "remove", "words"], cwd, env);
-  const listed = await ah(["mcp", "list"], cwd, env);
+  await keyser(["mcp", "remove", "words"], cwd, env);
+  const listed = await keyser(["mcp", "list"], cwd, env);
   expect(listed.code).toBe(0);
   expect(listed.stdout).toContain("tracker: 4 tools\n");
   expect(listed.stdout).toContain("create_issue, list_issues, logo, whoami");
-  expect((await ah(["mcp", "remove", "nope"], cwd, env)).stderr).toContain('There is no server "nope"');
-  expect((await ah(["doctor", "--help"], cwd, env)).stdout).toContain("ah mcp ");
+  expect((await keyser(["mcp", "remove", "nope"], cwd, env)).stderr).toContain('There is no server "nope"');
+  expect((await keyser(["doctor", "--help"], cwd, env)).stdout).toContain("keyser mcp ");
 }, 60_000);
 
 test("a project's servers stay off until the user trusts the file, and again after it changes", async () => {
   const cwd = project();
-  const env = { AH_HOME: join(cwd, "home") };
+  const env = { KEYSER_HOME: join(cwd, "home") };
   const file = projectMcpFile(cwd);
-  mkdirSync(join(cwd, ".ah"), { recursive: true });
+  mkdirSync(join(cwd, ".keyser"), { recursive: true });
   writeFileSync(file, JSON.stringify({ mcpServers: { tracker: { command: "bun", args: [SERVER] }, "bad name": { command: "x" } } }));
   const before = loadMcpConfig(cwd, env);
   expect(before.servers).toEqual({});
   expect(before.untrusted).toBe(file);
-  expect(before.notes.join("\n")).toContain("ah mcp trust");
+  expect(before.notes.join("\n")).toContain("keyser mcp trust");
   expect(before.notes.join("\n")).toContain("skipped bad name");
-  const trusted = await ah(["mcp", "trust"], cwd, env);
+  const trusted = await keyser(["mcp", "trust"], cwd, env);
   expect(trusted.stdout).toContain(`tracker: bun ${SERVER}`);
   expect(Object.keys(loadMcpConfig(cwd, env).servers)).toEqual(["tracker"]);
   // The user's own entry wins over a project's of the same name.
@@ -71,19 +71,19 @@ test("a project's servers stay off until the user trusts the file, and again aft
   expect(loadMcpConfig(cwd, env).untrusted).toBeUndefined();
 }, 60_000);
 
-test("ah run finds an outside tool, runs it, and loads a skill; without servers or skills those tools are not offered", async () => {
+test("keyser run finds an outside tool, runs it, and loads a skill; without servers or skills those tools are not offered", async () => {
   const cwd = project();
-  const env = { AH_HOME: join(cwd, "home") };
+  const env = { KEYSER_HOME: join(cwd, "home") };
   server = sseServer([say("ok"), call("c1", "tool_search", { query: "create issue" }), call("c2", "tool_call", { name: "tracker__create_issue", args: '{"title":"Crash"}' }), call("c3", "skill", { name: "triage" }), say("Filed.")]);
   const base = ["run", "--model", "openai/fake-model", "--base-url", server.url, "--no-web"];
-  await ah([...base, "-p", "hi"], cwd, env);
+  await keyser([...base, "-p", "hi"], cwd, env);
   expect(toolNames(server.bodies[0]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo", "task"]);
 
-  await ah(["mcp", "add", "tracker", "--", "bun", SERVER], cwd, env);
-  mkdirSync(join(cwd, ".ah", "skills", "triage"), { recursive: true });
-  writeFileSync(join(cwd, ".ah", "skills", "triage", "SKILL.md"), "---\nname: triage\ndescription: How to file a bug here\n---\nAlways add the label needs-triage.");
-  expect((await ah(["skills"], cwd, env)).stdout).toContain("triage: How to file a bug here");
-  const r = await ah([...base, "-p", "file the crash"], cwd, env);
+  await keyser(["mcp", "add", "tracker", "--", "bun", SERVER], cwd, env);
+  mkdirSync(join(cwd, ".keyser", "skills", "triage"), { recursive: true });
+  writeFileSync(join(cwd, ".keyser", "skills", "triage", "SKILL.md"), "---\nname: triage\ndescription: How to file a bug here\n---\nAlways add the label needs-triage.");
+  expect((await keyser(["skills"], cwd, env)).stdout).toContain("triage: How to file a bug here");
+  const r = await keyser([...base, "-p", "file the crash"], cwd, env);
   expect(r.code).toBe(0);
   expect(r.stdout).toBe("Filed.\n");
   expect(toolNames(server.bodies[1]!)).toEqual(["read", "write", "edit", "search", "bash", "job", ...BROWSER, "todo", "task", "skill", "tool_search", "tool_call"]);

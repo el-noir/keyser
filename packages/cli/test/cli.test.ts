@@ -17,13 +17,13 @@ const say = (text: string) => [
   data({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 20 } }),
 ];
 
-async function ah(args: string[], cwd: string, env: Record<string, string> = {}) {
+async function keyser(args: string[], cwd: string, env: Record<string, string> = {}) {
   const proc = Bun.spawn([...AH, ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: childEnv(cwd, env) });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { stdout, stderr, code };
 }
 
-test("ah run fixes a bug end to end and leaves the trace the rig reads", async () => {
+test("keyser run fixes a bug end to end and leaves the trace the rig reads", async () => {
   const cwd = tmp();
   writeFileSync(join(cwd, "paginate.py"), "def pages(n, size):\n    return n // size\n");
   writeFileSync(join(cwd, "check.py"), "from paginate import pages\nassert pages(10, 3) == 4, pages(10, 3)\nprint('ok')\n");
@@ -36,7 +36,7 @@ test("ah run fixes a bug end to end and leaves the trace the rig reads", async (
     say("Fixed pages() to round up. check.py passes."),
   ]);
   const traceDir = join(cwd, "trace");
-  const r = await ah(["run", "--prompt-file", "task.txt", "--model", "openai/fake-model", "--trace-dir", traceDir, "--max-turns", "10", "--base-url", server.url], cwd);
+  const r = await keyser(["run", "--prompt-file", "task.txt", "--model", "openai/fake-model", "--trace-dir", traceDir, "--max-turns", "10", "--base-url", server.url], cwd);
 
   expect(r.stderr).toContain("[done] 4 turns");
   expect(r.code).toBe(0);
@@ -59,7 +59,7 @@ test("ah run fixes a bug end to end and leaves the trace the rig reads", async (
 test("the turn limit is a normal stop: exit 0 with stop max_turns", async () => {
   const cwd = tmp();
   server = sseServer([call("c1", "bash", { command: "true" }), call("c2", "bash", { command: "true" }), call("c3", "bash", { command: "true" })]);
-  const r = await ah(["run", "--prompt", "loop", "--model", "openai/fake", "--trace-dir", join(cwd, "t"), "--max-turns", "2", "--base-url", server.url, "--quiet"], cwd);
+  const r = await keyser(["run", "--prompt", "loop", "--model", "openai/fake", "--trace-dir", join(cwd, "t"), "--max-turns", "2", "--base-url", server.url, "--quiet"], cwd);
   expect(r.code).toBe(0);
   expect(r.stderr).toBe("");
   expect(JSON.parse(readFileSync(join(cwd, "t/summary.json"), "utf8"))).toMatchObject({ stop: "max_turns", turns: 2 });
@@ -67,56 +67,56 @@ test("the turn limit is a normal stop: exit 0 with stop max_turns", async () => 
 
 test("harness failures exit non-zero and still write summary.json", async () => {
   const cwd = tmp();
-  const noKey = await ah(["run", "--prompt", "x", "--model", "openai/gpt", "--trace-dir", join(cwd, "a")], cwd);
+  const noKey = await keyser(["run", "--prompt", "x", "--model", "openai/gpt", "--trace-dir", join(cwd, "a")], cwd);
   expect(noKey.code).not.toBe(0);
   expect(noKey.stderr).toContain("OPENAI_API_KEY is not set");
   expect(JSON.parse(readFileSync(join(cwd, "a/summary.json"), "utf8"))).toMatchObject({ stop: "error", turns: 0 });
 
   server = sseServer([{ status: 401, body: "bad key" }]);
-  const rejected = await ah(["run", "--prompt", "x", "--model", "openai/gpt", "--trace-dir", join(cwd, "b"), "--base-url", server.url], cwd, { OPENAI_API_KEY: "wrong" });
+  const rejected = await keyser(["run", "--prompt", "x", "--model", "openai/gpt", "--trace-dir", join(cwd, "b"), "--base-url", server.url], cwd, { OPENAI_API_KEY: "wrong" });
   expect(rejected.code).toBe(1);
   expect(rejected.stderr).toContain("HTTP 401");
   expect(JSON.parse(readFileSync(join(cwd, "b/summary.json"), "utf8")).stop).toBe("error");
 
-  const usage = await ah(["run", "--model", "openai/gpt", "--trace-dir", join(cwd, "c"), "--base-url", "http://127.0.0.1:1"], cwd);
+  const usage = await keyser(["run", "--model", "openai/gpt", "--trace-dir", join(cwd, "c"), "--base-url", "http://127.0.0.1:1"], cwd);
   expect(usage.code).toBe(2);
   expect(usage.stderr).toContain("Give the task with --prompt-file or --prompt");
-  expect((await ah(["--help"], cwd)).stdout).toContain("ah run");
-  expect((await ah(["--version"], cwd)).stdout).toMatch(/^ah \d+\.\d+\.\d+\n$/);
-  const runHelp = await ah(["run", "--help"], cwd);
+  expect((await keyser(["--help"], cwd)).stdout).toContain("keyser run");
+  expect((await keyser(["--version"], cwd)).stdout).toMatch(/^keyser \d+\.\d+\.\d+\n$/);
+  const runHelp = await keyser(["run", "--help"], cwd);
   expect(runHelp.code).toBe(0);
   expect(runHelp.stdout).toContain("--sandbox");
 }, 30_000);
 
-test("ah login saves a key that later runs send, and ah logout removes it", async () => {
+test("keyser login saves a key that later runs send, and keyser logout removes it", async () => {
   const home = tmp();
   // The key is checked with the provider when it is saved, so groq is pointed at a stand-in that accepts it.
   const keys = Bun.serve({ port: 0, fetch: () => Response.json({ data: [{ id: "some-model" }] }) });
   writeFileSync(join(home, "providers.json"), JSON.stringify({ groq: { wire: "openai", baseUrl: `http://127.0.0.1:${keys.port}`, keyEnv: "GROQ_API_KEY" } }));
-  const login = Bun.spawn([...AH, "login", "groq"], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { AH_HOME: home }) });
+  const login = Bun.spawn([...AH, "login", "groq"], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { KEYSER_HOME: home }) });
   login.stdin.write("gsk-secret\n");
   login.stdin.end();
   expect(await login.exited).toBe(0);
   expect(await new Response(login.stderr).text()).not.toContain("gsk-secret");
   keys.stop(true);
 
-  const list = await ah(["providers"], home, { AH_HOME: home });
-  expect(list.stdout).toMatch(/groq\s+openai\s+key saved by ah login/);
+  const list = await keyser(["providers"], home, { KEYSER_HOME: home });
+  expect(list.stdout).toMatch(/groq\s+openai\s+key saved by keyser login/);
   expect(list.stdout).toMatch(/ollama\s+openai\s+no key needed/);
   expect(list.stdout).toMatch(/chatgpt\s+responses\s+not signed in/);
-  const unsigned = await ah(["run", "--prompt", "x", "--model", "chatgpt/gpt-x", "--trace-dir", join(home, "u")], home, { AH_HOME: home });
+  const unsigned = await keyser(["run", "--prompt", "x", "--model", "chatgpt/gpt-x", "--trace-dir", join(home, "u")], home, { KEYSER_HOME: home });
   expect(unsigned.code).not.toBe(0);
-  expect(unsigned.stderr).toContain("Not signed in to ChatGPT. Run `ah login chatgpt`.");
+  expect(unsigned.stderr).toContain("Not signed in to ChatGPT. Run `keyser login chatgpt`.");
   expect(list.stdout).toMatch(/openai\s+openai\s+no key \(OPENAI_API_KEY\)/);
 
   server = sseServer([say("hi")]);
-  const run = await ah(["run", "--prompt", "x", "--model", "groq/some-model", "--trace-dir", join(home, "t"), "--base-url", server.url, "--quiet"], home, { AH_HOME: home });
+  const run = await keyser(["run", "--prompt", "x", "--model", "groq/some-model", "--trace-dir", join(home, "t"), "--base-url", server.url, "--quiet"], home, { KEYSER_HOME: home });
   expect(run.code).toBe(0);
   expect(server.headers[0]!.get("authorization")).toBe("Bearer gsk-secret");
 
-  expect((await ah(["logout", "groq"], home, { AH_HOME: home })).code).toBe(0);
-  expect((await ah(["providers"], home, { AH_HOME: home })).stdout).toMatch(/groq\s+openai\s+no key \(GROQ_API_KEY\)/);
-  expect((await ah(["login", "nobody"], home, { AH_HOME: home })).code).toBe(2);
+  expect((await keyser(["logout", "groq"], home, { KEYSER_HOME: home })).code).toBe(0);
+  expect((await keyser(["providers"], home, { KEYSER_HOME: home })).stdout).toMatch(/groq\s+openai\s+no key \(GROQ_API_KEY\)/);
+  expect((await keyser(["login", "nobody"], home, { KEYSER_HOME: home })).code).toBe(2);
 }, 30_000);
 
 test("opening the browser: Windows gets the whole address, not a folder window", async () => {

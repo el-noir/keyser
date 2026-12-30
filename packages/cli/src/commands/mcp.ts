@@ -1,4 +1,4 @@
-// `ah mcp`: the MCP servers the agent may use, and `ah skills`: the skills it can load.
+// `keyser mcp`: the MCP servers the agent may use, and `keyser skills`: the skills it can load.
 import { isHttp, type McpServer } from "@agent-harness/tools/mcp/client.ts";
 import { McpHub } from "@agent-harness/tools/mcp/hub.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
@@ -9,11 +9,11 @@ const out = (line: string) => process.stdout.write(line + "\n");
 const shown = (server: McpServer) => (isHttp(server) ? server.url : [server.command, ...(server.args ?? [])].join(" "));
 
 const USE = `Use:
-  ah mcp list                               Show the servers and check that each one starts
-  ah mcp add <name> -- <command> [args]     Add a local server, such as: ah mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
-  ah mcp add <name> <url> [--header K:V]    Add a remote server
-  ah mcp remove <name>
-  ah mcp trust                              Allow the servers this project lists in .ah/mcp.json
+  keyser mcp list                               Show the servers and check that each one starts
+  keyser mcp add <name> -- <command> [args]     Add a local server, such as: keyser mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
+  keyser mcp add <name> <url> [--header K:V]    Add a remote server
+  keyser mcp remove <name>
+  keyser mcp trust                              Allow the servers this project lists in .keyser/mcp.json
 Add --project to add or remove in this project's file instead of your own.`;
 
 export async function mcp(args: string[], version: string): Promise<number> {
@@ -27,10 +27,10 @@ export async function mcp(args: string[], version: string): Promise<number> {
 
   if (!action || action === "list") {
     const config = loadMcpConfig(cwd);
-    for (const note of config.notes) process.stderr.write(`ah: ${note}\n`);
+    for (const note of config.notes) process.stderr.write(`keyser: ${note}\n`);
     const names = Object.keys(config.servers);
     if (!names.length) {
-      out(`No MCP servers yet. Add one with: ah mcp add <name> -- <command>   (kept in ${userMcpFile()})`);
+      out(`No MCP servers yet. Add one with: keyser mcp add <name> -- <command>   (kept in ${userMcpFile()})`);
       return 0;
     }
     const hub = new McpHub(config.servers, { clientVersion: version, timeoutMs: 30_000 });
@@ -86,7 +86,7 @@ export async function mcp(args: string[], version: string): Promise<number> {
     const replaced = name in servers;
     writeMcpFile(file, { ...servers, [name]: server });
     if (project) trust(file);
-    out(`${replaced ? "Replaced" : "Added"} ${name} in ${file}. Check it with: ah mcp list`);
+    out(`${replaced ? "Replaced" : "Added"} ${name} in ${file}. Check it with: keyser mcp list`);
     return 0;
   }
 

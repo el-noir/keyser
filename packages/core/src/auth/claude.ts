@@ -1,7 +1,7 @@
-// Sign in with a Claude plan (Pro or Max), natively. ah runs its own OAuth 2.0 flow with PKCE against Anthropic, the
+// Sign in with a Claude plan (Pro or Max), natively. keyser runs its own OAuth 2.0 flow with PKCE against Anthropic, the
 // same one Claude Code uses: open the browser to claude.ai, approve, and paste back the authorization code it shows.
-// The access and refresh tokens are kept in ~/.ah/claude.json, readable only by the owner, and refreshed before they
-// expire, so the harness's own engine can call the Anthropic API on the user's plan. If ah has no sign-in of its own
+// The access and refresh tokens are kept in ~/.keyser/claude.json, readable only by the owner, and refreshed before they
+// expire, so the harness's own engine can call the Anthropic API on the user's plan. If keyser has no sign-in of its own
 // but Claude Code is installed and signed in, its stored credentials (~/.claude/.credentials.json) are used instead.
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -24,10 +24,10 @@ const REFRESH_MARGIN_MS = 5 * 60_000;
 /** Errors that mean the grant is gone and the user has to sign in again. */
 const TERMINAL = ["invalid_grant", "invalid_request", "unauthorized_client"];
 
-const clientId = (env: Env) => env.AH_CLAUDE_CLIENT_ID ?? CLIENT_ID;
-const authorizeUrl = (env: Env) => env.AH_CLAUDE_AUTH_URL ?? AUTHORIZE_URL;
-const tokenUrl = (env: Env) => env.AH_CLAUDE_TOKEN_URL ?? TOKEN_URL;
-const redirectUri = (env: Env) => env.AH_CLAUDE_REDIRECT_URI ?? REDIRECT_URI;
+const clientId = (env: Env) => env.KEYSER_CLAUDE_CLIENT_ID ?? CLIENT_ID;
+const authorizeUrl = (env: Env) => env.KEYSER_CLAUDE_AUTH_URL ?? AUTHORIZE_URL;
+const tokenUrl = (env: Env) => env.KEYSER_CLAUDE_TOKEN_URL ?? TOKEN_URL;
+const redirectUri = (env: Env) => env.KEYSER_CLAUDE_REDIRECT_URI ?? REDIRECT_URI;
 
 /** The shape Claude Code writes to .credentials.json. Only the fields this module reads. */
 interface StoredCredentials {
@@ -41,8 +41,8 @@ export interface Session {
   expiresAt: number;
   scopes?: string[];
   subscriptionType?: string;
-  /** "ah" for ah's own sign-in, "claude-code" when the tokens come from an installed Claude Code. */
-  source: "ah" | "claude-code";
+  /** "keyser" for keyser's own sign-in, "claude-code" when the tokens come from an installed Claude Code. */
+  source: "keyser" | "claude-code";
 }
 
 const sessionFile = (env: Env) => join(homeDir(env), "claude.json");
@@ -54,7 +54,7 @@ function loadNative(env: Env): Session | undefined {
   try {
     const d = JSON.parse(readFileSync(path, "utf8")) as Partial<Session>;
     if (!d.accessToken || !d.refreshToken) return undefined;
-    return { accessToken: d.accessToken, refreshToken: d.refreshToken, expiresAt: Number(d.expiresAt ?? 0), scopes: d.scopes, subscriptionType: d.subscriptionType, source: "ah" };
+    return { accessToken: d.accessToken, refreshToken: d.refreshToken, expiresAt: Number(d.expiresAt ?? 0), scopes: d.scopes, subscriptionType: d.subscriptionType, source: "keyser" };
   } catch {
     return undefined;
   }
@@ -72,12 +72,12 @@ function loadClaudeCode(env: Env): Session | undefined {
   }
 }
 
-/** ah's own sign-in if there is one, else the installed Claude Code's. */
+/** keyser's own sign-in if there is one, else the installed Claude Code's. */
 export function loadSession(env: Env = process.env): Session | undefined {
   return loadNative(env) ?? loadClaudeCode(env);
 }
 
-/** Writes ah's own session, readable only by its owner. */
+/** Writes keyser's own session, readable only by its owner. */
 function saveNative(session: Session, env: Env): string {
   const path = sessionFile(env);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -137,7 +137,7 @@ function sessionFrom(body: Record<string, unknown>, previous?: Session): Session
   const scopes = typeof body.scope === "string" ? body.scope.split(/\s+/).filter(Boolean) : previous?.scopes;
   const account = body.account as { subscription_type?: string } | undefined;
   const subscriptionType = account?.subscription_type ?? (typeof body.subscription_type === "string" ? body.subscription_type : previous?.subscriptionType);
-  return { accessToken, refreshToken, expiresAt: Date.now() + Number(body.expires_in ?? 3600) * 1000, scopes, subscriptionType, source: previous?.source ?? "ah" };
+  return { accessToken, refreshToken, expiresAt: Date.now() + Number(body.expires_in ?? 3600) * 1000, scopes, subscriptionType, source: previous?.source ?? "keyser" };
 }
 
 export interface LoginOptions {
@@ -150,7 +150,7 @@ export interface LoginOptions {
   debug?: (line: string) => void;
 }
 
-/** Runs the browser sign-in and stores ah's own tokens. */
+/** Runs the browser sign-in and stores keyser's own tokens. */
 export async function login(opts: LoginOptions): Promise<Session> {
   const env = opts.env ?? process.env;
   const debug = opts.debug ?? (() => {});
@@ -210,7 +210,7 @@ async function withLock<T>(env: Env, fn: () => Promise<T>): Promise<T> {
 
 /** A valid access token for the signed-in Claude account, refreshed when it is close to expiry. */
 export async function accessToken(env: Env = process.env): Promise<string> {
-  const signIn = "Run `ah login claude`.";
+  const signIn = "Run `keyser login claude`.";
   let session = loadSession(env);
   if (!session) throw new Error(`Not signed in to Claude. ${signIn}`);
   if (session.expiresAt - Date.now() > REFRESH_MARGIN_MS) return session.accessToken;
@@ -232,7 +232,7 @@ export async function accessToken(env: Env = process.env): Promise<string> {
   });
 }
 
-/** Removes ah's own sign-in. Returns whether there was one to remove. Claude Code's own credentials are left alone. */
+/** Removes keyser's own sign-in. Returns whether there was one to remove. Claude Code's own credentials are left alone. */
 export function logout(env: Env = process.env): boolean {
   const path = sessionFile(env);
   if (!existsSync(path)) return false;

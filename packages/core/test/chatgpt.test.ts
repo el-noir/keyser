@@ -75,7 +75,7 @@ function fakeOpenAi(opts: { scope?: string; badSignature?: boolean; wrongState?:
   });
   const url = `http://127.0.0.1:${server.port}`;
   const home = tmp();
-  const env = { AH_HOME: home, AH_CHATGPT_ISSUER: url, AH_CHATGPT_PORT: "0" };
+  const env = { KEYSER_HOME: home, KEYSER_CHATGPT_ISSUER: url, KEYSER_CHATGPT_PORT: "0" };
   // The "browser": follow the authorize redirect back to the loopback listener.
   const open = (u: string) => void fetch(u).then((r) => r.text()).catch(() => {});
   return { url, env, home, log, queue, open, failRefresh: (code: string) => (refreshError = code), stop: () => server.stop(true) };
@@ -83,8 +83,8 @@ function fakeOpenAi(opts: { scope?: string; badSignature?: boolean; wrongState?:
 
 let fake: ReturnType<typeof fakeOpenAi> | undefined;
 afterEach(() => { fake?.stop(); fake = undefined; });
-const expire = (env: { AH_HOME: string }) => {
-  const path = join(env.AH_HOME, "chatgpt.json");
+const expire = (env: { KEYSER_HOME: string }) => {
+  const path = join(env.KEYSER_HOME, "chatgpt.json");
   const s = JSON.parse(readFileSync(path, "utf8"));
   s.tokens.expiresAt = Date.now() + 60_000;
   writeFileSync(path, JSON.stringify(s));
@@ -124,7 +124,7 @@ describe("sign in with ChatGPT", () => {
 
     fake = fakeOpenAi();
     // A returning sign-in that is refused is not repeated.
-    writeFileSync(join(fake.env.AH_HOME, "chatgpt.json"), JSON.stringify({ hostId: "urn:uuid:1", clientId: "oaiapp_other" }));
+    writeFileSync(join(fake.env.KEYSER_HOME, "chatgpt.json"), JSON.stringify({ hostId: "urn:uuid:1", clientId: "oaiapp_other" }));
     const bad = (u: string) => fake!.open(u.replace(/code_challenge=[^&]{6}/, "code_challenge=broken"));
     await expect(login({ env: fake.env, open: bad })).rejects.toThrow("PKCE verification failed");
     expect(fake.log.authorize).toHaveLength(1);
@@ -156,7 +156,7 @@ describe("sign in with ChatGPT", () => {
 
     const q = fake.log.authorize[0]!;
     expect(q.get("client_id")).toBe("dynamic_agent_client");
-    expect(q.get("agent_name_hint")).toBe("agent-harness");
+    expect(q.get("agent_name_hint")).toBe("keyser");
     expect(q.get("ext_agent_host_id")).toBe(session.hostId);
     expect(session.hostId).toMatch(/^urn:uuid:/);
     expect(q.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/);
@@ -214,7 +214,7 @@ describe("sign in with ChatGPT", () => {
     await expect(accessToken(fake.env)).rejects.toThrow("Could not refresh");
     expect(loadSession(fake.env).tokens?.refresh).toBe("rt-1");
     fake.failRefresh("refresh_token_invalidated");
-    await expect(accessToken(fake.env)).rejects.toThrow("ah login chatgpt");
+    await expect(accessToken(fake.env)).rejects.toThrow("keyser login chatgpt");
     const after = loadSession(fake.env);
     expect(after.tokens).toBeUndefined();
     expect(after.clientId).toBe("oaiapp_issued1");
@@ -225,7 +225,7 @@ describe("sign in with ChatGPT", () => {
     const session = await login({ env: fake.env, open: fake.open });
     expect(planUsageGranted(session)).toBe(false);
     await expect(accessToken(fake.env)).rejects.toThrow("did not approve plan usage");
-    await expect(accessToken({ AH_HOME: tmp() })).rejects.toThrow("Not signed in");
+    await expect(accessToken({ KEYSER_HOME: tmp() })).rejects.toThrow("Not signed in");
   });
 
   test("sign-out revokes the refresh token and keeps the registration", async () => {

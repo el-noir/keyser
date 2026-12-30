@@ -13,7 +13,7 @@ if [ -x "$root/.bun/bin/bun" ]; then
 elif command -v bun >/dev/null 2>&1; then
   bun="bun"
 else
-  echo "ah: Bun is not installed. Run: bash $root/scripts/install-from-source.sh" >&2
+  echo "keyser: Bun is not installed. Run: bash $root/scripts/install-from-source.sh" >&2
   exit 127
 fi
 exec "$bun" "$root/packages/cli/src/main.ts" "$@"

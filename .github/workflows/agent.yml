@@ -24,7 +24,7 @@ jobs:
           mkdir "$RUNNER_TEMP/agent"
           git ls-files package.json bun.lock packages scripts | tar -cf - -T - | tar -xf - -C "$RUNNER_TEMP/agent"
           bash "$RUNNER_TEMP/agent/scripts/install-from-source.sh"
-          "$RUNNER_TEMP/agent/packages/cli/bin/ah" --version
+          "$RUNNER_TEMP/agent/packages/cli/bin/keyser" --version
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -48,8 +48,8 @@ jobs:
           $env:Path = ($env:Path.Split(";") | Where-Object { $_ -and $_ -notmatch "bun" }) -join ";"
           powershell -ExecutionPolicy Bypass -File "$dest\scripts\install.ps1" -NoPath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = cmd /c "`"$dest\packages\cli\bin\ah.cmd`" --version"
+          $version = cmd /c "`"$dest\packages\cli\bin\keyser.cmd`" --version"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "ah $version"
-          cmd /c "`"$dest\packages\cli\bin\ah.cmd`" doctor --offline"
+          Write-Host "keyser $version"
+          cmd /c "`"$dest\packages\cli\bin\keyser.cmd`" doctor --offline"
           exit 0

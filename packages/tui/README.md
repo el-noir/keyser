@@ -1,6 +1,6 @@
 # packages/tui
 
-The full-screen session that `ah` opens in a terminal. It draws with
+The full-screen session that `keyser` opens in a terminal. It draws with
 [`@earendil-works/pi-tui`](https://www.npmjs.com/package/@earendil-works/pi-tui), pinned to an exact version.
 
 | File | What it holds |

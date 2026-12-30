@@ -1,4 +1,4 @@
-// `ah init`: has the agent read the project and write AGENTS.md, the file it reads first in every later session.
+// `keyser init`: has the agent read the project and write AGENTS.md, the file it reads first in every later session.
 import { run } from "./run.ts";
 
 export const INIT_PROMPT = `Write AGENTS.md at the root of this project. It is the file a coding agent reads before working here, so it must be short and true.

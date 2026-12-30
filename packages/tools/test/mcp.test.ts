@@ -30,7 +30,7 @@ const text = async (out: Promise<string | { text: string }>) => {
 };
 
 test("a local server is started on first use, its tools are found by words, and one is run", async () => {
-  const hub = hubFor({ tracker: { command: "bun", args: [SERVER, "${ARG}"], env: { TRACKER_TOKEN: "${MY_TOKEN}" } }, broken: { command: "ah-no-such-program" } }, { ...process.env, MY_TOKEN: "secret-1", ARG: "from-env" });
+  const hub = hubFor({ tracker: { command: "bun", args: [SERVER, "${ARG}"], env: { TRACKER_TOKEN: "${MY_TOKEN}" } }, broken: { command: "keyser-no-such-program" } }, { ...process.env, MY_TOKEN: "secret-1", ARG: "from-env" });
   const used: number[] = [];
   const { tool_search, tool_call } = mcpTools(hub, () => used.push(1));
   // The servers are named in the fixed description; none of their tools are.
@@ -39,7 +39,7 @@ test("a local server is started on first use, its tools are found by words, and 
 
   const found = await text(tool_search.run({ query: "create issue" }, ctx));
   expect(found).toStartWith('2 of 4 tools match "create issue". Run one with tool_call.\n\n## tracker__create_issue\nCreate an issue in the tracker\nArguments (JSON Schema): {"type":"object","properties":{"title":{"type":"string"}},"required":["title"]}');
-  expect(found).toContain('Not available: broken: could not start (the program "ah-no-such-program" was not found)');
+  expect(found).toContain('Not available: broken: could not start (the program "keyser-no-such-program" was not found)');
   const all = await text(tool_search.run({ query: "" }, ctx));
   expect(all).toContain("4 tools.");
   expect(all).toContain("tracker__logo: Returns the project logo as a picture");
@@ -54,14 +54,14 @@ test("a local server is started on first use, its tools are found by words, and 
 }, 40_000);
 
 test("tool_call explains bad arguments, unknown names, a tool's own error and a server that did not start", async () => {
-  const hub = hubFor({ tracker: { command: "bun", args: [SERVER] }, broken: { command: "ah-no-such-program" } });
+  const hub = hubFor({ tracker: { command: "bun", args: [SERVER] }, broken: { command: "keyser-no-such-program" } });
   const { tool_call } = mcpTools(hub);
   await expect(tool_call.run({ name: "tracker__create_issue", args: "{title: x}" }, ctx)).rejects.toThrow("args is not valid JSON");
   await expect(tool_call.run({ name: "tracker__create_issue", args: "[1]" }, ctx)).rejects.toThrow("args must be one JSON object");
   await expect(tool_call.run({ name: "tracker__issue_create", args: "{}" }, ctx)).rejects.toThrow('There is no tool "tracker__issue_create". Close names: tracker__create_issue, tracker__list_issues');
   await expect(tool_call.run({ name: "tracker__list_issues", args: "{}" }, ctx)).rejects.toThrow("the tracker is down");
   await expect(tool_call.run({ name: "broken__anything", args: "{}" }, ctx)).rejects.toThrow('The server "broken" could not start');
-  expect(await hub.status()).toEqual(["tracker: 4 tools", 'broken: could not start (the program "ah-no-such-program" was not found)']);
+  expect(await hub.status()).toEqual(["tracker: 4 tools", 'broken: could not start (the program "keyser-no-such-program" was not found)']);
 }, 40_000);
 
 test("a remote server is reached over HTTP, as plain JSON or as an event stream, with its headers and session id", async () => {
@@ -101,7 +101,7 @@ test("Windows starts a .cmd through its shell, and everything else directly", ()
 });
 
 test.skipIf(process.platform !== "win32")("on Windows a server behind a .cmd file starts and answers", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ah mcp "));
+  const dir = mkdtempSync(join(tmpdir(), "keyser mcp "));
   dirs.push(dir);
   writeFileSync(join(dir, "tracker.cmd"), `@echo off\r\nbun "${SERVER}" %*\r\n`);
   const hub = hubFor({ tracker: { command: join(dir, "tracker.cmd"), args: ["two words"] } });
@@ -110,7 +110,7 @@ test.skipIf(process.platform !== "win32")("on Windows a server behind a .cmd fil
 }, 40_000);
 
 test("skills are listed by name and description, loaded on demand, and a later folder wins", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ah-skills-"));
+  const root = mkdtempSync(join(tmpdir(), "keyser-skills-"));
   dirs.push(root);
   const write = (dir: string, name: string, body: string) => { mkdirSync(join(root, dir, name), { recursive: true }); writeFileSync(join(root, dir, name, "SKILL.md"), body); };
   write("home", "release-notes", "---\nname: release-notes\ndescription: \"How we write release notes\"\n---\n# Release notes\nOld way.");

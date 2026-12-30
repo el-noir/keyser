@@ -1,5 +1,5 @@
-// Runs the user's own installed Claude Code for a task, in place of ah's engine. Claude Code does the work with its
-// own tools, permission rules and sign-in; ah starts it as published, shows what it reports, and never reads, stores
+// Runs the user's own installed Claude Code for a task, in place of keyser's engine. Claude Code does the work with its
+// own tools, permission rules and sign-in; keyser starts it as published, shows what it reports, and never reads, stores
 // or passes on a login. Anthropic's rules for this: https://code.claude.com/docs/en/legal-and-compliance
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,8 +14,8 @@ import type { ApprovalMode } from "./config/settings.ts";
 /** Said before the sign-in and in setup, so nobody takes this route without knowing what it is. */
 export const CLAUDE_CODE_NOTICE = [
   "This runs the Claude Code program installed on this computer, signed in by you in that program.",
-  "ah starts it and shows its work. ah never sees, stores or sends your Claude login.",
-  "Claude Code works under its own permission rules here: ah's sandbox, permission questions, /undo and proof check do not apply.",
+  "keyser starts it and shows its work. keyser never sees, stores or sends your Claude login.",
+  "Claude Code works under its own permission rules here: keyser's sandbox, permission questions, /undo and proof check do not apply.",
   "Anthropic's rules on other programs using a Claude plan this way are not fully clear, and it can restrict accounts without notice.",
   "An Anthropic API key (the \"anthropic (Claude)\" entry) is the route its rules plainly allow.",
 ];
@@ -45,12 +45,12 @@ export const isClaudeCode = (model: string) => model === CLAUDE_CODE || model.st
 const windows = process.platform === "win32";
 
 /**
- * Where the `claude` program is, or undefined. AH_CLAUDE_BIN names it outright (a test, or an unusual install). Otherwise
+ * Where the `claude` program is, or undefined. KEYSER_CLAUDE_BIN names it outright (a test, or an unusual install). Otherwise
  * the PATH is searched, then the folder Anthropic's installer uses, which a terminal opened before the install will not
  * have on its PATH yet. On Windows the program is claude.exe (Anthropic's installer, WinGet) or claude.cmd (older npm).
  */
 export function findClaude(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if (env.AH_CLAUDE_BIN) return existsSync(env.AH_CLAUDE_BIN) ? env.AH_CLAUDE_BIN : undefined;
+  if (env.KEYSER_CLAUDE_BIN) return existsSync(env.KEYSER_CLAUDE_BIN) ? env.KEYSER_CLAUDE_BIN : undefined;
   const names = windows ? ["claude.exe", "claude.cmd", "claude.bat"] : ["claude"];
   const folders = [...(env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean), join(env.USERPROFILE || env.HOME || homedir(), ".local", "bin")];
   for (const folder of folders) for (const name of names) if (existsSync(join(folder, name))) return join(folder, name);
@@ -66,8 +66,8 @@ export function launch(path: string, args: string[]): { command: string; args: s
   return { command: [path, ...args].map(cmdQuote).join(" "), args: [], shell: true };
 }
 
-export const NOT_INSTALLED = "Claude Code is not installed on this computer. Run `ah login claude-code`: it shows Anthropic's install command and can run it for you.";
-export const NOT_SIGNED_IN = "Claude Code is not signed in. Run `ah login claude-code`: it opens Claude Code's own sign-in. ah never sees that login.";
+export const NOT_INSTALLED = "Claude Code is not installed on this computer. Run `keyser login claude-code`: it shows Anthropic's install command and can run it for you.";
+export const NOT_SIGNED_IN = "Claude Code is not signed in. Run `keyser login claude-code`: it opens Claude Code's own sign-in. keyser never sees that login.";
 
 /** Whether Claude Code is installed, and whether it says it is signed in. Asks the program itself; reads no file of its. */
 export function claudeCodeStatus(): { installed: boolean; signedIn: boolean; text: string } {
@@ -77,7 +77,7 @@ export function claudeCodeStatus(): { installed: boolean; signedIn: boolean; tex
     return spawnSync(l.command, l.args, { encoding: "utf8", timeout: 20_000, shell: l.shell, windowsHide: true });
   };
   const version = path ? call(["--version"]) : undefined;
-  if (!version || version.error || version.status !== 0) return { installed: false, signedIn: false, text: "not installed (ah login claude-code)" };
+  if (!version || version.error || version.status !== 0) return { installed: false, signedIn: false, text: "not installed (keyser login claude-code)" };
   const auth = call(["auth", "status"]);
   // It prints JSON with loggedIn and exits 1 when signed out. An older version without the command counts as unknown: try it.
   let signedIn = !auth.error && auth.status === 0;
@@ -87,7 +87,7 @@ export function claudeCodeStatus(): { installed: boolean; signedIn: boolean; tex
   } catch {
     // Not JSON: the exit code stands.
   }
-  return { installed: true, signedIn, text: signedIn ? "installed and signed in" : "installed, not signed in (ah login claude-code)" };
+  return { installed: true, signedIn, text: signedIn ? "installed and signed in" : "installed, not signed in (keyser login claude-code)" };
 }
 
 /** Anthropic's own install command for this system, from https://code.claude.com/docs/en/setup, and how to run it. */
@@ -102,7 +102,7 @@ export function installCommand(): { shown: string; command: string; args: string
 
 /** Runs a program in this terminal and waits: the user sees it and answers it directly. Returns its exit code. */
 function inTerminal(command: string, args: string[], shell = false): Promise<number> {
-  // ah stops reading the keyboard while the other program has the terminal, or the two would each take half the keys.
+  // keyser stops reading the keyboard while the other program has the terminal, or the two would each take half the keys.
   process.stdin.pause();
   return new Promise((resolve) => {
     const child = spawn(command, args, { stdio: "inherit", shell });
@@ -119,7 +119,7 @@ export const runInstaller = () => {
 
 /**
  * Starts Claude Code's own sign-in (`claude auth login`) in this terminal. Claude Code opens the browser, talks to
- * Anthropic and keeps the login; ah only waits for it to end and then asks it whether it is signed in.
+ * Anthropic and keeps the login; keyser only waits for it to end and then asks it whether it is signed in.
  */
 export async function claudeCodeSignIn(): Promise<boolean> {
   const path = findClaude();
@@ -137,10 +137,10 @@ export async function claudeCodeSignOut(): Promise<number> {
   return inTerminal(l.command, l.args, l.shell);
 }
 
-/** Claude Code's permission mode for each of ah's. Its own rules and settings still decide every call. */
+/** Claude Code's permission mode for each of keyser's. Its own rules and settings still decide every call. */
 export const PERMISSION_MODE: Record<ApprovalMode, string> = { ask: "default", "auto-edit": "acceptEdits", "full-auto": "bypassPermissions" };
 
-/** ah's names for Claude Code's tools, so its work shows as the same cards. */
+/** keyser's names for Claude Code's tools, so its work shows as the same cards. */
 export function mapTool(name: string, input: Record<string, unknown>): [string, Record<string, unknown>] {
   switch (name) {
     case "Bash":
@@ -159,7 +159,7 @@ export function mapTool(name: string, input: Record<string, unknown>): [string, 
   }
 }
 
-/** Where ah remembers which Claude Code conversation belongs to which of its own sessions. Ids only. */
+/** Where keyser remembers which Claude Code conversation belongs to which of its own sessions. Ids only. */
 const linksFile = () => join(homeDir(), "claude-code-sessions.json");
 function loadLinks(): Record<string, string> {
   try {
@@ -176,10 +176,10 @@ export interface ClaudeCodeOptions {
   effort?: string;
   cwd: string;
   trace: Trace;
-  /** ah's own session id, so `ah -c` continues the same Claude Code conversation. */
+  /** keyser's own session id, so `keyser -c` continues the same Claude Code conversation. */
   sessionKey?: string;
   mode: () => ApprovalMode;
-  /** Command starts the user chose to always allow in ah. Passed on as Claude Code allow rules. */
+  /** Command starts the user chose to always allow in keyser. Passed on as Claude Code allow rules. */
   allowed: () => string[];
   signal?: AbortSignal;
   onText?: (delta: string) => void;
@@ -196,7 +196,7 @@ const blocks = (message: unknown): Json[] => {
 };
 const asText = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => (c as Json).text ?? "").join("") : "");
 
-/** Stands where ah's own agent would: the same four things the session uses. */
+/** Stands where keyser's own agent would: the same four things the session uses. */
 export class ClaudeCodeAgent {
   messages: Message[] = [];
   /** Shown beside a message typed mid-task, since Claude Code cannot take one while it works here. */
@@ -216,7 +216,7 @@ export class ClaudeCodeAgent {
     this.queued.push(text);
   }
 
-  /** Claude Code keeps its own checkpoints; ah made none. */
+  /** Claude Code keeps its own checkpoints; keyser made none. */
   undo(): undefined {
     return undefined;
   }
@@ -333,7 +333,7 @@ export class ClaudeCodeAgent {
     });
 
     const errors = stderr.join("").trim();
-    // The conversation ah remembered is gone (cleared in Claude Code, or made in another folder): start a new one, once.
+    // The conversation keyser remembered is gone (cleared in Claude Code, or made in another folder): start a new one, once.
     if (this.claudeSession && !aborted && /No conversation found/i.test(`${errors}\n${failure ?? ""}`)) {
       this.forget();
       this.messages.pop();

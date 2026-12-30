@@ -31,15 +31,15 @@ const sums: string[] = [];
 for (const name of wanted.length ? wanted : Object.keys(TARGETS)) {
   const windows = name.startsWith("windows");
   const folder = join(dist, name);
-  const program = join(folder, windows ? "ah.exe" : "ah");
+  const program = join(folder, windows ? "keyser.exe" : "keyser");
   mkdirSync(folder);
   await $`bun build --compile --minify --target=${TARGETS[name]!} ${join(root, "packages/cli/src/main.ts")} --outfile ${program}`.quiet();
-  const archive = `ah-${name}.${windows ? "zip" : "tar.gz"}`;
+  const archive = `keyser-${name}.${windows ? "zip" : "tar.gz"}`;
   if (windows) await $`zip -q -j ${join(dist, archive)} ${program}`;
-  else await $`tar -czf ${join(dist, archive)} -C ${folder} ah`;
+  else await $`tar -czf ${join(dist, archive)} -C ${folder} keyser`;
   rmSync(folder, { recursive: true });
   sums.push(`${createHash("sha256").update(readFileSync(join(dist, archive))).digest("hex")}  ${archive}`);
   console.log(`built ${archive}`);
 }
 writeFileSync(join(dist, "SHA256SUMS"), sums.join("\n") + "\n");
-console.log(`ah ${pkg.version}: ${sums.length} archives in dist/`);
+console.log(`keyser ${pkg.version}: ${sums.length} archives in dist/`);

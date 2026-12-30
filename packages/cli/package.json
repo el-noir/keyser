@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "ah": "bin/ah"
+    "keyser": "bin/keyser"
   },
   "dependencies": {
     "@agent-harness/core": "workspace:*",

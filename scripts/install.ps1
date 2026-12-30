@@ -1,4 +1,4 @@
-# Sets up ah from this source tree on Windows: fetches Bun if it is missing, installs dependencies and puts `ah`
+# Sets up keyser from this source tree on Windows: fetches Bun if it is missing, installs dependencies and puts `keyser`
 # on your PATH. Safe to run again. Works in Windows PowerShell 5.1 and PowerShell 7.
 #   powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 param(
@@ -10,7 +10,7 @@ $ProgressPreference = "SilentlyContinue"
 $BunVersion = "1.4.5"
 $root = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path $root "packages\cli\bin"
-$ah = Join-Path $bin "ah.cmd"
+$keyser = Join-Path $bin "keyser.cmd"
 
 $bun = Join-Path $root ".bun\bin\bun.exe"
 if (-not (Test-Path $bun)) {
@@ -21,7 +21,7 @@ if (-not (Test-Path $bun)) {
     if (-not [Environment]::Is64BitOperatingSystem) { throw "install: Bun needs 64-bit Windows." }
     # Windows on ARM runs the x64 build.
     $target = "bun-windows-x64"
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ah-install-" + [guid]::NewGuid().ToString("N"))
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("keyser-install-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
       Write-Host "install: downloading Bun $BunVersion ($target)"
@@ -44,8 +44,8 @@ try {
 } finally {
   Pop-Location
 }
-& $ah --help | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "install: ah did not start." }
+& $keyser --help | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "install: keyser did not start." }
 
 if (-not $NoPath) {
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -59,6 +59,6 @@ if (-not $NoPath) {
 }
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-  Write-Host "install: Git for Windows was not found. ah works without it by running commands in PowerShell, but it works best with Git Bash: https://git-scm.com/download/win"
+  Write-Host "install: Git for Windows was not found. keyser works without it by running commands in PowerShell, but it works best with Git Bash: https://git-scm.com/download/win"
 }
-Write-Host "install: ready. Run: ah"
+Write-Host "install: ready. Run: keyser"

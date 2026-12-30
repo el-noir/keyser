@@ -66,7 +66,7 @@ export function pickOne(step: string, question: string, choices: Choice[]): Prom
 
 /** The few lines above the first setup question. */
 export function setupBanner(): string {
-  return `\n ${accent("▄▀█")} ${accent("█ █")}   ${bold("Welcome to ah")}\n ${accent("█▀█")} ${accent("█▀█")}   ${dim("Three quick choices and you are working.")}\n\n`;
+  return `\n ${accent("▄▀█")} ${accent("█ █")}   ${bold("Welcome to keyser")}\n ${accent("█▀█")} ${accent("█▀█")}   ${dim("Three quick choices and you are working.")}\n\n`;
 }
 
 /** A finished setup step, in the same shape as an answered question. */

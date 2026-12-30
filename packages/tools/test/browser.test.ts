@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { browserCandidates, findBrowser, launchBrowser } from "../src/browser/cdp.ts";
 
-test("looks for Chrome and Edge where each system keeps them, and AH_BROWSER wins", () => {
+test("looks for Chrome and Edge where each system keeps them, and KEYSER_BROWSER wins", () => {
   const win = browserCandidates("win32", { ProgramFiles: "C:\\Program Files", "ProgramFiles(x86)": "C:\\Program Files (x86)", LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" });
   expect(win).toContain("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe");
   expect(win).toContain("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe");
   expect(browserCandidates("darwin", {})).toContain("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
   expect(browserCandidates("linux", { PATH: "/usr/bin:/snap/bin" })).toContain("/snap/bin/chromium");
-  expect(findBrowser("linux", { AH_BROWSER: "/custom/chrome", PATH: "/usr/bin" }, () => true)).toBe("/custom/chrome");
+  expect(findBrowser("linux", { KEYSER_BROWSER: "/custom/chrome", PATH: "/usr/bin" }, () => true)).toBe("/custom/chrome");
   expect(findBrowser("linux", { PATH: "/usr/bin" }, () => false)).toBeUndefined();
 });
 

@@ -9,11 +9,11 @@ import { delimiter } from "node:path";
 import { ClaudeCodeAgent, NOT_SIGNED_IN, PERMISSION_MODE, claudeCodeStatus, findClaude, installCommand, isClaudeCode, launch, mapTool } from "../src/claudecode.ts";
 import { accounts } from "../src/commands/accounts.ts";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "ah-cc-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "keyser-cc-"));
 
 /**
  * A stand-in for the `claude` program: it records how it was started and prints the events a real run prints.
- * It proves ah's side of the conversation, not Claude Code's.
+ * It proves keyser's side of the conversation, not Claude Code's.
  */
 function standIn(dir: string, behaviour: "ok" | "signed-out" | "slow" = "ok"): string {
   const path = join(dir, "claude");
@@ -52,12 +52,12 @@ out({ type: "result", subtype: "success", is_error: false, result: "All done.", 
 const calls = (dir: string) => readFileSync(join(dir, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { args: string[]; prompt: string });
 
 function withBin<T>(bin: string, home: string, run: () => Promise<T>): Promise<T> {
-  const before = { bin: process.env.AH_CLAUDE_BIN, home: process.env.AH_HOME };
-  process.env.AH_CLAUDE_BIN = bin;
-  process.env.AH_HOME = home;
+  const before = { bin: process.env.KEYSER_CLAUDE_BIN, home: process.env.KEYSER_HOME };
+  process.env.KEYSER_CLAUDE_BIN = bin;
+  process.env.KEYSER_HOME = home;
   return run().finally(() => {
-    if (before.bin === undefined) delete process.env.AH_CLAUDE_BIN; else process.env.AH_CLAUDE_BIN = before.bin;
-    if (before.home === undefined) delete process.env.AH_HOME; else process.env.AH_HOME = before.home;
+    if (before.bin === undefined) delete process.env.KEYSER_CLAUDE_BIN; else process.env.KEYSER_CLAUDE_BIN = before.bin;
+    if (before.home === undefined) delete process.env.KEYSER_HOME; else process.env.KEYSER_HOME = before.home;
   });
 }
 
@@ -80,7 +80,7 @@ test.if(posix)("a run starts the program as published, shows its work, and conti
     const seen: string[] = [];
     const results: ToolResult[] = [];
     const make = () => new ClaudeCodeAgent({
-      model: "claude-code/sonnet", cwd: dir, trace: nullTrace, sessionKey: "ah-session-1", mode: () => "auto-edit", allowed: () => ["git status"],
+      model: "claude-code/sonnet", cwd: dir, trace: nullTrace, sessionKey: "keyser-session-1", mode: () => "auto-edit", allowed: () => ["git status"],
       onText: (t) => seen.push(t), onToolCall: (name, input) => seen.push(`[${name} ${String(input.path)}]`), onToolResult: (r) => results.push(r),
     });
     const agent = make();
@@ -100,12 +100,12 @@ test.if(posix)("a run starts the program as published, shows its work, and conti
     expect(first.args).not.toContain("--bare");
     expect(first.args.join(" ")).not.toMatch(/token|key|oauth/i);
 
-    // A later ah session with the same id resumes the same Claude Code conversation.
+    // A later keyser session with the same id resumes the same Claude Code conversation.
     await make().run("and the tests");
     expect(calls(dir)[1]!.args).toContain("--resume");
     expect(calls(dir)[1]!.args[calls(dir)[1]!.args.indexOf("--resume") + 1]).toBe("s-1");
     // Only conversation ids are kept, never a login.
-    expect(JSON.parse(readFileSync(join(home, "claude-code-sessions.json"), "utf8"))).toEqual({ "ah-session-1": "s-1" });
+    expect(JSON.parse(readFileSync(join(home, "claude-code-sessions.json"), "utf8"))).toEqual({ "keyser-session-1": "s-1" });
   });
 });
 
@@ -116,12 +116,12 @@ test.if(posix)("a signed-out program gives an error that sends the user to Claud
     const result = await new ClaudeCodeAgent({ model: "claude-code/default", cwd: dir, trace: nullTrace, mode: () => "ask", allowed: () => [] }).run("hi");
     expect(result.status).toBe("error");
     expect(result.error).toBe(NOT_SIGNED_IN);
-    expect(result.error).toContain("ah login claude");
+    expect(result.error).toContain("keyser login claude");
     // Claude Code's own "Not logged in" line is not shown as if the model had said it.
     expect(result.text).toBe("");
     expect(calls(dir)[0]!.args).not.toContain("--model");
     // A run that never reached the model leaves nothing to resume.
-    expect(existsSync(join(process.env.AH_HOME!, "claude-code-sessions.json"))).toBe(false);
+    expect(existsSync(join(process.env.KEYSER_HOME!, "claude-code-sessions.json"))).toBe(false);
   });
 });
 
@@ -147,13 +147,13 @@ test.if(posix)("interrupting stops the program and keeps the session usable; a m
 test.if(posix)("a conversation Claude Code no longer has is replaced by a new one, once", async () => {
   const dir = tmp();
   const home = tmp();
-  writeFileSync(join(home, "claude-code-sessions.json"), JSON.stringify({ "ah-1": "gone" }));
+  writeFileSync(join(home, "claude-code-sessions.json"), JSON.stringify({ "keyser-1": "gone" }));
   await withBin(standIn(dir), home, async () => {
-    const result = await new ClaudeCodeAgent({ model: "claude-code/default", cwd: dir, trace: nullTrace, sessionKey: "ah-1", mode: () => "ask", allowed: () => [] }).run("carry on");
+    const result = await new ClaudeCodeAgent({ model: "claude-code/default", cwd: dir, trace: nullTrace, sessionKey: "keyser-1", mode: () => "ask", allowed: () => [] }).run("carry on");
     expect(result).toMatchObject({ status: "done", text: "All done." });
     expect(calls(dir).map((c) => c.args.includes("--resume"))).toEqual([true, false]);
     expect(calls(dir)[1]!.prompt).toBe("carry on");
-    expect(JSON.parse(readFileSync(join(home, "claude-code-sessions.json"), "utf8"))).toEqual({ "ah-1": "s-1" });
+    expect(JSON.parse(readFileSync(join(home, "claude-code-sessions.json"), "utf8"))).toEqual({ "keyser-1": "s-1" });
   });
 });
 
@@ -168,14 +168,14 @@ test("the program is found on the PATH or where Anthropic's installer puts it, a
   const onPath = tmp();
   writeFileSync(join(onPath, name), "");
   expect(findClaude({ PATH: [tmp(), onPath].join(delimiter), HOME: home, USERPROFILE: home })).toBe(join(onPath, name));
-  expect(findClaude({ AH_CLAUDE_BIN: join(onPath, "nothing-here"), PATH: onPath, HOME: home })).toBeUndefined();
+  expect(findClaude({ KEYSER_CLAUDE_BIN: join(onPath, "nothing-here"), PATH: onPath, HOME: home })).toBeUndefined();
 
   expect(launch("C:\\Users\\me\\.local\\bin\\claude.exe", ["-p", "Bash(git status *)"])).toEqual({ command: "C:\\Users\\me\\.local\\bin\\claude.exe", args: ["-p", "Bash(git status *)"], shell: false });
   expect(launch("C:\\Program Files\\nodejs\\claude.cmd", ["-p", "--allowedTools", "Bash(git status *)"])).toEqual({ command: '"C:\\Program Files\\nodejs\\claude.cmd" -p --allowedTools "Bash(git status *)"', args: [], shell: true });
   expect(installCommand().shown).toContain(process.platform === "win32" ? "https://claude.ai/install.ps1" : "https://claude.ai/install.sh");
 });
 
-test.if(posix)("ah login claude-code: missing program shows the install command and installs nothing unasked; signed in says so", async () => {
+test.if(posix)("keyser login claude-code: missing program shows the install command and installs nothing unasked; signed in says so", async () => {
   const dir = tmp();
   const written: string[] = [];
   const write = process.stderr.write.bind(process.stderr);

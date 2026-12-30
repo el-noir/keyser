@@ -50,7 +50,7 @@ function instructionFile(dir: string, label: (name: string) => string): string {
 }
 
 /**
- * The user's own instructions (`home`, usually ~/.ah), then one file per folder from the project root down to `cwd`, so the
+ * The user's own instructions (`home`, usually ~/.keyser), then one file per folder from the project root down to `cwd`, so the
  * nearest file is read last. They travel with the first user message, not the system prompt, so the cached prefix is the
  * same for every project.
  */
@@ -62,6 +62,6 @@ export function projectInstructions(cwd: string, home?: string): string {
     if (dir === root || dirname(dir) === dir) break;
   }
   const parts = dirs.filter((dir) => dir !== home).map((dir) => instructionFile(dir, (name) => relative(cwd, join(dir, name)).replaceAll("\\", "/")));
-  if (home) parts.unshift(instructionFile(home, (name) => `~/.ah/${name}`));
+  if (home) parts.unshift(instructionFile(home, (name) => `~/.keyser/${name}`));
   return parts.filter(Boolean).join("\n\n");
 }
