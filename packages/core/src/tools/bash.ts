@@ -158,7 +158,8 @@ export function shellTool(shell: Shell): Tool {
     const { bashTimeoutSec, bashMaxTimeoutSec, toolOutputCap } = ctx.profile;
     const timeoutSec = Math.min(bashMaxTimeoutSec, Math.max(1, Number(input.timeout_sec ?? bashTimeoutSec)));
     const r = await exec(String(input.command), { cwd: ctx.cwd, timeoutMs: timeoutSec * 1000, cap: toolOutputCap - 300, spillDir: ctx.spillDir, sandbox: ctx.sandbox, shell, signal: ctx.signal });
-    const body = r.output.trimEnd();
+    // Windows programs end lines with \r\n; the model reads and writes \n.
+    const body = (WINDOWS ? r.output.replaceAll("\r\n", "\n") : r.output).trimEnd();
     if (r.timedOut) {
       throw new ToolError(
         `${body}\n\n[Timed out after ${timeoutSec}s and was killed. If it needs longer, pass a larger timeout_sec (max ${bashMaxTimeoutSec}). If it waits for input or never exits, run it differently.]`.trimStart(),

@@ -68,3 +68,13 @@ export function sseServer(responses: (string[] | { status: number; body: string;
 
 export const data = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
 export const event = (type: string, obj: Record<string, unknown>) => `event: ${type}\ndata: ${JSON.stringify({ type, ...obj })}\n\n`;
+
+/** How tests start the CLI: the bash launcher, or Bun directly on Windows, where a script cannot be spawned as a program. */
+export const ahArgv = (bin: string): string[] => (process.platform === "win32" ? [process.execPath, join(bin, "..", "src", "main.ts")] : [join(bin, "ah")]);
+
+/** The environment for a child `ah`: only PATH and a home folder, plus what Windows needs to start any program. */
+export function childEnv(home: string, extra: Record<string, string> = {}): Record<string, string> {
+  const keep = ["PATH", "Path", "SystemRoot", "SYSTEMROOT", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
+  const base = Object.fromEntries(keep.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!]));
+  return { ...base, HOME: home, USERPROFILE: home, ...extra };
+}

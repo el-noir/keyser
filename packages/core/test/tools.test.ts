@@ -87,6 +87,10 @@ describe("Windows line endings", () => {
     expect(readFileSync(join(cwd, "w.txt"), "utf8")).toBe("1\r\n2\r\nextra\r\nthree\r\n");
     await call("edit", { path: "w.txt", old: "three", new: "3\n4" });
     expect(readFileSync(join(cwd, "w.txt"), "utf8")).toBe("1\r\n2\r\nextra\r\n3\r\n4\r\n");
+    await call("write", { path: "w.txt", content: "a\nb\n" });
+    expect(readFileSync(join(cwd, "w.txt"), "utf8")).toBe("a\r\nb\r\n");
+    await call("write", { path: "new.txt", content: "a\nb\n" });
+    expect(readFileSync(join(cwd, "new.txt"), "utf8")).toBe("a\nb\n");
   });
 });
 
@@ -268,6 +272,8 @@ describe.skipIf(process.platform !== "win32")("PowerShell on Windows", () => {
     expect(bad.isError).toBe(true);
     expect(bad.output).toContain("[exit code 3]");
     expect((await call({ command: "Get-Item no-such-file-zzz" })).isError).toBe(true);
+    // Quotes, several lines and non-ASCII text reach PowerShell as written.
+    expect((await call({ command: 'Write-Output "two words" \'single\'\n$x = "caf\u00e9"\nWrite-Output "$x|done"' })).output).toBe("two words\nsingle\ncaf\u00e9|done");
   });
 
   test("kills a command at its timeout, children included", async () => {

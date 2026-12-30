@@ -79,8 +79,11 @@ export const writeTool: Tool = {
   },
   async run(input, ctx) {
     const path = abs(ctx.cwd, String(input.path));
-    const content = String(input.content);
+    let content = String(input.content);
     guardWrite(ctx, path, String(input.path));
+    // Replacing a file that has Windows line endings keeps them, so the diff shows only what changed.
+    const before = content.includes("\r") ? "" : await readFile(path, "utf8").catch(() => "");
+    if (before.includes("\r\n")) content = content.replaceAll("\n", "\r\n");
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content);
     return `Wrote ${input.path} (${content.split("\n").length} lines).`;

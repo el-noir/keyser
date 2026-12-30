@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { data, sseServer, tmp } from "../../core/test/helpers.ts";
+import { ahArgv, childEnv, data, sseServer, tmp } from "../../core/test/helpers.ts";
 
-const AH = join(import.meta.dir, "..", "bin", "ah");
+const AH = ahArgv(join(import.meta.dir, "..", "bin"));
 let server: ReturnType<typeof sseServer> | undefined;
 afterEach(() => { server?.stop(); server = undefined; });
 
@@ -18,7 +18,7 @@ const say = (text: string) => [
 ];
 
 async function ah(args: string[], cwd: string, env: Record<string, string> = {}) {
-  const proc = Bun.spawn([AH, ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH!, HOME: cwd, ...env } });
+  const proc = Bun.spawn([...AH, ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: childEnv(cwd, env) });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { stdout, stderr, code };
 }
@@ -32,7 +32,7 @@ test("ah run fixes a bug end to end and leaves the trace the rig reads", async (
   server = sseServer([
     call("c1", "read", { path: "paginate.py" }),
     call("c2", "edit", { path: "paginate.py", old: "return n // size", new: "return -(-n // size)" }),
-    call("c3", "bash", { command: "python3 check.py" }),
+    call("c3", "bash", { command: `${process.platform === "win32" ? "python" : "python3"} check.py` }),
     say("Fixed pages() to round up. check.py passes."),
   ]);
   const traceDir = join(cwd, "trace");
@@ -90,7 +90,7 @@ test("harness failures exit non-zero and still write summary.json", async () => 
 
 test("ah login saves a key that later runs send, and ah logout removes it", async () => {
   const home = tmp();
-  const login = Bun.spawn([AH, "login", "groq"], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH!, AH_HOME: home } });
+  const login = Bun.spawn([...AH, "login", "groq"], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { AH_HOME: home }) });
   login.stdin.write("gsk-secret\n");
   login.stdin.end();
   expect(await login.exited).toBe(0);

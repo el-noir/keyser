@@ -8,6 +8,9 @@ The sandbox is on by default (`--sandbox auto`). It has two layers:
   on macOS: the whole filesystem is readable, only the working directory, temp and the trace directory are
   writable, and there is no network.
 
+Windows has no command sandbox yet. The file-tool rule still holds there, but a command can write anywhere your
+account can and can use the network, so `--sandbox on` refuses to run.
+
 | Flag | Effect |
 | --- | --- |
 | `--sandbox auto` | Use the command sandbox where it works. Where it does not, say so on stderr and keep the file-tool rule |

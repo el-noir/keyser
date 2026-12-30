@@ -1,6 +1,6 @@
 # Quickstart
 
-`ah` is a coding agent for the terminal. It runs on macOS and Linux. Until the first release ships a one-line
+`ah` is a coding agent for the terminal. It runs on macOS, Linux and Windows. Until the first release ships a one-line
 installer, install it from source.
 
 ## Install from source
@@ -15,6 +15,23 @@ ah --version
 
 The script needs only `bash`, `curl` and `tar`. It keeps its own copy of Bun in `.bun/` inside the repository and
 changes nothing else on your machine. If `ah` is not found, add `~/.local/bin` to your `PATH`.
+
+### Windows
+
+No WSL is needed. In PowerShell:
+
+```powershell
+git clone https://github.com/el-noir/agent-harness.git
+cd agent-harness
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+The script fetches Bun into `.bun\` inside the repository if it is missing, installs dependencies and adds
+`packages\cli\bin` to your user `PATH` (`-NoPath` skips that). Open a new terminal and run `ah`.
+
+The agent runs its commands in Git Bash when [Git for Windows](https://git-scm.com/download/win) is installed,
+which is what models handle best, and in PowerShell otherwise. Set `AH_SHELL` to `powershell`, `bash` or a full
+path to choose. `ah doctor` shows which one is in use. Windows has no command sandbox yet; see [Sandbox](sandbox.md).
 
 ## First run
 
