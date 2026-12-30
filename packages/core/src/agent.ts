@@ -92,6 +92,11 @@ export class Agent {
     return result;
   }
 
+  /** Adds tokens a helper spent on this agent's behalf, so the totals, the cost and the cost limit cover them. */
+  charge(usage: Usage): void {
+    this.usage = addUsage(this.usage, usage);
+  }
+
   private cost(): number | undefined {
     return costOf(this.usage, this.opts.profile);
   }

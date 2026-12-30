@@ -16,12 +16,14 @@ export interface Settings {
   check?: string;
   /** Whether the agent may search the web and read web pages. On unless set to "off". */
   web?: "on" | "off";
+  /** Whether language servers may be started for type errors after edits and the lsp tool. Unset means: yes where the sandbox holds them, otherwise after asking. */
+  lsp?: "on" | "off";
 }
 
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "sandbox", "approvals", "check", "web"] as const;
+export const SETTING_KEYS = ["model", "sandbox", "approvals", "check", "web", "lsp"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 
@@ -68,6 +70,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "web") {
       if (value !== "on" && value !== "off") throw new Error(`${where}: "web" must be on or off.`);
       out.web = value;
+    } else if (key === "lsp") {
+      if (value !== "on" && value !== "off") throw new Error(`${where}: "lsp" must be on or off.`);
+      out.lsp = value;
     } else {
       throw new Error(`${where}: unknown setting "${key}". Known settings: ${SETTING_KEYS.join(", ")}.`);
     }
@@ -102,6 +107,8 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
     }
     // A project may keep the agent off the web, but may not put it on against the user's own choice.
     if (settings.web === "on") delete settings.web;
+    // A language server is a program that loads the project's code, so only the user can switch it on unasked.
+    if (settings.lsp === "on") delete settings.lsp;
     // A check is a command that runs on your machine, so a repository you cloned must not be able to set one quietly.
     if (settings.check) {
       loaded.warnings.push(`${file} sets a check command (${settings.check}), which is ignored: a project file may not make ah run commands. If you trust it, run: ah config set check "${settings.check}"`);

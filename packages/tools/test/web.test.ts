@@ -258,9 +258,12 @@ test("the prompt and every always-on tool definition stay inside the prefix budg
   const { McpHub, mcpTools } = await import("../src/mcp/hub.ts");
   const { skillTool } = await import("../src/skills.ts");
   const { BrowserSession, browserTool } = await import("../src/browser/tool.ts");
+  const { LspHub } = await import("../src/lsp/client.ts");
+  const { lspTool } = await import("../src/lsp/tool.ts");
+  const { taskTool } = await import("../src/task.ts");
   const jobs = new JobManager("unused");
   const skills = Array.from({ length: 5 }, (_, i) => ({ name: `skill-${i}`, description: "How this team does one kind of work, in a sentence", dir: "/s", body: "x" }));
-  const registry = { ...ALL_TOOLS, bash: shellTool(defaultShell(), jobs), job: jobTool(jobs), web_search: webSearchTool([]), web_fetch: webFetchTool(), ask: askTool(async () => undefined), todo: todoTool(), browser: browserTool(new BrowserSession()), skill: skillTool(skills), ...mcpTools(new McpHub({ github: { command: "x" }, tracker: { command: "y" } })) };
+  const registry = { ...ALL_TOOLS, bash: shellTool(defaultShell(), jobs), job: jobTool(jobs), web_search: webSearchTool([]), web_fetch: webFetchTool(), ask: askTool(async () => undefined), todo: todoTool(), browser: browserTool(new BrowserSession()), lsp: lspTool(new LspHub("unused")), task: taskTool(async () => ({ text: "", status: "done", turns: 0 })), skill: skillTool(skills), ...mcpTools(new McpHub({ github: { command: "x" }, tracker: { command: "y" } })) };
   const specs = Object.values(registry).map((t) => t.spec);
   const chars = buildSystemPrompt(profile(), "/work/project").length + JSON.stringify(specs).length;
   // About four characters to a token. The prefix is paid on every model call, so it is held to roughly 3,000 tokens.

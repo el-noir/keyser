@@ -15,11 +15,13 @@
     "search",
     "bash",
     "job",
+    "lsp",
     "web_search",
     "web_fetch",
     "browser",
     "ask",
     "todo",
+    "task",
     "skill",
     "tool_search",
     "tool_call"

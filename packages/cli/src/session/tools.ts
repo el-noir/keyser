@@ -7,6 +7,9 @@ import { ALL_TOOLS, type Tool } from "@agent-harness/core/tools/index.ts";
 import { askTool, type AskHandler } from "@agent-harness/tools/ask.ts";
 import { browserTool, type BrowserSession } from "@agent-harness/tools/browser/tool.ts";
 import { jobTool, type JobManager } from "@agent-harness/tools/jobs.ts";
+import type { LspHub } from "@agent-harness/tools/lsp/client.ts";
+import { lspTool, withProblems } from "@agent-harness/tools/lsp/tool.ts";
+import { taskTool, type HelperRunner } from "@agent-harness/tools/task.ts";
 import { mcpTools, type McpHub } from "@agent-harness/tools/mcp/hub.ts";
 import { skillTool, type Skill } from "@agent-harness/tools/skills.ts";
 import { todoTool, type TodoItem } from "@agent-harness/tools/todo.ts";
@@ -64,6 +67,10 @@ export interface SessionToolOptions {
   skills?: Skill[];
   /** The session's browser. Absent when no Chrome, Edge or Chromium is installed, and then the model has no browser tool. */
   browser?: BrowserSession;
+  /** The project's language servers. Absent when they are turned off or the model's profile does not use them. */
+  lsp?: LspHub;
+  /** Runs a helper agent. Absent inside a helper, so helpers cannot start helpers. */
+  helper?: HelperRunner;
 }
 
 export function sessionTools(opts: SessionToolOptions): Record<string, Tool | undefined> {
@@ -73,6 +80,13 @@ export function sessionTools(opts: SessionToolOptions): Record<string, Tool | un
     registry.job = jobTool(opts.jobs);
   }
   if (opts.ask) registry.ask = askTool(opts.ask);
+  if (opts.helper) registry.task = taskTool(opts.helper);
+  // Offered only where a language server is installed. Edits then come back with the errors they left behind.
+  if (opts.lsp?.available().length) {
+    registry.lsp = lspTool(opts.lsp);
+    registry.write = withProblems(ALL_TOOLS.write!, opts.lsp);
+    registry.edit = withProblems(ALL_TOOLS.edit!, opts.lsp);
+  }
   // With the web off the browser still serves the app being built, on this machine only.
   if (opts.browser) registry.browser = browserTool(opts.browser, { localOnly: !opts.web, onWeb: opts.onWeb });
   if (opts.skills?.length) registry.skill = skillTool(opts.skills);
