@@ -5,7 +5,7 @@ runs on [Bun](https://bun.sh). It has no terminal code. The `ah` command that dr
 [`../cli`](../cli), and the rig measures the two together through [`rig/CONTRACT.md`](../../rig/CONTRACT.md).
 
 It covers the loop, the tools, four model wire formats, model profiles, trace recording, and a sandbox that is
-on by default. Checkpoints, the completion gate, anchored edits and the context manager come later, each behind
+on by default. The completion gate, anchored edits and the context manager come later, each behind
 a measured gate on the rig.
 
 Using the agent is covered in [`docs/`](../../docs/quickstart.md).
@@ -37,6 +37,15 @@ Every run writes a trace directory (`--trace-dir`, default `~/.ah/traces/<time>`
 - **Errors are written for the model.** A failed edit says whether the text differs in whitespace or where its
   first line was found. A timeout says how to raise it.
 - **Steering.** `agent.steer(text)` queues a message that is delivered before the next model call.
+
+## Checkpoints
+
+Pass a `CheckpointStore` (`src/checkpoint.ts`) to the `Agent` and every file is saved just before the `write` or
+`edit` tool changes it. Each model turn that changes files is one checkpoint. `agent.undo()` restores the newest
+one: changed files go back to how they were when that turn began, files the turn created are deleted, and the
+model is told on its next call. Call it again to step further back.
+
+Changes made by `bash` commands are not tracked, because only the file tools know what they are about to touch.
 
 ## Model profiles
 

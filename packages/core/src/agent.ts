@@ -1,4 +1,5 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
+import type { CheckpointStore, UndoResult } from "./checkpoint.ts";
 import { costOf, type Profile } from "./profile.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { executeCalls, type Tool } from "./tools/index.ts";
@@ -15,6 +16,8 @@ export interface AgentOptions {
   cwd: string;
   spillDir: string;
   sandbox?: Sandbox;
+  /** When set, files are saved before the write and edit tools change them, one checkpoint per turn. */
+  checkpoints?: CheckpointStore;
   trace?: Trace;
   /** Most model calls in one run. */
   maxTurns?: number;
@@ -62,6 +65,19 @@ export class Agent {
   /** Queue a message for the model. It is delivered before the next model call, without interrupting a running tool. */
   steer(text: string): void {
     this.steering.push(text);
+  }
+
+  /**
+   * Restores the files the agent changed in its most recent turn that changed any. The model is told on its next
+   * call, so it does not go on believing the undone change is still there. Returns undefined when nothing is left.
+   */
+  undo(): UndoResult | undefined {
+    const result = this.opts.checkpoints?.undo();
+    if (!result) return undefined;
+    const paths = [...result.restored.map((p) => `${p} (restored)`), ...result.deleted.map((p) => `${p} (deleted, it was new)`)];
+    this.trace.event("undo", { checkpoint: result.checkpoint.id, restored: result.restored, deleted: result.deleted });
+    this.steer(`The user undid your file changes from ${result.checkpoint.label}. These files are back to how they were before it:\n${paths.join("\n")}\nRead them again before editing.`);
+    return result;
   }
 
   private cost(): number | undefined {
@@ -164,7 +180,12 @@ export class Agent {
 
         for (const c of calls) opts.onToolCall?.(c.name, c.input);
         const toolsStarted = Date.now();
-        const results = await executeCalls(calls, opts.tools, { cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal });
+        const checkpoints = opts.checkpoints;
+        checkpoints?.begin(`turn ${this.turns}`);
+        const results = await executeCalls(calls, opts.tools, {
+          cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal,
+          ...(checkpoints ? { checkpoint: (path: string) => checkpoints.save(path) } : {}),
+        });
         this.pushResults(results, Date.now() - toolsStarted);
       }
     } catch (err) {
