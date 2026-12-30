@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
 import { runTui } from "@agent-harness/tui/app.ts";
 import { pickOne } from "@agent-harness/tui/prompt.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_MODELS } from "../claudecode.ts";
 import { loadAllowed, saveAllowed } from "../config/allowed.ts";
 import { saveUserSetting } from "../config/settings.ts";
 import { ask, readLine } from "../input.ts";
@@ -73,6 +74,7 @@ function full(session: Session, version: string): Promise<number> {
     },
     models: async () => {
       const provider = session.model.split("/")[0]!;
+      if (provider === CLAUDE_CODE) return CLAUDE_CODE_MODELS.map((m) => `${CLAUDE_CODE}/${m}`);
       const entry = loadProviders()[provider];
       if (!entry) return [];
       return (await listModels(entry, resolveCredentials(provider, entry))).map((m) => `${provider}/${m}`);

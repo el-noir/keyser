@@ -99,6 +99,7 @@ export const COMMANDS: Command[] = [
     name: "undo",
     description: "Put back the files the agent last changed",
     run: (_arg, { host, say }) => {
+      if (host.session.ownRules) return say("Undo is Claude Code's own here: ah made no checkpoints. Use git, or Claude Code's /rewind in its own session.");
       const undone = host.session.agent.undo();
       if (!undone) return say("Nothing to undo. Only changes the agent made with its file tools are tracked, not what its commands changed.");
       const cwd = host.session.cwd;

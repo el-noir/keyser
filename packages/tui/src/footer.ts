@@ -40,6 +40,8 @@ export interface FooterFacts {
   model: string;
   mode: ApprovalMode;
   sandboxed: boolean;
+  /** Set when another program does the work under its own rules. Shown in place of the sandbox. */
+  ownRules?: string | undefined;
   folder: string;
   branch: string | undefined;
   /** Tokens and cost so far, or empty. */
@@ -55,7 +57,7 @@ export class Footer implements Component {
     const f = this.facts();
     const room = width - 2;
     const place = `${shortPath(f.folder)}${f.branch ? ` (${f.branch})` : ""}`;
-    const top = spread(`${accent(f.model)}  ${MODE_BADGE[f.mode]}  ${f.sandboxed ? dim("sandboxed") : yellow("no sandbox")}`, dim(f.usage), room);
+    const top = spread(`${accent(f.model)}  ${MODE_BADGE[f.mode]}  ${f.ownRules ? dim(f.ownRules) : f.sandboxed ? dim("sandboxed") : yellow("no sandbox")}`, dim(f.usage), room);
     const bottom = spread(dim(place), dim("/ commands · @ files · shift+tab mode · esc stop"), room);
     return [` ${top}`, ` ${bottom}`];
   }
