@@ -45,18 +45,18 @@ Keyser does not ask you to take its word for the work. `keyser fix` makes it sho
 and passing after, and every task that changes files ends with a receipt built from what was recorded, not from
 what the model says.
 
-![A bug fixed test-first, ending in a receipt](docs/images/receipt.png)
+![A bug fixed test-first: the proof meter lights as the test fails, the code changes and the test passes](docs/images/demo.gif)
+
+While it works, a proof meter under the working line lights up as each piece of evidence is seen: a command that
+failed first, a change, and the same command passing after. The receipt at the end reports the same evidence.
+
+![The receipt](docs/images/receipt.png)
 
 `/replay` saves the whole session as one web page you can step through and share, and `/undo`, `/redo` and
 `/rewind` put the folder back to any earlier point, including what commands changed. See [proof, undo and
 replay](docs/proof.md).
 
 ![A session replay in the browser](docs/images/replay.png)
-
-A session: your message, each thing the agent did as a card with its diff or output, then its reply. The footer shows
-the model, how often it asks, the sandbox, the folder and what has been used.
-
-![A session](docs/images/session.png)
 
 Before a command runs where no sandbox can hold it, the agent asks. One key answers, and "always allow" stops it
 asking about that command again.

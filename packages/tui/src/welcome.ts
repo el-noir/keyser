@@ -16,8 +16,12 @@ export interface WelcomeFacts {
 /** How long the card takes to arrive when motion is on. */
 export const WELCOME_MS = 700;
 
-// A K made of a cursor bar and a prompt chevron, like the logo. The bar comes first, then the chevron.
-const logo = (shown: number) => (shown < 0.25 ? [accent("█"), accent("█")] : [accent("█") + accent2("▄▀"), accent("█") + accent2("▀▄")]);
+// A K made of a cursor bar and a prompt chevron, like the logo. The bar stands first and the chevron slides in.
+function logo(shown: number): string[] {
+  const chevron = ["  ▄█▀", "▄█▀  ", "▀█▄  ", "  ▀█▄"];
+  const slide = " ".repeat(Math.round((1 - Math.min(1, shown / 0.6)) * 6));
+  return chevron.map((row) => `${accent("██")} ${slide}${shown < 0.1 ? "" : accent2(row)}`);
+}
 
 const TIPS: [string, string][] = [
   ["fix the failing test", "say what you want in plain words"],
