@@ -1,6 +1,8 @@
 {
   "anthropic": { "wire": "anthropic", "keyEnv": "ANTHROPIC_API_KEY", "baseUrlEnv": "ANTHROPIC_BASE_URL" },
   "openai": { "wire": "openai", "baseUrl": "https://api.openai.com/v1", "keyEnv": "OPENAI_API_KEY", "baseUrlEnv": "OPENAI_BASE_URL" },
+  "chatgpt": { "wire": "responses", "baseUrl": "https://api.openai.com/v1", "auth": "chatgpt" },
+  "openai-responses": { "wire": "responses", "baseUrl": "https://api.openai.com/v1", "keyEnv": "OPENAI_API_KEY", "baseUrlEnv": "OPENAI_BASE_URL" },
   "gemini": { "wire": "google", "baseUrl": "https://generativelanguage.googleapis.com/v1beta", "keyEnv": "GEMINI_API_KEY", "baseUrlEnv": "GEMINI_BASE_URL" },
   "google": { "wire": "google", "baseUrl": "https://generativelanguage.googleapis.com/v1beta", "keyEnv": "GEMINI_API_KEY", "baseUrlEnv": "GEMINI_BASE_URL" },
   "openrouter": { "wire": "openai", "baseUrl": "https://openrouter.ai/api/v1", "keyEnv": "OPENROUTER_API_KEY" },

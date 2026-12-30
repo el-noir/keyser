@@ -95,6 +95,10 @@ test("ah login saves a key that later runs send, and ah logout removes it", asyn
   const list = await ah(["providers"], home, { AH_HOME: home });
   expect(list.stdout).toMatch(/groq\s+openai\s+key saved by ah login/);
   expect(list.stdout).toMatch(/ollama\s+openai\s+no key needed/);
+  expect(list.stdout).toMatch(/chatgpt\s+responses\s+not signed in/);
+  const unsigned = await ah(["run", "--prompt", "x", "--model", "chatgpt/gpt-x", "--trace-dir", join(home, "u")], home, { AH_HOME: home });
+  expect(unsigned.code).not.toBe(0);
+  expect(unsigned.stderr).toContain("Not signed in to ChatGPT. Run `ah login chatgpt`.");
   expect(list.stdout).toMatch(/openai\s+openai\s+no key \(OPENAI_API_KEY\)/);
 
   server = sseServer([say("hi")]);

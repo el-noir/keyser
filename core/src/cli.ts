@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent } from "./agent.ts";
+import { accessToken, loadSession, login, logout, planUsageGranted } from "./auth/chatgpt.ts";
 import { loadBuiltinProfiles, parseProfile } from "./profile.ts";
 import { buildSystemPrompt, projectInstructions } from "./prompt.ts";
 import { createProvider } from "./providers/index.ts";
@@ -16,7 +17,7 @@ import { zeroUsage } from "./types.ts";
 const USAGE = `Usage:
   ah run  --model <provider>/<model> (--prompt-file <path> | --prompt <text>) [options]
   ah chat --model <provider>/<model> [options]
-  ah login <provider>         Save an API key (read from stdin) for a provider
+  ah login <provider>         Save an API key (read from stdin), or sign in with ChatGPT (ah login chatgpt)
   ah logout <provider>        Remove a saved key
   ah providers                List providers and whether each has a key
 
@@ -40,12 +41,39 @@ async function accounts(command: "providers" | "login" | "logout", name: string 
   if (command === "providers") {
     for (const [id, entry] of Object.entries(providers)) {
       const c = resolveCredentials(id, entry);
-      const key = c.source === "environment" ? `key from ${entry.keyEnv}` : c.source === "saved" ? "key saved by ah login" : c.source === "not needed" ? "no key needed" : `no key (${entry.keyEnv})`;
+      const session = entry.auth ? loadSession() : undefined;
+      const key = session ? (session.tokens ? `signed in${session.tokens.email ? ` as ${session.tokens.email}` : ""}${planUsageGranted(session) ? "" : ", plan usage not approved"}` : "not signed in (ah login chatgpt)")
+        : c.source === "environment" ? `key from ${entry.keyEnv}` : c.source === "saved" ? "key saved by ah login" : c.source === "not needed" ? "no key needed" : `no key (${entry.keyEnv})`;
       process.stdout.write(`${id.padEnd(12)} ${entry.wire.padEnd(10)} ${key}\n`);
     }
     return 0;
   }
   if (!name || !providers[name]) throw new UsageError(`Name a provider: ${Object.keys(providers).join(", ")}.`);
+  if (providers[name].auth === "chatgpt") {
+    if (command === "logout") {
+      const confirmed = await logout();
+      process.stderr.write(confirmed ? "Signed out of ChatGPT.\n" : "Local tokens were removed, but OpenAI did not confirm the sign-out. You can disconnect the app in ChatGPT Settings.\n");
+      return 0;
+    }
+    const session = await login({
+      open: (url) => {
+        process.stderr.write(`Open this address in your browser to sign in with ChatGPT:\n\n${url}\n\nWaiting for the sign-in to finish...\n`);
+        const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+        try {
+          Bun.spawn([opener, url], { stdout: "ignore", stderr: "ignore" }).unref();
+        } catch {
+          // No browser opener here. The address above still works.
+        }
+      },
+    });
+    const who = session.tokens?.email ? ` as ${session.tokens.email}` : "";
+    if (!planUsageGranted(session)) {
+      process.stderr.write(`Signed in${who}, but plan usage was not approved, so model calls cannot be paid from the plan. Run the login again and allow it, or use an API key.\n`);
+      return 1;
+    }
+    process.stderr.write(`Signed in${who}. Model calls with --model chatgpt/<model> are paid from this ChatGPT plan.\n`);
+    return 0;
+  }
   if (command === "logout") {
     saveKey(name, undefined);
     process.stderr.write(`Removed the saved key for ${name}.\n`);
@@ -119,7 +147,13 @@ async function main(argv: string[]): Promise<number> {
     if (creds.source === "missing" && target.entry.wire !== "anthropic" && !values["base-url"] && !(target.entry.baseUrlEnv && process.env[target.entry.baseUrlEnv])) {
       throw new Error(`${target.entry.keyEnv} is not set. Set it, or run: ah login ${target.provider}`);
     }
-    const provider = createProvider(target.model, target.profile, { baseUrl: creds.baseUrl, apiKey: creds.apiKey });
+    // Fails now, before any work, if the account is not signed in.
+    if (creds.source === "sign-in") await accessToken();
+    const provider = createProvider(target.model, target.profile, {
+      baseUrl: creds.baseUrl,
+      apiKey: creds.apiKey,
+      ...(creds.source === "sign-in" ? { token: () => accessToken() } : {}),
+    });
 
     const abort = new AbortController();
     let interrupts = 0;

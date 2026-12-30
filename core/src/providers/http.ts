@@ -9,6 +9,8 @@ export interface StreamOptions {
   /** Abort when no bytes arrive for this long. */
   idleMs?: number;
   maxRetries?: number;
+  /** HTTP statuses that must not be retried even though they usually are, such as a plan's usage limit. */
+  noRetry?: number[];
   /** Base backoff delay. Tests lower it. */
   backoffMs?: number;
 }
@@ -68,7 +70,7 @@ async function once(opts: StreamOptions, onData: (data: unknown) => void): Promi
     if (!res.ok || !res.body) {
       const text = (await res.text().catch(() => "")).slice(0, 2000);
       const message = `HTTP ${res.status} from ${new URL(opts.url).host}: ${text}`;
-      if (res.status === 429 || res.status >= 500 || res.status === 408) {
+      if ((res.status === 429 || res.status >= 500 || res.status === 408) && !opts.noRetry?.includes(res.status)) {
         const seconds = Number(res.headers.get("retry-after"));
         throw new RetryAfter(message, res.status, Number.isFinite(seconds) ? seconds * 1000 : 0);
       }

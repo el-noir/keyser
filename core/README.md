@@ -3,7 +3,7 @@
 The agent itself: a small loop, five tools, and per-model behaviour kept in data files.
 It is written in TypeScript and runs on [Bun](https://bun.sh).
 
-This is the first version. It covers the loop, the tools, three model wire formats, model profiles, and trace
+This is the first version. It covers the loop, the tools, four model wire formats, model profiles, and trace
 recording. The sandbox, the completion gate, anchored edits and the context manager come later, each behind a
 measured gate on the rig.
 
@@ -29,6 +29,8 @@ This is the interface in [`rig/CONTRACT.md`](../rig/CONTRACT.md).
 | --- | --- | --- |
 | `anthropic` | Anthropic Messages (official SDK) | `ANTHROPIC_API_KEY` |
 | `openai` | OpenAI-compatible chat completions | `OPENAI_API_KEY` |
+| `openai-responses` | OpenAI Responses | `OPENAI_API_KEY` |
+| `chatgpt` | OpenAI Responses | ChatGPT sign-in, see below |
 | `gemini` | Google Gemini | `GEMINI_API_KEY` |
 | `openrouter`, `deepseek`, `groq`, `xai`, `mistral`, `together`, `fireworks`, `cerebras` | OpenAI-compatible | `<NAME>_API_KEY` |
 | `ollama`, `lmstudio` | OpenAI-compatible, local | none |
@@ -49,7 +51,7 @@ The environment variable wins over a saved key.
 
 ### Your own providers
 
-Add any server that speaks one of the three wire formats in `~/.agent-harness/providers.json`:
+Add any server that speaks one of the wire formats (`anthropic`, `openai`, `responses`, `google`) in `~/.agent-harness/providers.json`:
 
 ```json
 { "mylab": { "wire": "openai", "baseUrl": "http://gpu-box:8000/v1", "keyEnv": "MYLAB_KEY" } }
@@ -57,7 +59,22 @@ Add any server that speaks one of the three wire formats in `~/.agent-harness/pr
 
 Then `--model mylab/qwen-coder`. For a one-off, `--model openai/<name> --base-url http://localhost:8000/v1` also works.
 
-Sign-in with a Claude.ai subscription is not offered: Anthropic's terms do not allow third-party apps to use it.
+### Sign in with ChatGPT
+
+```sh
+bin/ah login chatgpt                      # opens the browser; approve plan usage when asked
+bin/ah run --model chatgpt/<model> ...    # model calls are paid from your ChatGPT Plus or Pro plan
+bin/ah logout chatgpt
+```
+
+This follows OpenAI's published flow for open-source, locally run apps
+([docs](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)): a loopback redirect with PKCE, a
+client id issued to this install on first sign-in, and rotating refresh tokens kept in
+`~/.agent-harness/chatgpt.json`, readable only by you. Usage counts against your plan's own limits, which you can
+cap per app in ChatGPT Settings > Usage.
+
+Sign-in with a Claude.ai subscription is not offered. Anthropic's terms do not allow third-party apps to route
+requests through Pro or Max credentials, so Claude models need an API key or a cloud provider.
 
 ## What is in the trace
 
@@ -108,7 +125,8 @@ Claude profiles turn on adaptive thinking, prompt caching, and the server-side r
 | `src/profile.ts`, `profiles/` | Profile loading and the built-in profiles |
 | `src/trace.ts` | `summary.json` and `events.jsonl` |
 | `src/prompt.ts` | The system prompt |
-| `src/cli.ts` | `ah run` and `ah chat` |
+| `src/auth/chatgpt.ts` | ChatGPT sign-in, token refresh and sign-out |
+| `src/cli.ts` | `ah run`, `ah chat`, `ah login` |
 
 ## Develop
 
@@ -124,4 +142,6 @@ model. `scripts/line-budget.ts` fails the build when `src/` passes 5,000 lines.
 
 No run against a real model has been made, because no API key was available where this was built. The wire
 formats are tested against local servers that replay each provider's documented stream shape, so the first
-real run on each provider is the check that still has to happen.
+real run on each provider is the check that still has to happen. The same holds for ChatGPT sign-in: it is
+built from OpenAI's documentation and tested against a stand-in server, and has not yet been used with a real
+ChatGPT account.

@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Usage, Wire } from "./types.ts";
+import { WIRES, type Usage, type Wire } from "./types.ts";
 
 export interface Profile {
   id: string;
@@ -46,7 +46,7 @@ export function parseProfile(text: string, source: string): Profile {
   for (const key of REQUIRED) {
     if (p[key] === undefined) throw new Error(`Profile ${source} is missing "${key}"`);
   }
-  if (!["anthropic", "openai", "google"].includes(p.wire)) throw new Error(`Profile ${source} has unknown wire "${p.wire}"`);
+  if (!WIRES.includes(p.wire)) throw new Error(`Profile ${source} has unknown wire "${p.wire}"`);
   return p;
 }
 
