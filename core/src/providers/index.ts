@@ -3,10 +3,13 @@ import type { Provider } from "../types.ts";
 import { AnthropicProvider } from "./anthropic.ts";
 import { GoogleProvider } from "./google.ts";
 import { OpenAiProvider } from "./openai.ts";
+import { ResponsesProvider } from "./responses.ts";
 
 export interface ProviderOptions {
   baseUrl?: string;
   apiKey?: string;
+  /** For a signed-in account: returns a fresh access token before each call. */
+  token?: () => Promise<string>;
 }
 
 export function createProvider(model: string, profile: Profile, opts: ProviderOptions = {}): Provider {
@@ -19,6 +22,8 @@ export function createProvider(model: string, profile: Profile, opts: ProviderOp
       return new AnthropicProvider(model, profile, { baseUrl: opts.baseUrl, apiKey: opts.apiKey });
     case "openai":
       return new OpenAiProvider(model, profile, { baseUrl: needUrl(), apiKey: opts.apiKey });
+    case "responses":
+      return new ResponsesProvider(model, profile, { baseUrl: needUrl(), token: opts.token ?? opts.apiKey, planUsage: opts.token !== undefined });
     case "google":
       return new GoogleProvider(model, profile, { baseUrl: needUrl(), apiKey: opts.apiKey });
   }

@@ -156,7 +156,7 @@ describe("bash", () => {
     const abort = new AbortController();
     setTimeout(() => abort.abort(new Error("stop")), 200);
     const p = executeCalls([{ id: "1", name: "bash", input: { command: "sleep 30" } }], toolsFor(ctx.profile), { ...ctx, signal: abort.signal });
-    expect(p).rejects.toThrow("stop");
+    await expect(p).rejects.toThrow("stop");
   });
 });
 

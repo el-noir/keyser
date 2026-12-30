@@ -1,6 +1,7 @@
 // Shared types. The conversation is append-only: nothing here is ever rewritten after it is sent.
 
-export type Wire = "anthropic" | "openai" | "google";
+export type Wire = "anthropic" | "openai" | "responses" | "google";
+export const WIRES: Wire[] = ["anthropic", "openai", "responses", "google"];
 
 export interface ToolCall {
   id: string;

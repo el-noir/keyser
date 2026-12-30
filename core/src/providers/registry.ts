@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveProfile, type Profile } from "../profile.ts";
-import type { Wire } from "../types.ts";
+import { WIRES, type Wire } from "../types.ts";
 
 export interface ProviderEntry {
   wire: Wire;
@@ -13,6 +13,8 @@ export interface ProviderEntry {
   /** Environment variable holding the key. A provider without one needs no key, such as a local server. */
   keyEnv?: string;
   baseUrlEnv?: string;
+  /** "chatgpt": the user signs in with their ChatGPT account and calls are paid from their plan. */
+  auth?: "chatgpt";
 }
 
 type Env = Record<string, string | undefined>;
@@ -34,7 +36,7 @@ export function loadProviders(env: Env = process.env): Record<string, ProviderEn
   const userFile = join(homeDir(env), "providers.json");
   const all = { ...readJson<Record<string, ProviderEntry>>(builtinFile), ...readJson<Record<string, ProviderEntry>>(userFile) };
   for (const [name, entry] of Object.entries(all)) {
-    if (!["anthropic", "openai", "google"].includes(entry.wire)) throw new Error(`Provider "${name}" has unknown wire "${entry.wire}". Use anthropic, openai or google.`);
+    if (!WIRES.includes(entry.wire)) throw new Error(`Provider "${name}" has unknown wire "${entry.wire}". Use one of: ${WIRES.join(", ")}.`);
     if (entry.wire !== "anthropic" && !entry.baseUrl && !entry.baseUrlEnv) throw new Error(`Provider "${name}" needs a baseUrl.`);
   }
   return all;
@@ -84,12 +86,13 @@ export interface Credentials {
   apiKey?: string;
   baseUrl?: string;
   /** Where the key was found, for `ah providers`. */
-  source: "environment" | "saved" | "not needed" | "missing";
+  source: "environment" | "saved" | "not needed" | "missing" | "sign-in";
 }
 
 /** The environment wins over a saved key, so a CI or rig run is never surprised by a developer's login. */
 export function resolveCredentials(provider: string, entry: ProviderEntry, env: Env = process.env, baseUrlFlag?: string): Credentials {
   const baseUrl = baseUrlFlag ?? (entry.baseUrlEnv ? env[entry.baseUrlEnv] : undefined) ?? entry.baseUrl;
+  if (entry.auth) return { baseUrl, source: "sign-in" };
   const fromEnv = entry.keyEnv ? env[entry.keyEnv] : undefined;
   if (fromEnv) return { apiKey: fromEnv, baseUrl, source: "environment" };
   const saved = loadSavedKeys(env)[provider];

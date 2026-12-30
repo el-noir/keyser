@@ -58,7 +58,7 @@ describe("openai wire", () => {
     const p = new OpenAiProvider("m", profile(), { baseUrl: server.url, backoffMs: 5 });
     expect((await p.complete(request([{ role: "user", text: "hi" }]), {})).message.text).toBe("fine");
     expect(server.bodies).toHaveLength(3);
-    expect(p.complete(request([{ role: "user", text: "hi" }]), {})).rejects.toThrow("HTTP 400");
+    await expect(p.complete(request([{ role: "user", text: "hi" }]), {})).rejects.toThrow("HTTP 400");
   });
 
   test("bad tool JSON and a length stop are surfaced, not hidden", async () => {
