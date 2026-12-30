@@ -21,15 +21,9 @@ asking about that command again.
 
 ![The permission question](docs/images/permission-question.png)
 
-`/permissions` turns asking on or off, for one session or as your default.
-
-![The permissions screen](docs/images/permissions.png)
-
-The first run is three choices with the arrow keys, then the welcome card.
+The first run is three choices with the arrow keys.
 
 ![First-time setup](docs/images/setup.png)
-
-![The welcome card](docs/images/welcome.png)
 
 The pictures are the program's real output with a stand-in model behind it. Colours follow your terminal's own
 palette. [The session](docs/session.md) describes every key and command.
