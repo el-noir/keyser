@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import builtinProviders from "../../packages/core/providers.json" with { type: "json" };
+import builtinProviders from "../../profiles/providers.json" with { type: "json" };
 import { loadProviders } from "../../packages/core/src/providers/registry.ts";
 import { WIRES } from "../../packages/core/src/types.ts";
 import { removeDir, tmp } from "../../packages/core/test/helpers.ts";
