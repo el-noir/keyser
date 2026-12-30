@@ -18,6 +18,8 @@ const TIPS: [string, string][] = [
   ["fix the failing test", "say what you want in plain words"],
   ["@", "point at a file"],
   ["/model", "choose the model from a list"],
+  ["/effort", "choose how hard it thinks"],
+  ["/settings", "see and change every setting"],
   ["/", "see every other command"],
   ["shift+tab", "change how often it asks first"],
   ["esc", "stop it mid-task and correct it"],

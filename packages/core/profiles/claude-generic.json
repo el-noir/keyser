@@ -31,5 +31,20 @@
   "toolOutputCap": 16000,
   "bashTimeoutSec": 120,
   "bashMaxTimeoutSec": 1800,
-  "vision": true
+  "vision": true,
+  "effortLevels": [
+    {
+      "match": [
+        "*"
+      ],
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "high"
+    }
+  ]
 }

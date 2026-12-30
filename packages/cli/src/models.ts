@@ -1,3 +1,6 @@
+import { effortLevels, loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
+import { loadProviders, resolveModel } from "@agent-harness/core/providers/registry.ts";
+import { CLAUDE_CODE_EFFORTS, isClaudeCode } from "./claudecode.ts";
 // Asks a provider which models it serves. Used by `ah models`, `ah setup` and `ah doctor`.
 import { tokenFor } from "./auth.ts";
 import type { Credentials, ProviderEntry } from "@agent-harness/core/providers/registry.ts";
@@ -28,4 +31,15 @@ export async function listModels(entry: ProviderEntry, creds: Credentials, timeo
   const body = JSON.parse(text) as { data?: { id?: string }[]; models?: { name?: string }[] };
   const ids = body.data ? body.data.map((m) => m.id) : (body.models ?? []).map((m) => m.name?.replace(/^models\//, ""));
   return ids.filter((id): id is string => Boolean(id)).sort();
+}
+
+/** The effort levels a model accepts, lowest first, and its default. Empty for a model with no such setting or one ah does not know. */
+export function effortsFor(model: string): { levels: string[]; default: string | undefined } {
+  if (isClaudeCode(model)) return { levels: CLAUDE_CODE_EFFORTS, default: undefined };
+  try {
+    const target = resolveModel(model, loadBuiltinProfiles(), loadProviders());
+    return effortLevels(target.profile, (target.model.split("/").pop() ?? target.model).split(":")[0] ?? target.model);
+  } catch {
+    return { levels: [], default: undefined };
+  }
 }

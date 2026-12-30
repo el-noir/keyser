@@ -5,6 +5,55 @@
   ],
   "wire": "anthropic",
   "effort": "high",
+  "effortLevels": [
+    {
+      "match": [
+        "*"
+      ],
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "high"
+    },
+    {
+      "match": [
+        "claude-sonnet-4-6*"
+      ],
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "default": "high"
+    },
+    {
+      "match": [
+        "claude-sonnet-4-5*",
+        "claude-sonnet-4-0*",
+        "claude-sonnet-4-2*",
+        "claude-sonnet-3*"
+      ],
+      "levels": []
+    },
+    {
+      "match": [
+        "claude-sonnet-5-6*"
+      ],
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "medium"
+    }
+  ],
   "price": {
     "input": 2,
     "output": 10,

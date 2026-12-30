@@ -37,6 +37,8 @@ export const CLAUDE_CODE_CHOICES: { id: string; note: string }[] = [
   { id: "claude-sonnet-5-6", note: "this exact version" },
   { id: "claude-haiku-5-5", note: "this exact version" },
 ];
+/** The levels `claude --effort` takes, as its own help lists them (Claude Code 2.1.358). */
+export const CLAUDE_CODE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const CLAUDE_CODE_MODELS = CLAUDE_CODE_CHOICES.map((c) => c.id);
 export const isClaudeCode = (model: string) => model === CLAUDE_CODE || model.startsWith(`${CLAUDE_CODE}/`);
 
@@ -170,6 +172,8 @@ function loadLinks(): Record<string, string> {
 export interface ClaudeCodeOptions {
   /** As given by the user: claude-code/<model>. */
   model: string;
+  /** Passed to Claude Code as --effort. Left out, Claude Code uses its own setting. */
+  effort?: string;
   cwd: string;
   trace: Trace;
   /** ah's own session id, so `ah -c` continues the same Claude Code conversation. */
@@ -227,6 +231,7 @@ export class ClaudeCodeAgent {
     const name = opts.model.split("/")[1];
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-mode", PERMISSION_MODE[opts.mode()]];
     if (name && name !== "default") args.push("--model", name);
+    if (opts.effort) args.push("--effort", opts.effort);
     if (this.claudeSession) args.push("--resume", this.claudeSession);
     // A quote or a percent sign cannot be passed safely through cmd.exe, so such a rule stays behind on Windows.
     const allowed = opts.allowed().filter((prefix) => !windows || !/["%]/.test(prefix)).map((prefix) => `Bash(${prefix} *)`);

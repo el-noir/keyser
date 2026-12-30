@@ -7,10 +7,15 @@ import { pickOne } from "@agent-harness/tui/prompt.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../claudecode.ts";
 import { providerStatus } from "./accounts.ts";
 import { loadAllowed, loadAllowedSites, saveAllowed, saveAllowedSites } from "../config/allowed.ts";
-import { loadSettings, saveUserSetting } from "../config/settings.ts";
+import { loadSettings, saveUserSetting, type SettingKey } from "../config/settings.ts";
+import type { Message } from "@agent-harness/core/types.ts";
+import type { SettingRow } from "@agent-harness/tui/host.ts";
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { UsageError } from "../usage.ts";
 import { ask, readLine } from "../input.ts";
-import { listModels } from "../models.ts";
+import { effortsFor, listModels } from "../models.ts";
+import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
 import { gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
@@ -34,6 +39,33 @@ async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined>
 
 export function chat(args: string[], version = ""): Promise<number> {
   return withSession(args, (session) => (!session.plain && !session.quiet && process.stdin.isTTY && process.stdout.isTTY ? full(session, version) : plain(session)), pick, { checkpoints: true, interactive: true });
+}
+
+/** The conversation as Markdown: what was said, and one line per tool the agent used. Tool output is left out. */
+export function conversationMarkdown(title: string, model: string, messages: Message[]): string {
+  const parts = [`# ${title}`, `Model: ${model}`];
+  for (const m of messages) {
+    if (m.role === "user") parts.push(`## You\n\n${m.text}`);
+    else if (m.role === "assistant") {
+      const used = m.toolCalls.map((c) => `- used \`${c.name}\`${typeof c.input.path === "string" ? ` on ${c.input.path}` : typeof c.input.command === "string" ? `: \`${c.input.command.split("\n")[0]}\`` : ""}`);
+      if (m.text.trim() || used.length) parts.push(`## ah\n\n${[m.text.trim(), used.join("\n")].filter(Boolean).join("\n\n")}`);
+    }
+  }
+  return parts.join("\n\n") + "\n";
+}
+
+/** The rows of the settings screen: the value in force, and the choices where the screen itself changes it. */
+function settingRows(session: Session): SettingRow[] {
+  const saved = loadSettings(session.cwd).values;
+  const onOff = (on: string, off: string) => [{ value: "on", description: on }, { value: "off", description: off }];
+  return [
+    { key: "model", label: "Model", value: session.model },
+    { key: "effort", label: "Effort", value: session.effort ?? "this model has none" },
+    { key: "approvals", label: "Asking", value: session.approvals },
+    { key: "web", label: "Web", value: saved.web ?? "on", choices: onOff("the agent may search the web and read pages", "the agent stays off the web"), nextSession: true },
+    { key: "sandbox", label: "Sandbox", value: saved.sandbox ?? "auto", choices: [{ value: "auto", description: "confine commands where this system can" }, { value: "on", description: "refuse to run without a sandbox" }, { value: "off", description: "run commands unconfined" }], nextSession: true },
+    { key: "lsp", label: "Code checks", value: saved.lsp ?? "ask", choices: onOff("language servers may start, for type errors after edits", "never start language servers"), nextSession: true },
+  ];
 }
 
 /** What changed in the folder, for /diff: git's summary when this is a repository. */
@@ -77,6 +109,34 @@ function full(session: Session, version: string): Promise<number> {
     models: () => usableModels(session.model.split("/")[0]!),
     // The conversation moves to the new model, and file changes made so far can still be undone.
     setModel: (model) => session.start({ model, messages: session.agent.messages, checkpointsFor: id }),
+    // The conversation carries on with the new level, and later sessions start with it.
+    setEffort: async (level) => {
+      await session.start({ effort: level, messages: session.agent.messages, checkpointsFor: id });
+      saveUserSetting("effort", level ?? undefined);
+    },
+    settings: () => settingRows(session),
+    saveSetting: (key, value) => saveUserSetting(key as SettingKey, value),
+    status: async () => {
+      const provider = session.model.split("/")[0]!;
+      const entry = loadProviders()[provider];
+      return [
+        `ah ${version}`,
+        `model      ${session.model}`,
+        `effort     ${session.effort ?? "this model has no effort setting"}`,
+        `sign-in    ${provider === CLAUDE_CODE ? claudeCodeStatus().text : entry ? providerStatus(provider, entry).text : "unknown provider"}`,
+        `folder     ${session.cwd}`,
+        `asking     ${session.approvals}`,
+        `safety     ${session.ownRules ?? session.sandboxNote}`,
+        `check      ${session.check ?? "none set"}`,
+        `session    ${id}`,
+        `trace      ${session.traceDir}`,
+      ];
+    },
+    exportTo: (path) => {
+      const file = resolve(session.cwd, path || `ah-conversation-${id.slice(0, 8)}.md`);
+      writeFileSync(file, conversationMarkdown(title || "Conversation", session.model, session.agent.messages));
+      return file;
+    },
     diff: async () => changes(session.cwd),
     saveMode: (mode) => saveUserSetting("approvals", mode),
     allowed: loadAllowed,
@@ -123,6 +183,39 @@ export async function model(args: string[]): Promise<number> {
   }
   if (!chosen.includes("/")) throw new UsageError("Name the model as <provider>/<model>, for example anthropic/claude-haiku-5-5.");
   process.stderr.write(`Default model is now ${chosen}. Saved in ${saveUserSetting("model", chosen)}.\n`);
+  // A level saved for the earlier model may not exist on this one.
+  const kept = loadSettings(process.cwd()).values.effort;
+  if (kept && !effortsFor(chosen).levels.includes(kept)) {
+    saveUserSetting("effort", undefined);
+    process.stderr.write(`Effort "${kept}" is not a level of ${chosen}, so it was cleared. Run \`ah effort\` to choose one.\n`);
+  }
+  return 0;
+}
+
+/** `ah effort`: choose the default effort level for the default model, from the levels that model accepts. */
+export async function effort(args: string[]): Promise<number> {
+  const current = loadSettings(process.cwd()).values;
+  if (!current.model) throw new UsageError("No model is chosen yet. Run `ah setup` first.");
+  const { levels, default: usual } = effortsFor(current.model);
+  let chosen = args[0];
+  if (!chosen) {
+    if (!process.stdin.isTTY || !process.stderr.isTTY) {
+      process.stdout.write(`${current.effort ?? (levels.length ? `the model's default${usual ? ` (${usual})` : ""}` : `${current.model} has no effort setting`)}\n`);
+      return 0;
+    }
+    if (!levels.length) throw new UsageError(`${current.model} has no effort setting.`);
+    chosen = await pickOne("Effort", `How hard should ${current.model} think?`, [
+      { value: "default", label: `the model's default${usual ? ` (${usual})` : ""}`, description: current.effort ? "" : "in use" },
+      ...levels.map((l) => ({ value: l, label: l, description: [EFFORT_HELP[l], l === current.effort ? "in use" : ""].filter(Boolean).join(" · ") })),
+    ]);
+    if (!chosen) return 1;
+  }
+  if (chosen === "default") {
+    process.stderr.write(`Effort is back to the model's default. Saved in ${saveUserSetting("effort", undefined)}.\n`);
+    return 0;
+  }
+  if (!levels.includes(chosen)) throw new UsageError(levels.length ? `${current.model} does not take effort "${chosen}". It takes: ${levels.join(", ")}.` : `${current.model} has no effort setting.`);
+  process.stderr.write(`Effort is now ${chosen} for ${current.model}. Saved in ${saveUserSetting("effort", chosen)}.\n`);
   return 0;
 }
 
