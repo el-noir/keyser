@@ -1,0 +1,97 @@
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Agent } from "../src/agent.ts";
+import { CompletionGate, onlyLooks, type GateOptions, type GateVerdict } from "../src/gate.ts";
+import { toolsFor } from "../src/tools/index.ts";
+import { profile, ScriptedProvider, tmp, type Step } from "./helpers.ts";
+
+function make(steps: Step[], gateOptions: GateOptions = {}) {
+  const cwd = tmp();
+  const provider = new ScriptedProvider(steps);
+  const p = profile();
+  const seen: (GateVerdict | "checking")[] = [];
+  const agent = new Agent({ provider, profile: p, model: "t/x", system: "S", tools: toolsFor(p), cwd, spillDir: join(cwd, ".spill"), gate: new CompletionGate(gateOptions), onGate: (v) => seen.push(v) });
+  const userTexts = () => provider.requests.at(-1)!.messages.filter((m) => m.role === "user").map((m) => m.text);
+  return { cwd, provider, agent, seen, userTexts };
+}
+
+const edit = { name: "write", input: { path: "a.txt", content: "new" } };
+
+describe("completion gate", () => {
+  test("a run that changes nothing finishes at once, with no extra model call", async () => {
+    const t = make([{ calls: [{ name: "bash", input: { command: "ls" } }] }, { text: "it is a folder" }]);
+    const r = await t.agent.run("what is here?");
+    expect(r.status).toBe("done");
+    expect(r.unverified).toBeUndefined();
+    expect(t.provider.requests).toHaveLength(2);
+    expect(t.seen).toEqual(["checking", { pass: true }]);
+  });
+
+  test("an edit with nothing run after it sends the model back once", async () => {
+    const t = make([{ calls: [edit] }, { calls: [{ name: "bash", input: { command: "cat a.txt && git status" } }] }, { text: "done" }, { calls: [{ name: "bash", input: { command: "test -f a.txt" } }] }, { text: "verified" }]);
+    const r = await t.agent.run("change a");
+    expect(r.text).toBe("verified");
+    expect(r.unverified).toBeUndefined();
+    expect(t.userTexts()[1]).toContain("you changed these files and ran nothing afterwards");
+    expect(t.userTexts()[1]).toContain("a.txt");
+    expect(t.seen.filter((v) => v !== "checking").map((v) => (v as GateVerdict).pass)).toEqual([false, true]);
+  });
+
+  test("the model may answer that it cannot verify; the run ends and says so", async () => {
+    const t = make([{ calls: [edit] }, { text: "done" }, { text: "Unverified: nothing here can run it." }]);
+    const r = await t.agent.run("change a");
+    expect(r.status).toBe("done");
+    expect(t.provider.requests).toHaveLength(3);
+    expect(r.text).toContain("Unverified");
+  });
+
+  test("verified work passes without a word", async () => {
+    const t = make([{ calls: [edit] }, { calls: [{ name: "bash", input: { command: "test -f a.txt" } }] }, { text: "done" }]);
+    await t.agent.run("change a");
+    expect(t.provider.requests).toHaveLength(3);
+    expect(t.userTexts()).toHaveLength(1);
+  });
+
+  test("a failing last command is called out", async () => {
+    const t = make([{ calls: [{ name: "bash", input: { command: "exit 7" } }] }, { text: "done" }, { text: "it does not matter because of X" }]);
+    await t.agent.run("go");
+    expect(t.userTexts()[1]).toContain("your last command failed");
+    expect(t.userTexts()[1]).toContain("exit 7");
+  });
+
+  test("a check command must pass, and its output goes back to the model", async () => {
+    const t = make(
+      [{ calls: [edit] }, { text: "done" }, { calls: [{ name: "write", input: { path: "ok", content: "" } }] }, { text: "fixed" }],
+      { check: "test -f ok || { echo missing ok; exit 2; }" },
+    );
+    const r = await t.agent.run("change a");
+    expect(r.text).toBe("fixed");
+    expect(r.unverified).toBeUndefined();
+    expect(t.userTexts()[1]).toContain("failed with exit code 2");
+    expect(t.userTexts()[1]).toContain("missing ok");
+    expect(t.seen.at(-1)).toEqual({ pass: true });
+  });
+
+  test("a check that never passes stops after the limit and the run is reported unverified", async () => {
+    const t = make([{ calls: [edit] }, { text: "done" }, { text: "done again" }, { text: "really done" }], { check: "exit 1", maxPushbacks: 2 });
+    const r = await t.agent.run("change a");
+    expect(r.status).toBe("done");
+    expect(r.unverified).toBe("check_failed");
+    expect(t.provider.requests).toHaveLength(4);
+  });
+
+  test("the check is skipped when nothing changed, and the limit resets on the next run", async () => {
+    const t = make([{ text: "hello" }, { calls: [edit] }, { text: "done" }, { text: "cannot fix" }], { check: "exit 1", maxPushbacks: 1 });
+    expect((await t.agent.run("hi")).unverified).toBeUndefined();
+    expect(t.seen).toEqual(["checking", { pass: true }]);
+    const r = await t.agent.run("change a");
+    expect(r.unverified).toBe("check_failed");
+    expect(t.provider.requests).toHaveLength(4);
+  });
+
+  test("looking is not verifying", () => {
+    for (const c of ["ls -la", "cat a.txt | head -5", "git diff && git status", "grep -rn foo src; pwd"]) expect(onlyLooks(c)).toBe(true);
+    for (const c of ["npm test", "cd app && bun test", "python main.py", "git commit -m x", "catalog build"]) expect(onlyLooks(c)).toBe(false);
+  });
+});
