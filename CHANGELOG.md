@@ -1,11 +1,14 @@
 # Changelog
 
-## 0.2.0
+## Unreleased
 
 - `keyser best` tries a task several ways side by side, each in its own copy of the folder, and keeps the
   attempt with the strongest proof.
 - A budget for each task: `keyser config set budget`, `--budget` and `/budget`. The agent is told to wrap up
   near the limit and is stopped at it.
+
+## 0.2.0
+
 - A proof receipt after every task that changed files, built from the trace: what changed, and which command
   failed before the change and passed after it. `keyser receipt` prints it, also as Markdown or JSON.
 - `keyser fix`, `/fix` and `--fail-first`: a bug fix is accepted only when a test was seen failing first.
