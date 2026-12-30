@@ -3,10 +3,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { resolveProfile, type Profile } from "../profile.ts";
+import { resolveProfile, type Profile } from "../model/profile.ts";
 import { WIRES, type Wire } from "../types.ts";
 // Imported, not read from disk, so the list travels inside a compiled one-file program.
-import builtin from "../../providers.json" with { type: "json" };
+import builtin from "../../../../profiles/providers.json" with { type: "json" };
 
 export interface ProviderEntry {
   wire: Wire;

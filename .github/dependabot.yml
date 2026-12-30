@@ -9,6 +9,6 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: uv
-    directory: /rig
+    directory: /benchmarks
     schedule:
       interval: monthly

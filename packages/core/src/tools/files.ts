@@ -1,7 +1,7 @@
 // read, write and edit.
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { canWrite } from "../sandbox.ts";
+import { canWrite } from "../sandbox/sandbox.ts";
 import { ToolError, type Tool, type ToolContext, type ToolOutput } from "./types.ts";
 
 const MAX_READ_LINES = 2000;

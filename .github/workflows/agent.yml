@@ -2,9 +2,9 @@ name: agent
 on:
   push:
     branches: [main, dev]
-    paths: ["packages/**", "scripts/**", "package.json", "bun.lock", "tsconfig.json", ".github/workflows/agent.yml"]
+    paths: ["packages/**", "scripts/**", "profiles/**", "themes/**", "package.json", "bun.lock", "tsconfig.json", ".github/workflows/agent.yml"]
   pull_request:
-    paths: ["packages/**", "scripts/**", "package.json", "bun.lock", "tsconfig.json", ".github/workflows/agent.yml"]
+    paths: ["packages/**", "scripts/**", "profiles/**", "themes/**", "package.json", "bun.lock", "tsconfig.json", ".github/workflows/agent.yml"]
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,7 @@ jobs:
       - name: Source install works on a clean copy
         run: |
           mkdir "$RUNNER_TEMP/agent"
-          git ls-files package.json bun.lock packages scripts | tar -cf - -T - | tar -xf - -C "$RUNNER_TEMP/agent"
+          git ls-files package.json bun.lock packages scripts profiles themes | tar -cf - -T - | tar -xf - -C "$RUNNER_TEMP/agent"
           bash "$RUNNER_TEMP/agent/scripts/install-from-source.sh"
           "$RUNNER_TEMP/agent/packages/cli/bin/keyser" --version
   windows:
@@ -40,7 +40,7 @@ jobs:
         shell: powershell
         run: |
           $dest = Join-Path $env:RUNNER_TEMP "agent"
-          git ls-files package.json bun.lock packages scripts | ForEach-Object {
+          git ls-files package.json bun.lock packages scripts profiles themes | ForEach-Object {
             $to = Join-Path $dest $_
             New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null
             Copy-Item $_ $to

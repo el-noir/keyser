@@ -3,13 +3,13 @@
 The engine: a small loop, five tools, and per-model behaviour kept in data files. Tools beyond those five, such as
 web search and background jobs, live in [`../tools`](../tools) and are named in the same profiles. It is written in TypeScript and
 runs on [Bun](https://bun.sh). It has no terminal code. The `keyser` command that drives it lives in
-[`../cli`](../cli), and the rig measures the two together through [`rig/CONTRACT.md`](../../rig/CONTRACT.md).
+[`../cli`](../cli), and the rig measures the two together through [`benchmarks/CONTRACT.md`](../../benchmarks/CONTRACT.md).
 
 It covers the loop, the tools, four model wire formats, model profiles, trace recording, and a sandbox that is
 on by default. Anchored edits and the context manager come later, each behind
 a measured gate on the rig.
 
-Using the agent is covered in [`docs/`](../../docs/quickstart.md).
+Using the agent is covered in [`docs/`](../../docs/guides/quickstart.md).
 
 ## What is in the trace
 

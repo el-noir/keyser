@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sets up keyser from this source tree: fetches Bun if it is missing and installs dependencies. Safe to run again.
-# Needs only bash, curl and tar on Linux or macOS. This is the install step in rig/CONTRACT.md.
+# Needs only bash, curl and tar on Linux or macOS. This is the install step in benchmarks/CONTRACT.md.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 keyser="$root/packages/cli/bin/keyser"

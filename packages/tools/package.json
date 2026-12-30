@@ -8,7 +8,6 @@
     "./*": "./src/*"
   },
   "dependencies": {
-    "@agent-harness/core": "workspace:*",
-    "@anthropic-ai/sdk": "^1.25.0"
+    "@agent-harness/core": "workspace:*"
   }
 }

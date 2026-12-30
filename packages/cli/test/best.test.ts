@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyChanges, attemptLine, copyFolder, pickBest, type Attempt } from "../src/commands/best.ts";
 import { loadSettings } from "../src/config/settings.ts";
-import type { Receipt } from "../src/receipt.ts";
+import type { Receipt } from "../src/proof/receipt.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "keyser-best-"));
 const receipt = (result: Receipt["result"], over: Partial<Receipt> = {}): Receipt => ({ result, task: "t", model: "m", files: [], ran: [], pictures: 0, steps: 3, costUsd: 0.01, seconds: 1, time: "", ...over }) as Receipt;

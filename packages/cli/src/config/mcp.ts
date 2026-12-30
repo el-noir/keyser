@@ -4,9 +4,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { projectRoot } from "@agent-harness/core/prompt.ts";
+import { projectRoot } from "@agent-harness/core/loop/prompt.ts";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
-import type { McpServer } from "@agent-harness/tools/mcp/client.ts";
+import type { McpServer } from "@agent-harness/mcp/client.ts";
 
 type Env = Record<string, string | undefined>;
 

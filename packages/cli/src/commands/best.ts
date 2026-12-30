@@ -5,13 +5,13 @@ import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, r
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
-import { selfCommand } from "@agent-harness/tools/scope/bridge.ts";
-import { loadScope } from "@agent-harness/tools/scope/scope.ts";
+import { selfCommand } from "@agent-harness/security/bridge.ts";
+import { loadScope } from "@agent-harness/security/scope.ts";
 import { SnapshotStore, type Change } from "@agent-harness/tools/snapshots.ts";
 import { loadSettings } from "../config/settings.ts";
-import { buildReceipt, readTrace, receiptText, type Receipt } from "../receipt.ts";
+import { buildReceipt, readTrace, receiptText, type Receipt } from "../proof/receipt.ts";
 import { sessionsDir } from "../session/store.ts";
-import { UsageError } from "../usage.ts";
+import { UsageError } from "../io/usage.ts";
 import { engagementFiles } from "./scope.ts";
 
 /** Folders that are large, rebuilt by a tool, and only read by the work: each attempt shares the original's. */

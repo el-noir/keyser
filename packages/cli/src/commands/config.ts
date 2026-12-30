@@ -1,8 +1,8 @@
 // `keyser config`: shows every setting and the file that set it, and changes the user's own settings.
 import { existsSync } from "node:fs";
 import { loadSettings, saveUserSetting, SETTING_KEYS, type SettingKey } from "../config/settings.ts";
-import { checkModelName } from "../models.ts";
-import { UsageError } from "../usage.ts";
+import { checkModelName } from "../providers/models.ts";
+import { UsageError } from "../io/usage.ts";
 
 const isKey = (key: string | undefined): key is SettingKey => SETTING_KEYS.includes(key as SettingKey);
 

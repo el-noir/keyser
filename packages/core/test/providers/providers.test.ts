@@ -1,0 +1,250 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { loadBuiltinProfiles, resolveProfile } from "../../src/model/profile.ts";
+import { AnthropicProvider } from "../../src/providers/anthropic.ts";
+import { GoogleProvider } from "../../src/providers/google.ts";
+import { OpenAiProvider } from "../../src/providers/openai.ts";
+import { ALL_TOOLS } from "../../src/tools/index.ts";
+import type { Message, ModelRequest } from "../../src/types.ts";
+import { data, event, profile, sseServer } from "../helpers.ts";
+
+const tools = [ALL_TOOLS.read!.spec, ALL_TOOLS.bash!.spec];
+const request = (messages: Message[]): ModelRequest => ({ system: "SYS", tools, messages });
+let server: ReturnType<typeof sseServer> | undefined;
+afterEach(() => { server?.stop(); server = undefined; });
+
+describe("openai wire", () => {
+  const turn1 = [
+    data({ model: "m-1", choices: [{ delta: { role: "assistant", content: "Let me " } }] }),
+    data({ choices: [{ delta: { content: "look." } }] }),
+    data({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call_a", function: { name: "read", arguments: '{"pa' } }] } }] }),
+    data({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'th":"a.txt"}' } }, { index: 1, id: "call_b", function: { name: "bash", arguments: "" } }] } }] }),
+    data({ choices: [{ delta: { tool_calls: [{ index: 1, function: { arguments: '{"command":"ls"}' } }] } }] }),
+    data({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }),
+    data({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 30, prompt_tokens_details: { cached_tokens: 100 } } }),
+    "data: [DONE]\n\n",
+  ];
+
+  test("assembles streamed text, tool calls and usage, then replays the turn", async () => {
+    server = sseServer([turn1, [data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })]]);
+    const p = new OpenAiProvider("m", profile({ effort: "low" }), { baseUrl: server.url + "/v1", apiKey: "k" });
+    let streamed = "";
+    const history: Message[] = [{ role: "user", text: "hi" }];
+    const r = await p.complete(request(history), { onText: (d) => (streamed += d) });
+    expect(streamed).toBe("Let me look.");
+    expect(r.stop).toBe("tool_use");
+    expect(r.model).toBe("m-1");
+    expect(r.message.toolCalls).toEqual([{ id: "call_a", name: "read", input: { path: "a.txt" } }, { id: "call_b", name: "bash", input: { command: "ls" } }]);
+    expect(r.usage).toEqual({ input: 20, output: 30, cacheRead: 100, cacheWrite: 0 });
+
+    const body = server.bodies[0]!;
+    expect(server.paths[0]).toBe("/v1/chat/completions");
+    expect(server.headers[0]!.get("authorization")).toBe("Bearer k");
+    expect(body).toMatchObject({ model: "m", stream: true, max_tokens: 1000, reasoning_effort: "low", stream_options: { include_usage: true } });
+    expect((body.messages as unknown[])[0]).toEqual({ role: "system", content: "SYS" });
+    expect((body.tools as { function: { name: string } }[]).map((t) => t.function.name)).toEqual(["read", "bash"]);
+
+    history.push(r.message, { role: "tool", results: [{ id: "call_a", name: "read", output: "A", isError: false }, { id: "call_b", name: "bash", output: "boom", isError: true }] });
+    const r2 = await p.complete(request(history), {});
+    expect(r2.stop).toBe("end");
+    const sent = server.bodies[1]!.messages as Record<string, unknown>[];
+    expect(sent.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool", "tool"]);
+    expect((sent[2]!.tool_calls as { id: string; function: { arguments: string } }[])[0]).toMatchObject({ id: "call_a", function: { arguments: '{"path":"a.txt"}' } });
+    expect(sent[4]).toEqual({ role: "tool", tool_call_id: "call_b", content: "ERROR: boom" });
+  });
+
+  test("retries a 429 and a 500, and does not retry a 400", async () => {
+    const ok = [data({ choices: [{ delta: { content: "fine" }, finish_reason: "stop" }] })];
+    server = sseServer([{ status: 429, body: "slow down", headers: { "retry-after": "0" } }, { status: 500, body: "oops" }, ok, { status: 400, body: "bad model" }]);
+    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url, backoffMs: 5 });
+    expect((await p.complete(request([{ role: "user", text: "hi" }]), {})).message.text).toBe("fine");
+    expect(server.bodies).toHaveLength(3);
+    await expect(p.complete(request([{ role: "user", text: "hi" }]), {})).rejects.toThrow("HTTP 400");
+  });
+
+  test("bad tool JSON and a length stop are surfaced, not hidden", async () => {
+    server = sseServer([[
+      data({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "read", arguments: '{"path": "a' } }] } }] }),
+      data({ choices: [{ delta: {}, finish_reason: "length" }] }),
+    ]]);
+    const r = await new OpenAiProvider("m", profile(), { baseUrl: server.url }).complete(request([{ role: "user", text: "hi" }]), {});
+    expect(r.stop).toBe("max_tokens");
+    expect(r.message.toolCalls[0]!.input).toEqual({ __invalid_json: '{"path": "a' });
+  });
+});
+
+describe("google wire", () => {
+  test("assembles parts, keeps signatures for replay, and maps usage", async () => {
+    server = sseServer([
+      [
+        data({ candidates: [{ content: { parts: [{ text: "Check" }] } }], modelVersion: "gemini-x" }),
+        data({ candidates: [{ content: { parts: [{ text: "ing." }] } }] }),
+        data({ candidates: [{ content: { parts: [{ functionCall: { name: "read", args: { path: "a.txt" } }, thoughtSignature: "SIG" }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 200, candidatesTokenCount: 20, thoughtsTokenCount: 5, cachedContentTokenCount: 150 } }),
+      ],
+      [data({ candidates: [{ content: { parts: [{ text: "done" }] }, finishReason: "STOP" }] })],
+    ]);
+    const p = new GoogleProvider("gemini-x", profile({ wire: "google" }), { baseUrl: server.url + "/v1beta", apiKey: "gk" });
+    const history: Message[] = [{ role: "user", text: "hi" }];
+    const r = await p.complete(request(history), {});
+    expect(r.message.text).toBe("Checking.");
+    expect(r.stop).toBe("tool_use");
+    expect(r.message.toolCalls).toHaveLength(1);
+    expect(r.message.toolCalls[0]).toMatchObject({ name: "read", input: { path: "a.txt" } });
+    expect(r.usage).toEqual({ input: 50, output: 25, cacheRead: 150, cacheWrite: 0 });
+    expect(server.paths[0]).toBe("/v1beta/models/gemini-x:streamGenerateContent?alt=sse");
+    expect(server.headers[0]!.get("x-goog-api-key")).toBe("gk");
+    const decl = (server.bodies[0]!.tools as { functionDeclarations: { parameters: Record<string, unknown> }[] }[])[0]!.functionDeclarations[0]!;
+    expect("additionalProperties" in decl.parameters).toBe(false);
+
+    history.push(r.message, { role: "tool", results: [{ id: r.message.toolCalls[0]!.id, name: "read", output: "A", isError: false }] }, { role: "user", text: "also this" });
+    await p.complete(request(history), {});
+    const contents = server.bodies[1]!.contents as { role: string; parts: Record<string, unknown>[] }[];
+    expect(contents.map((c) => c.role)).toEqual(["user", "model", "user"]);
+    expect(contents[1]!.parts).toEqual([{ text: "Checking." }, { functionCall: { name: "read", args: { path: "a.txt" } }, thoughtSignature: "SIG" }]);
+    expect(contents[2]!.parts).toEqual([{ functionResponse: { name: "read", response: { output: "A" } } }, { text: "also this" }]);
+  });
+});
+
+describe("anthropic wire", () => {
+  const usage = { input_tokens: 12, output_tokens: 1, cache_read_input_tokens: 900, cache_creation_input_tokens: 40 };
+  const stream = (blocks: Record<string, unknown>[][], stop: string) => [
+    event("message_start", { message: { id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-6", content: [], stop_reason: null, stop_sequence: null, usage } }),
+    ...blocks.flatMap(([start, ...deltas], index) => [
+      event("content_block_start", { index, content_block: start }),
+      ...deltas.map((delta) => event("content_block_delta", { index, delta })),
+      event("content_block_stop", { index }),
+    ]),
+    event("message_delta", { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 55 } }),
+    event("message_stop", {}),
+  ];
+  const opus = resolveProfile("claude-opus-5-6", loadBuiltinProfiles())!;
+
+  test("sends the profile's settings, parses the stream, and replays thinking blocks unchanged", async () => {
+    server = sseServer([
+      stream([
+        [{ type: "thinking", thinking: "", signature: "" }, { type: "signature_delta", signature: "SIG" }],
+        [{ type: "text", text: "" }, { type: "text_delta", text: "Reading " }, { type: "text_delta", text: "it." }],
+        [{ type: "tool_use", id: "toolu_1", name: "read", input: {} }, { type: "input_json_delta", partial_json: '{"path":' }, { type: "input_json_delta", partial_json: '"a.txt"}' }],
+      ], "tool_use"),
+      stream([[{ type: "text", text: "" }, { type: "text_delta", text: "ok" }]], "end_turn"),
+    ]);
+    const p = new AnthropicProvider("claude-opus-5-6", opus, { baseUrl: server.url, apiKey: "sk-test" });
+    let streamed = "";
+    const history: Message[] = [{ role: "user", text: "hi" }];
+    const r = await p.complete(request(history), { onText: (d) => (streamed += d) });
+    expect(streamed).toBe("Reading it.");
+    expect(r.stop).toBe("tool_use");
+    expect(r.message.toolCalls).toEqual([{ id: "toolu_1", name: "read", input: { path: "a.txt" } }]);
+    expect(r.usage).toEqual({ input: 12, output: 55, cacheRead: 900, cacheWrite: 40 });
+
+    const body = server.bodies[0]!;
+    expect(body).toMatchObject({
+      model: "claude-opus-5-6", max_tokens: 64000, stream: true, system: "SYS", cache_control: { type: "ephemeral" },
+      thinking: { type: "adaptive" }, output_config: { effort: "high" }, fallbacks: "default",
+    });
+    expect(server.headers[0]!.get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
+    expect(body.tools).toEqual(tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema, eager_input_streaming: true })));
+
+    history.push(r.message, { role: "tool", results: [{ id: "toolu_1", name: "read", output: "A", isError: false }] }, { role: "user", text: "steer" });
+    expect((await p.complete(request(history), {})).stop).toBe("end");
+    const sent = server.bodies[1]!.messages as { role: string; content: Record<string, unknown>[] }[];
+    expect(sent.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(sent[1]!.content[0]).toMatchObject({ type: "thinking", signature: "SIG" });
+    expect(sent[1]!.content.map((b) => b.type)).toEqual(["thinking", "text", "tool_use"]);
+    expect(sent[2]!.content).toEqual([{ type: "tool_result", tool_use_id: "toolu_1", content: "A", is_error: false }, { type: "text", text: "steer" }]);
+  });
+
+  test("a profile without the extras sends a plain request", async () => {
+    server = sseServer([stream([[{ type: "text", text: "" }, { type: "text_delta", text: "no" }]], "refusal")]);
+    const generic = resolveProfile("claude-something-new", loadBuiltinProfiles())!;
+    expect(generic.id).toBe("claude-generic");
+    const r = await new AnthropicProvider("claude-something-new", generic, { baseUrl: server.url, apiKey: "sk-test" }).complete(request([{ role: "user", text: "hi" }]), {});
+    expect(r.stop).toBe("refusal");
+    const body = server.bodies[0]!;
+    for (const key of ["thinking", "fallbacks", "betas", "output_config"]) expect(key in body).toBe(false);
+    expect(server.headers[0]!.get("anthropic-beta")).toBeNull();
+  });
+
+  test("an OAuth token presents the request as Claude Code: Bearer auth, oauth beta, the identity system block, and the cli app header", async () => {
+    server = sseServer([stream([[{ type: "text", text: "" }, { type: "text_delta", text: "ok" }]], "end_turn")]);
+    const p = new AnthropicProvider("claude-opus-5-6", opus, { baseUrl: server.url, token: async () => "oauth-tok" });
+    expect((await p.complete(request([{ role: "user", text: "hi" }]), {})).message.text).toBe("ok");
+    expect(server.headers[0]!.get("authorization")).toBe("Bearer oauth-tok");
+    expect(server.headers[0]!.get("anthropic-beta")).toContain("oauth-2025-04-20");
+    expect(server.headers[0]!.get("x-app")).toBe("cli");
+    expect(server.bodies[0]!.system).toEqual([
+      { type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." },
+      { type: "text", text: "SYS" },
+    ]);
+  });
+});
+
+describe("pictures from tools", () => {
+  const image = { mime: "image/png", data: "QUJD" };
+  const history: Message[] = [
+    { role: "user", text: "look" },
+    { role: "assistant", text: "", toolCalls: [{ id: "c1", name: "read", input: { path: "a.png" } }] },
+    { role: "tool", results: [{ id: "c1", name: "read", output: "a.png: PNG picture, 1 KB.", isError: false, images: [image] }] },
+  ];
+
+  test("anthropic carries the picture inside the tool result", async () => {
+    const { toAnthropicMessages } = await import("../../src/providers/anthropic.ts");
+    expect(toAnthropicMessages(history)[2]!.content).toEqual([
+      { type: "tool_result", tool_use_id: "c1", is_error: false, content: [{ type: "text", text: "a.png: PNG picture, 1 KB." }, { type: "image", source: { type: "base64", media_type: "image/png", data: "QUJD" } }] },
+    ]);
+  });
+
+  test("openai chat and responses send the picture in a user message after the tool result", async () => {
+    const { toOpenAiMessages } = await import("../../src/providers/openai.ts");
+    const { toResponsesInput } = await import("../../src/providers/responses.ts");
+    expect(toOpenAiMessages("S", history).slice(3)).toEqual([
+      { role: "tool", tool_call_id: "c1", content: "a.png: PNG picture, 1 KB." },
+      { role: "user", content: [{ type: "text", text: "The pictures returned by the tool calls above:" }, { type: "image_url", image_url: { url: "data:image/png;base64,QUJD" } }] },
+    ]);
+    expect(toResponsesInput(history).slice(2)).toEqual([
+      { type: "function_call_output", call_id: "c1", output: "a.png: PNG picture, 1 KB." },
+      { role: "user", content: [{ type: "input_text", text: "The pictures returned by the tool calls above:" }, { type: "input_image", image_url: "data:image/png;base64,QUJD" }] },
+    ]);
+  });
+
+  test("google sends the picture as inline data beside the function response", async () => {
+    const { toGoogleContents } = await import("../../src/providers/google.ts");
+    expect(toGoogleContents(history)[2]).toEqual({ role: "user", parts: [{ functionResponse: { name: "read", response: { output: "a.png: PNG picture, 1 KB." } } }, { inlineData: { mimeType: "image/png", data: "QUJD" } }] });
+  });
+
+  test("a result without a picture is sent exactly as before", async () => {
+    const { toAnthropicMessages } = await import("../../src/providers/anthropic.ts");
+    const plain: Message[] = [{ role: "tool", results: [{ id: "c1", name: "read", output: "text", isError: false }] }];
+    expect(toAnthropicMessages(plain)[0]!.content).toEqual([{ type: "tool_result", tool_use_id: "c1", content: "text", is_error: false }]);
+  });
+});
+
+test("each model offers only the effort levels it accepts", async () => {
+  const { effortLevels, loadBuiltinProfiles, resolveProfile } = await import("../../src/model/profile.ts");
+  const profiles = loadBuiltinProfiles();
+  const levels = (model: string) => effortLevels(resolveProfile(model, profiles)!, model);
+  // The profile sends its own level when the user chose none, so that is what counts as the default.
+  expect(levels("claude-opus-5-6")).toEqual({ levels: ["low", "medium", "high", "xhigh", "max"], default: "high" });
+  expect(levels("claude-fable-5-2").default).toBe("high");
+  expect(levels("claude-haiku-5-5").default).toBe("medium");
+  // Older models take fewer levels, or none.
+  expect(levels("claude-opus-4-6").levels).toEqual(["low", "medium", "high", "max"]);
+  expect(levels("claude-opus-4-5-20251101").levels).toEqual(["low", "medium", "high"]);
+  expect(levels("claude-haiku-4-5").levels).toEqual([]);
+  expect(levels("gpt-5.5").levels).toEqual(["none", "low", "medium", "high"]);
+  expect(levels("o3-mini").levels).toEqual(["low", "medium", "high"]);
+  expect(levels("gpt-4o").levels).toEqual([]);
+  expect(levels("some-local-model").levels).toEqual([]);
+});
+
+test("Claude with no key at all says how to save one, not the SDK's list of credential sources", async () => {
+  const names = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
+  const saved = names.map((name) => process.env[name]);
+  for (const name of names) delete process.env[name];
+  try {
+    const p = new AnthropicProvider("claude-opus-5-6", loadBuiltinProfiles().find((x) => x.id === "claude-opus")!, { baseUrl: "http://127.0.0.1:1" });
+    const failure = await p.complete({ system: "s", tools: [], messages: [{ role: "user", text: "hi" }] }, {}).then(() => undefined, (e: Error) => e.message);
+    expect(failure).toBe("No Anthropic API key was found. Save one with `keyser login anthropic`, or set ANTHROPIC_API_KEY.");
+  } finally {
+    names.forEach((name, i) => { if (saved[i] !== undefined) process.env[name] = saved[i]; });
+  }
+});

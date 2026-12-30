@@ -1,5 +1,5 @@
 // OpenAI-compatible chat completions over fetch. Covers OpenAI, OpenRouter, vLLM, Ollama and similar servers.
-import type { Profile } from "../profile.ts";
+import type { Profile } from "../model/profile.ts";
 import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
 import { streamSse } from "./http.ts";
 

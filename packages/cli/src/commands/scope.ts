@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
-import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
-import { verifyEvidence } from "@agent-harness/tools/scope/evidence.ts";
-import { loadFindings, SEVERITIES } from "@agent-harness/tools/scope/findings.ts";
-import { reportHtml, reportMarkdown, reportSarif, type ReportInput } from "@agent-harness/tools/scope/report.ts";
-import { clearScope, DEFAULT_RATE, describeScope, loadScope, parseTarget, saveScope, scopeFile, targetText, type Scope } from "@agent-harness/tools/scope/scope.ts";
+import { findBrowser } from "@agent-harness/browser/cdp.ts";
+import { verifyEvidence } from "@agent-harness/security/evidence.ts";
+import { loadFindings, SEVERITIES } from "@agent-harness/security/findings.ts";
+import { reportHtml, reportMarkdown, reportSarif, type ReportInput } from "@agent-harness/security/report.ts";
+import { clearScope, DEFAULT_RATE, describeScope, loadScope, parseTarget, saveScope, scopeFile, targetText, type Scope } from "@agent-harness/security/scope.ts";
 import { sessionsDir } from "../session/store.ts";
-import { UsageError } from "../usage.ts";
+import { UsageError } from "../io/usage.ts";
 
 /** Where one project's engagement is kept: its scope, its findings and its evidence log. */
 export function engagementFiles(cwd: string, home = homeDir()) {
