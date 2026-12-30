@@ -1,5 +1,6 @@
 {
   "anthropic": { "wire": "anthropic", "keyEnv": "ANTHROPIC_API_KEY", "baseUrlEnv": "ANTHROPIC_BASE_URL" },
+  "claude": { "wire": "anthropic", "auth": "claude" },
   "openai": { "wire": "openai", "baseUrl": "https://api.openai.com/v1", "keyEnv": "OPENAI_API_KEY", "baseUrlEnv": "OPENAI_BASE_URL" },
   "chatgpt": { "wire": "responses", "baseUrl": "https://api.openai.com/v1", "auth": "chatgpt" },
   "openai-responses": { "wire": "responses", "baseUrl": "https://api.openai.com/v1", "keyEnv": "OPENAI_API_KEY", "baseUrlEnv": "OPENAI_BASE_URL" },

@@ -163,4 +163,17 @@ describe("anthropic wire", () => {
     for (const key of ["thinking", "fallbacks", "betas", "output_config"]) expect(key in body).toBe(false);
     expect(server.headers[0]!.get("anthropic-beta")).toBeNull();
   });
+
+  test("an OAuth token presents the request as Claude Code: Bearer auth, oauth beta, the identity system block, and the cli app header", async () => {
+    server = sseServer([stream([[{ type: "text", text: "" }, { type: "text_delta", text: "ok" }]], "end_turn")]);
+    const p = new AnthropicProvider("claude-opus-5-6", opus, { baseUrl: server.url, token: async () => "oauth-tok" });
+    expect((await p.complete(request([{ role: "user", text: "hi" }]), {})).message.text).toBe("ok");
+    expect(server.headers[0]!.get("authorization")).toBe("Bearer oauth-tok");
+    expect(server.headers[0]!.get("anthropic-beta")).toContain("oauth-2025-04-20");
+    expect(server.headers[0]!.get("x-app")).toBe("cli");
+    expect(server.bodies[0]!.system).toEqual([
+      { type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." },
+      { type: "text", text: "SYS" },
+    ]);
+  });
 });

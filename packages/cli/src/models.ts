@@ -1,5 +1,5 @@
 // Asks a provider which models it serves. Used by `ah models`, `ah setup` and `ah doctor`.
-import { accessToken } from "@agent-harness/core/auth/chatgpt.ts";
+import { tokenFor } from "./auth.ts";
 import type { Credentials, ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 
 const ANTHROPIC_URL = "https://api.anthropic.com";
@@ -8,12 +8,16 @@ const ANTHROPIC_URL = "https://api.anthropic.com";
 export async function listModels(entry: ProviderEntry, creds: Credentials, timeoutMs = 15_000): Promise<string[]> {
   const base = (creds.baseUrl ?? (entry.wire === "anthropic" ? ANTHROPIC_URL : "")).replace(/\/+$/, "");
   if (!base) throw new Error("This provider has no API address.");
-  const key = creds.source === "sign-in" ? await accessToken() : creds.apiKey;
+  const token = tokenFor(creds);
+  const key = token ? await token() : creds.apiKey;
   let url = `${base}/models`;
   let headers: Record<string, string> = key ? { authorization: `Bearer ${key}` } : {};
   if (entry.wire === "anthropic") {
     url = `${base.replace(/\/v1$/, "")}/v1/models?limit=1000`;
-    headers = { "anthropic-version": "2023-06-01", ...(key ? { "x-api-key": key } : {}) };
+    headers = {
+      "anthropic-version": "2023-06-01",
+      ...(key ? (token ? { authorization: `Bearer ${key}` } : { "x-api-key": key }) : {}),
+    };
   } else if (entry.wire === "google") {
     url = `${base}/models?pageSize=1000`;
     headers = key ? { "x-goog-api-key": key } : {};

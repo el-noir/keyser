@@ -64,8 +64,8 @@ export function launch(path: string, args: string[]): { command: string; args: s
   return { command: [path, ...args].map(cmdQuote).join(" "), args: [], shell: true };
 }
 
-export const NOT_INSTALLED = "Claude Code is not installed on this computer. Run `ah login claude`: it shows Anthropic's install command and can run it for you.";
-export const NOT_SIGNED_IN = "Claude Code is not signed in. Run `ah login claude`: it opens Claude Code's own sign-in. ah never sees that login.";
+export const NOT_INSTALLED = "Claude Code is not installed on this computer. Run `ah login claude-code`: it shows Anthropic's install command and can run it for you.";
+export const NOT_SIGNED_IN = "Claude Code is not signed in. Run `ah login claude-code`: it opens Claude Code's own sign-in. ah never sees that login.";
 
 /** Whether Claude Code is installed, and whether it says it is signed in. Asks the program itself; reads no file of its. */
 export function claudeCodeStatus(): { installed: boolean; signedIn: boolean; text: string } {
@@ -75,7 +75,7 @@ export function claudeCodeStatus(): { installed: boolean; signedIn: boolean; tex
     return spawnSync(l.command, l.args, { encoding: "utf8", timeout: 20_000, shell: l.shell, windowsHide: true });
   };
   const version = path ? call(["--version"]) : undefined;
-  if (!version || version.error || version.status !== 0) return { installed: false, signedIn: false, text: "not installed (ah login claude)" };
+  if (!version || version.error || version.status !== 0) return { installed: false, signedIn: false, text: "not installed (ah login claude-code)" };
   const auth = call(["auth", "status"]);
   // It prints JSON with loggedIn and exits 1 when signed out. An older version without the command counts as unknown: try it.
   let signedIn = !auth.error && auth.status === 0;
@@ -85,7 +85,7 @@ export function claudeCodeStatus(): { installed: boolean; signedIn: boolean; tex
   } catch {
     // Not JSON: the exit code stands.
   }
-  return { installed: true, signedIn, text: signedIn ? "installed and signed in" : "installed, not signed in (ah login claude)" };
+  return { installed: true, signedIn, text: signedIn ? "installed and signed in" : "installed, not signed in (ah login claude-code)" };
 }
 
 /** Anthropic's own install command for this system, from https://code.claude.com/docs/en/setup, and how to run it. */

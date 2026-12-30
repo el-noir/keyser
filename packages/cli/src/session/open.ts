@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { Agent } from "@agent-harness/core/agent.ts";
 import { ClaudeCodeAgent, isClaudeCode } from "../claudecode.ts";
 import { loadAllowed } from "../config/allowed.ts";
-import { accessToken } from "@agent-harness/core/auth/chatgpt.ts";
+import { tokenFor } from "../auth.ts";
 import { loadBuiltinProfiles, parseProfile } from "@agent-harness/core/profile.ts";
 import { buildSystemPrompt, projectInstructions } from "@agent-harness/core/prompt.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
@@ -208,11 +208,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         throw new Error(`${target.entry.keyEnv} is not set. Set it, or run: ah login ${target.provider}`);
       }
       // Fails now, before any work, if the account is not signed in.
-      if (creds.source === "sign-in") await accessToken();
+      const token = tokenFor(creds);
+      if (token) await token();
       const provider = createProvider(target.model, target.profile, {
         baseUrl: creds.baseUrl,
         apiKey: creds.apiKey,
-        ...(creds.source === "sign-in" ? { token: () => accessToken() } : {}),
+        ...(token ? { token } : {}),
       });
       const sandbox = createSandbox({
         mode: sandboxMode as SandboxMode,

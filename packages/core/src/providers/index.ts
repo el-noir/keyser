@@ -19,7 +19,7 @@ export function createProvider(model: string, profile: Profile, opts: ProviderOp
   };
   switch (profile.wire) {
     case "anthropic":
-      return new AnthropicProvider(model, profile, { baseUrl: opts.baseUrl, apiKey: opts.apiKey });
+      return new AnthropicProvider(model, profile, { baseUrl: opts.baseUrl, apiKey: opts.apiKey, token: opts.token });
     case "openai":
       return new OpenAiProvider(model, profile, { baseUrl: needUrl(), apiKey: opts.apiKey });
     case "responses":

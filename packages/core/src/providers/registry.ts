@@ -13,8 +13,8 @@ export interface ProviderEntry {
   /** Environment variable holding the key. A provider without one needs no key, such as a local server. */
   keyEnv?: string;
   baseUrlEnv?: string;
-  /** "chatgpt": the user signs in with their ChatGPT account and calls are paid from their plan. */
-  auth?: "chatgpt";
+  /** "chatgpt" or "claude": the user signs in and calls are paid from their plan. */
+  auth?: "chatgpt" | "claude";
 }
 
 type Env = Record<string, string | undefined>;
@@ -87,12 +87,14 @@ export interface Credentials {
   baseUrl?: string;
   /** Where the key was found, for `ah providers`. */
   source: "environment" | "saved" | "not needed" | "missing" | "sign-in";
+  /** Which sign-in flow this credential uses, when source is "sign-in". */
+  auth?: "chatgpt" | "claude";
 }
 
 /** The environment wins over a saved key, so a CI or rig run is never surprised by a developer's login. */
 export function resolveCredentials(provider: string, entry: ProviderEntry, env: Env = process.env, baseUrlFlag?: string): Credentials {
   const baseUrl = baseUrlFlag ?? (entry.baseUrlEnv ? env[entry.baseUrlEnv] : undefined) ?? entry.baseUrl;
-  if (entry.auth) return { baseUrl, source: "sign-in" };
+  if (entry.auth) return { baseUrl, source: "sign-in", auth: entry.auth };
   const fromEnv = entry.keyEnv ? env[entry.keyEnv] : undefined;
   if (fromEnv) return { apiKey: fromEnv, baseUrl, source: "environment" };
   const saved = loadSavedKeys(env)[provider];

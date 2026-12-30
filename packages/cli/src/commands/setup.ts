@@ -1,7 +1,7 @@
 // `ah setup`: the first-run steps. Pick a provider, sign in, pick a default model, and prove it answers.
 import { loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
-import { accessToken } from "@agent-harness/core/auth/chatgpt.ts";
+import { tokenFor } from "../auth.ts";
 import { loadProviders, resolveCredentials, resolveModel, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 import { saveUserSetting } from "../config/settings.ts";
 import { modeChoices } from "@agent-harness/tui/approvals.ts";
@@ -12,14 +12,14 @@ import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTIC
 import { nullTrace } from "@agent-harness/core/trace.ts";
 import { ask, choose } from "../input.ts";
 import { listModels } from "../models.ts";
-import { providerStatus, saveKeyFromInput, signInWithChatgpt, signInWithClaudeCode } from "./accounts.ts";
+import { providerStatus, saveKeyFromInput, signInWithChatgpt, signInWithClaude, signInWithClaudeCode } from "./accounts.ts";
 
 const say = (text: string) => process.stderr.write(text + "\n");
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/;
 /** Providers whose id is not the name people know them by. */
-const NAMES: Record<string, string> = { [CLAUDE_CODE]: "claude-code (runs your installed Claude Code)", anthropic: "anthropic (Claude)", chatgpt: "chatgpt (your ChatGPT plan)", openai: "openai (GPT, API key)", gemini: "gemini (Google)" };
-/** Said beside a provider in the list. Anthropic does not let other apps offer a Claude.ai account sign-in, so Claude is by API key. */
-const NOTES: Record<string, string> = { [CLAUDE_CODE]: "sign in with your Claude plan, through Anthropic's own program · experimental", anthropic: "API key from console.anthropic.com" };
+const NAMES: Record<string, string> = { claude: "claude (your Claude plan)", [CLAUDE_CODE]: "claude-code (runs your installed Claude Code)", anthropic: "anthropic (Claude)", chatgpt: "chatgpt (your ChatGPT plan)", openai: "openai (GPT, API key)", gemini: "gemini (Google)" };
+/** Said beside a provider in the list. */
+const NOTES: Record<string, string> = { claude: "sign in with your Claude plan · plan-paid, ah's own engine", [CLAUDE_CODE]: "sign in with your Claude plan, through your installed Claude Code · experimental", anthropic: "API key from console.anthropic.com" };
 /** Said in full when this route is chosen, so nobody picks it without knowing what it is. */
 /** How many models to print before asking the user to type a name. */
 const SHOWN = 30;
@@ -36,10 +36,11 @@ export async function testModel(model: string, timeoutMs = 60_000): Promise<stri
   const providers = loadProviders();
   const target = resolveModel(model, loadBuiltinProfiles(), providers);
   const creds = resolveCredentials(target.provider, target.entry);
+  const token = tokenFor(creds);
   const provider = createProvider(target.model, target.profile, {
     baseUrl: creds.baseUrl,
     apiKey: creds.apiKey,
-    ...(creds.source === "sign-in" ? { token: () => accessToken() } : {}),
+    ...(token ? { token } : {}),
   });
   const response = await provider.complete(
     { system: "You are a connection test.", tools: [], messages: [{ role: "user", text: "Reply with the single word: ready" }] },
@@ -104,7 +105,7 @@ export async function setup(): Promise<number> {
     // Nothing to do: the sign-in lives in Claude Code and ah never handles it.
   } else if (!providerStatus(row.id, row.entry).ready) {
     say(rich ? `\n Sign in to ${row.id}.` : `\n2. Sign in to ${row.id}.`);
-    const code = row.entry.auth === "chatgpt" ? await signInWithChatgpt() : await saveKeyFromInput(row.id);
+    const code = row.entry.auth === "chatgpt" ? await signInWithChatgpt() : row.entry.auth === "claude" ? await signInWithClaude() : await saveKeyFromInput(row.id);
     if (code !== 0) return code;
     if (rich) process.stderr.write(stepDone("Sign-in", "saved"));
   } else if (!rich) {

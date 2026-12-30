@@ -175,20 +175,20 @@ test("the program is found on the PATH or where Anthropic's installer puts it, a
   expect(installCommand().shown).toContain(process.platform === "win32" ? "https://claude.ai/install.ps1" : "https://claude.ai/install.sh");
 });
 
-test.if(posix)("ah login claude: missing program shows the install command and installs nothing unasked; signed in says so", async () => {
+test.if(posix)("ah login claude-code: missing program shows the install command and installs nothing unasked; signed in says so", async () => {
   const dir = tmp();
   const written: string[] = [];
   const write = process.stderr.write.bind(process.stderr);
   process.stderr.write = ((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; }) as typeof process.stderr.write;
   try {
     await withBin(join(dir, "no-such-program"), tmp(), async () => {
-      expect(await accounts("login", "claude")).toBe(1);
+      expect(await accounts("login", "claude-code")).toBe(1);
     });
     expect(written.join("")).toContain("curl -fsSL https://claude.ai/install.sh | bash");
     expect(written.join("")).toContain("not fully clear");
     written.length = 0;
     await withBin(standIn(dir), tmp(), async () => {
-      expect(await accounts("login", "claude")).toBe(0);
+      expect(await accounts("login", "claude-code")).toBe(0);
     });
     expect(written.join("")).toContain("Claude Code is signed in");
   } finally {

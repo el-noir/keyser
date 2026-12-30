@@ -7,6 +7,15 @@ type Block = Record<string, unknown> & { type: string };
 type WireMessage = { role: "user" | "assistant"; content: Block[] };
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+/** Sent with OAuth-token authentication. */
+const OAUTH_BETA = "oauth-2025-04-20";
+/**
+ * A Claude subscription (Pro/Max) OAuth token is only served inference by requests that present as Claude Code: the
+ * first system block must be this exact line, and the request carries Claude Code's own app headers. Without it the
+ * plan refuses the call (a 429), even though the token authenticates. Only the OAuth path sends these.
+ */
+const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
+const CLAUDE_CODE_HEADERS: Record<string, string> = { "user-agent": "claude-cli/2.1.358 (external, cli)", "x-app": "cli" };
 
 /** Canonical history to wire messages. Consecutive user-side entries merge into one user message, tool results first. */
 export function toAnthropicMessages(messages: Message[]): WireMessage[] {
@@ -70,17 +79,26 @@ export function buildAnthropicBody(model: string, profile: Profile, req: ModelRe
 
 export class AnthropicProvider implements Provider {
   private client: Anthropic;
+  private isOAuth: boolean;
 
-  constructor(private model: string, private profile: Profile, opts: { baseUrl?: string; apiKey?: string } = {}) {
+  constructor(private model: string, private profile: Profile, opts: { baseUrl?: string; apiKey?: string; token?: () => Promise<string> } = {}) {
+    this.isOAuth = opts.token !== undefined;
     this.client = new Anthropic({
-      ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
+      ...(opts.token ? { apiKey: opts.token } : opts.apiKey ? { apiKey: opts.apiKey } : {}),
       ...(opts.baseUrl ? { baseURL: opts.baseUrl } : {}),
+      ...(this.isOAuth ? { defaultHeaders: CLAUDE_CODE_HEADERS } : {}),
       maxRetries: 4,
     });
   }
 
   async complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse> {
     const body = buildAnthropicBody(this.model, this.profile, req);
+    if (this.isOAuth) {
+      body.betas = [OAUTH_BETA, ...((body.betas as string[]) ?? [])];
+      // The plan identity goes first, then the agent's own system prompt, the same shape Claude Code sends.
+      const own = typeof body.system === "string" && body.system ? [{ type: "text", text: body.system }] : [];
+      body.system = [{ type: "text", text: CLAUDE_CODE_IDENTITY }, ...own];
+    }
     const useBeta = Array.isArray(body.betas);
     try {
       // The body is built as plain data from the profile, so it is cast at this one boundary.

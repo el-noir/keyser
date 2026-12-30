@@ -1,5 +1,6 @@
-// `ah providers`, `ah login` and `ah logout`: saved keys and the ChatGPT sign-in.
+// `ah providers`, `ah login` and `ah logout`: saved keys and the ChatGPT and Claude sign-ins.
 import { loadSession, login, logout, planUsageGranted } from "@agent-harness/core/auth/chatgpt.ts";
+import { loadSession as loadClaudeSession, login as claudeLogin, logout as claudeLogout } from "@agent-harness/core/auth/claude.ts";
 import { loadProviders, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_NOTICE, claudeCodeSignIn, claudeCodeSignOut, claudeCodeStatus, findClaude, installCommand, runInstaller } from "../claudecode.ts";
 import { ask, askHidden, interactive } from "../input.ts";
@@ -8,11 +9,18 @@ import { UsageError } from "../usage.ts";
 /** One provider's sign-in state in words, and whether it can be used as it is. */
 export function providerStatus(id: string, entry: ProviderEntry): { ready: boolean; text: string } {
   const c = resolveCredentials(id, entry);
-  if (entry.auth) {
+  if (entry.auth === "chatgpt") {
     const session = loadSession();
     if (!session?.tokens) return { ready: false, text: "not signed in (ah login chatgpt)" };
     const granted = planUsageGranted(session);
     return { ready: granted, text: `signed in${session.tokens.email ? ` as ${session.tokens.email}` : ""}${granted ? "" : ", plan usage not approved"}` };
+  }
+  if (entry.auth === "claude") {
+    const session = loadClaudeSession();
+    if (!session) return { ready: false, text: "not signed in (ah login claude)" };
+    if (session.expiresAt < Date.now()) return { ready: false, text: "token expired (ah login claude)" };
+    const how = session.subscriptionType ? ` (${session.subscriptionType})` : session.source === "claude-code" ? " (via Claude Code)" : "";
+    return { ready: true, text: `signed in to Claude${how}` };
   }
   if (c.source === "environment") return { ready: true, text: `key from ${entry.keyEnv}` };
   if (c.source === "saved") return { ready: true, text: "key saved by ah login" };
@@ -27,18 +35,23 @@ export async function accounts(command: "providers" | "login" | "logout", name: 
     process.stdout.write(`${CLAUDE_CODE.padEnd(12)} ${"claude".padEnd(10)} ${claudeCodeStatus().text}\n`);
     return 0;
   }
-  // Claude plans go through the user's own Claude Code: its sign-in, started from here.
-  if (name === "claude" || name === CLAUDE_CODE) {
+  // claude-code runs the user's own installed Claude Code; its sign-in is Claude Code's own, started from here.
+  if (name === CLAUDE_CODE) {
     if (command === "login") return signInWithClaudeCode();
     if (!findClaude()) throw new UsageError("Claude Code is not installed, so there is nothing to sign out of.");
     return claudeCodeSignOut();
   }
   const entry = name ? providers[name] : undefined;
-  if (!name || !entry) throw new UsageError(`Name a provider: ${Object.keys(providers).join(", ")}, claude.`);
+  if (!name || !entry) throw new UsageError(`Name a provider: ${Object.keys(providers).join(", ")}, ${CLAUDE_CODE}.`);
   if (entry.auth === "chatgpt") {
     if (command === "login") return signInWithChatgpt();
     const confirmed = await logout();
     process.stderr.write(confirmed ? "Signed out of ChatGPT.\n" : "Local tokens were removed, but OpenAI did not confirm the sign-out. You can disconnect the app in ChatGPT Settings.\n");
+    return 0;
+  }
+  if (entry.auth === "claude") {
+    if (command === "login") return signInWithClaude();
+    process.stderr.write(claudeLogout() ? "Signed out of Claude. Run `ah login claude` to sign in again.\n" : "You were not signed in to Claude.\n");
     return 0;
   }
   if (command === "logout") {
@@ -62,9 +75,9 @@ export function browserCommand(url: string, platform: string = process.platform)
 const note = (text: string) => process.stderr.write(text + "\n");
 
 /**
- * `ah login claude`: gets the user signed in to their own Claude Code. If the program is missing it shows Anthropic's
- * install command and runs it only after a yes. The sign-in itself is Claude Code's: ah starts `claude auth login`
- * in this terminal and waits. It never sees, stores or sends the login.
+ * `ah login claude-code`: gets the user signed in to their own Claude Code. If the program is missing it shows
+ * Anthropic's install command and runs it only after a yes. The sign-in itself is Claude Code's: ah starts `claude
+ * auth login` in this terminal and waits. It never sees, stores or sends the login.
  */
 export async function signInWithClaudeCode(quiet = false): Promise<number> {
   if (!quiet) note(`${CLAUDE_CODE_NOTICE.join("\n")}\n`);
@@ -104,7 +117,42 @@ export async function signInWithClaudeCode(quiet = false): Promise<number> {
     }
     status = claudeCodeStatus();
   }
-  note("Claude Code is signed in. Use it with --model claude-code/sonnet (or opus, haiku), or pick it in `ah setup`.");
+  note("Claude Code is signed in. Use --model claude/sonnet for ah's own engine, or claude-code/sonnet for Claude Code's. Pick either in `ah setup`.");
+  return 0;
+}
+
+/**
+ * `ah login claude`: ah's own browser sign-in with a Claude plan. It opens claude.ai, the user approves, and pastes
+ * back the authorization code Anthropic shows. ah keeps the resulting tokens in ~/.ah/claude.json and calls the
+ * Anthropic API with them. Returns the exit code.
+ */
+export async function signInWithClaude(): Promise<number> {
+  if (!interactive()) {
+    note("Signing in to Claude needs a terminal to paste the authorization code into. Run `ah login claude` in one.");
+    return 1;
+  }
+  // `--debug` (or AH_DEBUG=1) prints each step of the sign-in with every code and token hidden, to send when it fails.
+  const debug = process.argv.includes("--debug") || Boolean(process.env.AH_DEBUG?.trim());
+  let session;
+  try {
+    session = await claudeLogin({
+      ...(debug ? { debug: (line: string) => note(`[debug] ${line}`) } : {}),
+      open: (url) => {
+        note(`Open this address in your browser to sign in with your Claude plan:\n\n${url}\n`);
+        try {
+          Bun.spawn(browserCommand(url), { stdout: "ignore", stderr: "ignore" }).unref();
+        } catch {
+          // No browser opener here. The address above still works.
+        }
+      },
+      prompt: async () => (await ask("After you approve, Claude shows an authorization code. Paste it here and press Enter: ")) ?? "",
+    });
+  } catch (err) {
+    if (debug || !(err instanceof Error) || !err.message.startsWith("Anthropic rejected")) throw err;
+    throw new Error(`${err.message}\nTo see what was sent and returned, with codes and tokens hidden, run: ah login claude --debug`);
+  }
+  const plan = session.subscriptionType ? ` (${session.subscriptionType})` : "";
+  note(`Signed in to Claude${plan}. Use --model claude/sonnet; model calls are paid from this Claude plan.`);
   return 0;
 }
 
