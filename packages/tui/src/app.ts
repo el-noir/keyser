@@ -5,11 +5,12 @@ import type { Message, ToolCall } from "@agent-harness/core/types.ts";
 import { commandPrefix, isAllowed, isLocalSite, needsApproval, nextMode, siteAllowed, siteOf, type ApprovalMode } from "./approvals.ts";
 import { Footer, gitBranch, shortPath } from "./footer.ts";
 import { Panel } from "./panel.ts";
-import { motion, setMotion, shimmer, spinner, wantsMotion } from "./motion.ts";
+import { arrived, caret, comet, fade, motion, setMotion, shimmer, spinner, wantsMotion } from "./motion.ts";
+import { ProofMeter } from "./proofmeter.ts";
 import { WELCOME_MS, welcome } from "./welcome.ts";
 import type { TuiHost } from "./host.ts";
 import { COMMANDS, confirmUnprotected, parseCommand, type CommandContext } from "./slash.ts";
-import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow } from "./theme.ts";
+import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow, magenta, setEdge } from "./theme.ts";
 import { ToolCard, callParts, diffLines } from "./toolcard.ts";
 
 /** Commands that are safe to run while the agent is in the middle of a turn. */
@@ -48,7 +49,11 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const editor = new Editor(tui, editorTheme);
   const branch = gitBranch(session.cwd);
   setMotion(wantsMotion(process.env, terminal instanceof ProcessTerminal && Boolean(process.stdout.isTTY), host.animations));
-  const loader = new Loader(tui, accent, (text) => text, "", spinner());
+  /** The spinner takes the colour of what is happening: thinking, running something, checking, or waiting for you. */
+  let phase: (text: string) => string = accent;
+  const loader = new Loader(tui, (text) => phase(text), (text) => text, "", spinner());
+  const meter = new ProofMeter();
+  let steps = 0;
   editor.setAutocompleteProvider(new CombinedAutocompleteProvider(COMMANDS.map((c) => ({ name: c.name, description: c.description, ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}) })), session.cwd));
 
   let mode: ApprovalMode = session.approvals;
@@ -87,23 +92,35 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     for (const t of tail) tui.addChild(t);
     tui.requestRender();
   };
-  const say = (text: string) => {
+  /** Closes the text being streamed, taking the caret off its end. */
+  const endBlock = () => {
+    block?.view.setText(block.text);
     block = undefined;
+  };
+  const say = (text: string) => {
+    endBlock();
     insert(new Text(text, 1, 1));
   };
   const showUser = (text: string, note = "") => {
-    block = undefined;
+    endBlock();
     insert(new UserMessage(text, note));
   };
   const refresh = () => tui.requestRender();
+  /** Keeps the screen redrawing for a short arrival or fade, then stops. Does nothing when motion is off. */
+  const animate = (ms: number) => {
+    if (!motion()) return;
+    const redraw = setInterval(() => tui.requestRender(), 45);
+    setTimeout(() => clearInterval(redraw), ms + 60);
+  };
   /** The line beside the spinner: what the agent is doing and for how long. */
   const working = (what = activity) => {
     activity = what;
     const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-    loader.setMessage(`${shimmer(what)}${dim(`  ${elapsed}s · esc to stop`)}`);
+    phase = /^Waiting/.test(what) ? dim : /^Checking/.test(what) ? magenta : /^(Thinking|Writing|Summarising)/.test(what) ? accent : yellow;
+    loader.setMessage(`${shimmer(what)}${dim(`  ${steps ? `step ${steps} · ` : ""}${elapsed}s · esc to stop`)}`);
   };
   const compose = () => {
-    setTail(busy ? [loader, editor, status] : [editor, status]);
+    setTail(busy ? [loader, meter, editor, status] : [editor, status]);
     tui.setFocus(editor);
   };
 
@@ -152,23 +169,25 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     }
     if (!block.text) working("Writing");
     block.text += delta;
-    block.view.setText(block.text);
+    block.view.setText(block.text + caret());
     tui.requestRender();
   };
   session.ui.onToolCall = (name, input) => {
-    block = undefined;
+    endBlock();
     const card = new ToolCard(name, input);
+    steps++;
     cards.push(card);
     insert(card);
     working(callParts(name, input).join(" ").slice(0, 60));
   };
   session.ui.onToolResult = (result) => {
     cards.find((c) => !c.done && c.name === result.name)?.finish(result);
+    meter.saw(result.name, result.isError);
     working("Thinking");
     tui.requestRender();
   };
   session.ui.onGate = (verdict) => {
-    block = undefined;
+    endBlock();
     if (verdict === "checking") return working(session.check ? `Checking the work: ${session.check}` : "Checking the work");
     if (!verdict.pass) say(yellow(`↺ ${host.gateLine(verdict)}`));
     working("Thinking");
@@ -178,7 +197,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     say(yellow(text));
   };
   session.ui.onCompact = (result) => {
-    block = undefined;
+    endBlock();
     if (result === "working") return working("Summarising the conversation to make room");
     say(dim(`≈ ${host.compactLine?.(result) ?? (result.done ? "Summarised the conversation so far, to make room." : "The conversation could not be summarised.")}`));
     working("Thinking");
@@ -308,24 +327,32 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (!receipt) return;
     const colour = receipt.proved ? green : yellow;
     const width = Math.max(...receipt.rows.map((r) => r.label.length));
-    block = undefined;
-    insert(new Panel(colour(bold(receipt.testFirst ?? receipt.proved ? "Receipt ✓" : "Receipt")), colour, () => receipt!.rows.flatMap((r) => r.lines.map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`))));
+    endBlock();
+    // The receipt is stamped in: its rows arrive one after another.
+    const born = Date.now();
+    const lines = receipt.rows.flatMap((r) => r.lines.map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`));
+    insert(new Panel(colour(bold(receipt.testFirst ?? receipt.proved ? "Receipt ✓" : "Receipt")), colour, () => lines.map((line, i) => (i < Math.ceil(arrived(born, 450) * lines.length) ? line : ""))));
+    animate(500);
   };
 
   const send = async (text: string) => {
     busy = true;
-    block = undefined;
+    endBlock();
     cards = [];
     showUser(text === host.initPrompt ? "/init" : text);
     startedAt = Date.now();
     working("Thinking");
     loader.start();
     // With motion on the line is redrawn often enough for the light to cross it and for running tools to pulse.
-    ticker = setInterval(() => working(), motion() ? 90 : 1000);
+    steps = 0;
+    meter.reset();
+    setEdge((text) => comet(text));
+    ticker = setInterval(() => working(), motion() ? 60 : 1000);
     terminal.setProgress(true);
     compose();
     turn = new AbortController();
     const agent = session.agent;
+    let ended: "ok" | "bad" | "work" = "work";
     try {
       const result = await agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
       fresh = false;
@@ -333,12 +360,19 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       if (result.status === "aborted") say(dim("Interrupted. The conversation is kept; type to carry on."));
       else if (result.error) say(red(`${result.status}: ${result.error}`));
       else if (result.status !== "done" && result.status !== "max_cost") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
+      ended = result.error ? "bad" : result.status === "done" ? "ok" : "work";
       if (result.unverified) say(yellow(`⚠ ${host.unverifiedLine(result.unverified)}`));
       showReceipt();
       host.save(text);
     } catch (e) {
       say(red(e instanceof Error ? e.message : String(e)));
+      ended = "bad";
     }
+    // The edge of the typing box shows how the task ended, then settles.
+    const endedAt = Date.now();
+    const tone = ended;
+    setEdge((text) => fade(text, tone, endedAt, 900));
+    animate(1000);
     busy = false;
     turn = undefined;
     loader.stop();
@@ -460,11 +494,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const safety = session.ownRules ? `${session.ownRules} apply` : mode === "full-auto" ? yellow("never asks before acting") : session.commandsSandboxed ? "commands run in a sandbox" : mode === "ask" ? "asks before every change" : "asks before each command";
     tui.addChild(new Spacer(1));
     tui.addChild(welcome({ version: host.version, model: session.model, folder: shortPath(session.cwd), branch, safety }, Date.now()));
-    if (motion()) {
-      // Redraw while the welcome card arrives, then stop.
-      const arriving = setInterval(() => tui.requestRender(), 50);
-      setTimeout(() => clearInterval(arriving), WELCOME_MS + 100);
-    }
+    animate(WELCOME_MS);
     if (host.resumedTitle) {
       insert(new Text(dim(`Continuing "${host.resumedTitle}"`), 1, 1));
       for (const line of recap(session.agent.messages)) insert(new Text(line, 1, 0));

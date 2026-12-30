@@ -522,3 +522,45 @@ test("motion is still text when off, and moves when on", async () => {
   expect(shimmer("Thinking", 0).replace(/\x1b\[[0-9;]*m/g, "")).toBe("Thinking");
   setMotion(false);
 });
+
+test("the proof meter lights from what the tools returned", async () => {
+  const { ProofMeter } = await import("../src/proofmeter.ts");
+  const plain = (rows: string[]) => rows.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  const meter = new ProofMeter();
+  expect(meter.render(80)).toEqual([]);
+  meter.saw("read", false);
+  expect(meter.render(80)).toEqual([]);
+  meter.saw("bash", true);
+  expect(plain(meter.render(80))).toContain("◆ failed first ─ ◇ changed ─ ◇ passes after");
+  meter.saw("edit", false);
+  meter.saw("bash", true);
+  expect(plain(meter.render(80))).toContain("◆ fails after the change");
+  meter.saw("bash", false);
+  expect(meter.state).toEqual({ failedFirst: true, changed: true, passes: true, failing: false });
+  // A later change takes the pass away until a command passes again.
+  meter.saw("write", false);
+  expect(meter.state.passes).toBe(false);
+  // A command that passed before any change proves nothing about the change.
+  meter.reset();
+  meter.saw("bash", false);
+  meter.saw("edit", false);
+  expect(meter.state).toEqual({ failedFirst: false, changed: true, passes: false, failing: false });
+});
+
+test("the travelling light keeps the line's text and is still when motion is off", async () => {
+  const { comet, fade, caret, setMotion } = await import("../src/motion.ts");
+  const line = "─".repeat(40);
+  const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
+  setMotion(false);
+  expect(plain(comet(line))).toBe(line);
+  expect(comet(line, "work", 0)).toBe(comet(line, "work", 5000));
+  expect(caret()).toBe("");
+  for (const env of [{ COLORTERM: "truecolor" }, {}]) {
+    setMotion(true, env, "linux");
+    expect(plain(comet(line, "work", 300))).toBe(line);
+    expect(comet(line, "work", 300)).not.toBe(comet(line, "work", 900));
+    expect(plain(fade(line, "ok", 0, 900, 100))).toBe(line);
+    expect(fade(line, "ok", 0, 900, 100)).not.toBe(fade(line, "ok", 0, 900, 5000));
+  }
+  setMotion(false);
+});

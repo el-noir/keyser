@@ -40,7 +40,12 @@ export const selectTheme: SelectListTheme = {
   noMatch: dim,
 };
 
-export const editorTheme: EditorTheme = { borderColor: dim, selectList: selectTheme };
+/** What draws the edge of the typing box. The session swaps it while the agent works and when a task ends. */
+let edge: (text: string) => string = dim;
+export const setEdge = (paint: (text: string) => string = dim): void => {
+  edge = paint;
+};
+export const editorTheme: EditorTheme = { borderColor: (text) => edge(text), selectList: selectTheme };
 
 export const magenta = sgr(35, 39);
 
