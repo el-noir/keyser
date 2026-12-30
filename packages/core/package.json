@@ -1,0 +1,12 @@
+{
+  "name": "@agent-harness/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  }
+}

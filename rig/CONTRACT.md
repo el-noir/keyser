@@ -2,23 +2,25 @@
 
 The rig runs every agent the same way: inside a fresh task container, with one
 instruction, no human present. Built-in baselines (Pi, Claude Code, Codex) use
-Harbor's own adapters. The core agent in `core/` is launched by
+Harbor's own adapters. The agent in `packages/` is launched by
 `rig/harness_rig/agents/core_agent.py`, and it must meet this contract.
 
 ## 1. Install
 
-The rig copies the whole `core/` folder into the container at
-`/opt/agent-harness/core` and runs, as the container's default user:
+The rig copies the agent's source into the container at `/opt/agent-harness`:
+the repository's `package.json`, `bun.lock`, `packages/` and `scripts/`, without
+`node_modules` or a local Bun. The rig itself, the docs and the git history are
+not copied. It then runs, as the container's default user:
 
 ```sh
-bash /opt/agent-harness/core/install.sh
+bash /opt/agent-harness/scripts/install-from-source.sh
 ```
 
-After it exits 0, `/opt/agent-harness/core/bin/ah` must be executable.
+After it exits 0, `/opt/agent-harness/packages/cli/bin/ah` must be executable.
 
 - The container is a task image, often a bare Debian or Ubuntu. Assume only
   `bash`, `curl` and `tar`. The rig installs `bash` and `curl` first when the
-  image lacks them. `install.sh` must fetch anything else (for example Bun).
+  image lacks them. The install script must fetch anything else (for example Bun).
 - It must not need a private repository, a login or a prompt.
 - It should finish in under 5 minutes. Install time is recorded separately and
   does not count against the agent.
@@ -26,7 +28,7 @@ After it exits 0, `/opt/agent-harness/core/bin/ah` must be executable.
 ## 2. Run
 
 ```sh
-/opt/agent-harness/core/bin/ah run \
+/opt/agent-harness/packages/cli/bin/ah run \
   --prompt-file <path> \
   --model <provider>/<model> \
   --trace-dir <dir> \
@@ -101,5 +103,5 @@ every attempt passed.
 model. This runs it through the real adapter in Docker:
 
 ```sh
-cd rig && uv run rig run --suite smoke --agents core --core-dir tests/fake_core --model fake/none -k 2
+cd rig && uv run rig run --suite smoke --agents core --agent-dir tests/fake_core --model fake/none -k 2
 ```

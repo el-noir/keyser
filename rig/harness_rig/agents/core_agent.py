@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
+import tempfile
 from pathlib import Path
 from typing import override
 
@@ -12,7 +14,13 @@ from harbor.agents.installed.base import BaseInstalledAgent, with_prompt_templat
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
-REMOTE_CORE = "/opt/agent-harness/core"
+REMOTE_ROOT = "/opt/agent-harness"
+REMOTE_INSTALL = f"{REMOTE_ROOT}/scripts/install-from-source.sh"
+REMOTE_AH = f"{REMOTE_ROOT}/packages/cli/bin/ah"
+# What the agent needs from the repository. Everything else (the rig, docs, git history) stays out of the container.
+AGENT_PARTS = ("package.json", "bun.lock", "packages", "scripts")
+# Local build output that must not be copied: the container installs its own.
+SKIPPED = shutil.ignore_patterns("node_modules", ".bun", "__pycache__")
 REMOTE_PROMPT = "/tmp/agent-harness-prompt.md"
 TRACE_SUBDIR = "ah"
 
@@ -63,17 +71,31 @@ def apply_summary(summary: dict | None, context: AgentContext) -> None:
     }
 
 
-class CoreAgent(BaseInstalledAgent):
-    """Runs `core/` from this repository inside the task container."""
+def stage_agent(agent_dir: Path, target: Path) -> Path:
+    """Copy the parts of the repository the agent needs into `target`, without local build output."""
+    target.mkdir(parents=True)
+    for name in AGENT_PARTS:
+        source = agent_dir / name
+        if source.is_dir():
+            shutil.copytree(source, target / name, ignore=SKIPPED)
+        elif source.is_file():
+            shutil.copy2(source, target / name)
+    return target
 
-    def __init__(self, *args, core_dir: str | None = None, max_turns: int | None = None, **kwargs):
+
+class CoreAgent(BaseInstalledAgent):
+    """Runs the agent from this repository (`packages/`) inside the task container."""
+
+    def __init__(self, *args, agent_dir: str | None = None, max_turns: int | None = None, **kwargs):
         super().__init__(*args, **kwargs)
-        chosen = core_dir or os.environ.get("RIG_CORE_DIR")
+        chosen = agent_dir or os.environ.get("RIG_AGENT_DIR")
         if not chosen:
-            raise ValueError("CoreAgent needs core_dir (or RIG_CORE_DIR): the folder to install")
-        self._core_dir = Path(chosen).resolve()
-        if not (self._core_dir / "install.sh").is_file():
-            raise ValueError(f"{self._core_dir} has no install.sh, so it does not meet rig/CONTRACT.md")
+            raise ValueError("CoreAgent needs agent_dir (or RIG_AGENT_DIR): the repository root to install from")
+        self._agent_dir = Path(chosen).resolve()
+        if not (self._agent_dir / "scripts" / "install-from-source.sh").is_file():
+            raise ValueError(
+                f"{self._agent_dir} has no scripts/install-from-source.sh, so it does not meet rig/CONTRACT.md"
+            )
         self._max_turns = max_turns
 
     @staticmethod
@@ -83,25 +105,26 @@ class CoreAgent(BaseInstalledAgent):
 
     @override
     def get_version_command(self) -> str | None:
-        return f"{REMOTE_CORE}/bin/ah --version"
+        return f"{REMOTE_AH} --version"
 
     @override
     async def install(self, environment: BaseEnvironment) -> None:
         # The contract promises bash and curl. Bare task images often lack curl.
-        # A failure here is not fatal: install.sh fails by itself if it needs them.
+        # A failure here is not fatal: the install script fails by itself if it needs them.
         try:
             await self.ensure_system_dependencies(environment, ("bash", "curl"))
         except Exception as exc:  # no package manager, or no network
             self.logger.warning(f"could not install bash and curl for the core agent: {exc}")
         await self.exec_as_root(
             environment,
-            command=f"mkdir -p {REMOTE_CORE} && chmod -R a+rwX /opt/agent-harness",
+            command=f"mkdir -p {REMOTE_ROOT} && chmod -R a+rwX {REMOTE_ROOT}",
         )
-        await environment.upload_dir(self._core_dir, REMOTE_CORE)
-        await self.exec_as_root(environment, command="chmod -R a+rwX /opt/agent-harness")
+        with tempfile.TemporaryDirectory() as staging:
+            await environment.upload_dir(stage_agent(self._agent_dir, Path(staging) / "agent"), REMOTE_ROOT)
+        await self.exec_as_root(environment, command=f"chmod -R a+rwX {REMOTE_ROOT}")
         await self.exec_as_agent(
             environment,
-            command=f"bash {REMOTE_CORE}/install.sh && test -x {REMOTE_CORE}/bin/ah",
+            command=f"bash {REMOTE_INSTALL} && test -x {REMOTE_AH}",
             timeout_sec=600,
         )
 
@@ -116,7 +139,7 @@ class CoreAgent(BaseInstalledAgent):
 
         trace_dir = f"{self.environment_logs_dir}/{TRACE_SUBDIR}"
         command = (
-            f"mkdir -p {shlex.quote(trace_dir)} && {REMOTE_CORE}/bin/ah run"
+            f"mkdir -p {shlex.quote(trace_dir)} && {REMOTE_AH} run"
             f" --prompt-file {REMOTE_PROMPT}"
             f" --model {shlex.quote(self.model_name)}"
             f" --trace-dir {shlex.quote(trace_dir)}"
@@ -126,7 +149,7 @@ class CoreAgent(BaseInstalledAgent):
         # The task container is already the isolation, and the core's own sandbox
         # would stop tasks that must write outside the working directory. Older
         # cores do not know the flag, so pass it only when `ah run --help` lists it.
-        command += f' $({REMOTE_CORE}/bin/ah run --help 2>&1 | grep -q -- "--sandbox" && echo "--sandbox off")'
+        command += f' $({REMOTE_AH} run --help 2>&1 | grep -q -- "--sandbox" && echo "--sandbox off")'
         command += f" > {shlex.quote(trace_dir)}/stdout.log 2> {shlex.quote(trace_dir)}/stderr.log"
         try:
             await self.exec_as_agent(environment, command=command, env=forwarded_env())
