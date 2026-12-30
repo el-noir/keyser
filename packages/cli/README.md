@@ -6,7 +6,7 @@ The `ah` command. It parses the arguments, builds the agent from [`../core`](../
 | --- | --- |
 | `bin/ah` | The launcher. It finds Bun and starts `src/main.ts` |
 | `src/main.ts` | Picks the command. With no command it opens a session, after setup on a first run |
-| `src/commands/chat.ts` | The interactive session: `ah`, `ah "message"`, `ah -c`, `ah -r` |
+| `src/commands/chat.ts` | The interactive session: `ah`, `ah "message"`, `ah -c`, `ah -r`. Opens `packages/tui` in a terminal, reads line by line otherwise |
 | `src/commands/run.ts` | `ah run` and `ah -p`: one task, headless. This is the command the rig measures |
 | `src/commands/setup.ts` | `ah setup`: provider, sign-in, default model, test request |
 | `src/commands/accounts.ts` | `ah providers`, `ah login`, `ah logout` |

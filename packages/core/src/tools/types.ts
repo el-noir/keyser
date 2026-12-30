@@ -9,6 +9,8 @@ export interface ToolContext {
   spillDir: string;
   /** Absent means no sandbox. */
   sandbox?: Sandbox;
+  /** Called with a file's path just before the write or edit tool changes it. */
+  checkpoint?: (path: string) => void;
   signal?: AbortSignal;
 }
 

@@ -70,7 +70,7 @@ describe("command wrapping", () => {
     expect(mac[2]).toContain("(deny file-write*)");
     expect(mac[2]).toContain(`(subpath "${sandbox.writable[0]!.replaceAll("\\", "\\\\")}")`);
     expect(mac[2]).toContain("(deny network*)");
-    expect(cwd.endsWith("/work")).toBe(true);
+    expect(cwd).toMatch(/[\\/]work$/);
   });
 
   test("--sandbox on fails clearly when nothing can enforce it", () => {

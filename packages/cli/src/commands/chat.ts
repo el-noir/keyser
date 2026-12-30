@@ -1,7 +1,13 @@
 // The interactive session: `ah`, `ah "first message"`, `ah -c` to continue the last one here, `ah -r` to pick one.
+// In a terminal it opens the full interface; with --plain, or when input or output is piped, it reads line by line.
+import { spawnSync } from "node:child_process";
+import { loadProviders, resolveCredentials } from "@agent-harness/core/providers/registry.ts";
+import { runTui } from "@agent-harness/tui/app.ts";
 import { ask, readLine } from "../input.ts";
-import { withSession } from "../session/open.ts";
-import { newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
+import { listModels } from "../models.ts";
+import { withSession, type Session } from "../session/open.ts";
+import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
+import { INIT_PROMPT } from "./init.ts";
 
 const HELP = `Type a message and press Enter. Commands:
   /help   Show this
@@ -16,38 +22,87 @@ async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined>
   return answer ? shown[Number(answer) - 1] : undefined;
 }
 
-export function chat(args: string[]): Promise<number> {
-  return withSession(args, async ({ agent, model, cwd, task, resumed, sandboxNote, quiet, err, endLine, withInstructions }) => {
-    const id = resumed?.id ?? newSessionId();
-    let title = resumed?.title ?? "";
-    err(`ah · ${model} · ${sandboxNote}\n${cwd}\n`);
-    if (resumed) err(`Continuing "${resumed.title}" (${resumed.messages.filter((m) => m.role === "user").length} messages so far).\n`);
-    else err("Type /help for commands.\n");
+export function chat(args: string[], version = ""): Promise<number> {
+  return withSession(args, (session) => (!session.plain && !session.quiet && process.stdin.isTTY && process.stdout.isTTY ? full(session, version) : plain(session)), pick, { checkpoints: true });
+}
 
-    let first = !resumed;
-    const send = async (text: string): Promise<boolean> => {
-      title ||= titleOf(text);
-      const result = await agent.run(first ? withInstructions(text) : text);
-      first = false;
-      endLine();
-      saveSession({ id, cwd, model, updated: new Date().toISOString(), title, messages: agent.messages });
-      if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
-      if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
-      return result.status !== "aborted";
-    };
+/** What changed in the folder, for /diff: git's summary when this is a repository. */
+function changes(cwd: string): string {
+  const git = (...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", timeout: 10_000 });
+  const state = git("status", "--short");
+  if (state.status !== 0) return "This folder is not a git repository, so there is nothing to compare against.";
+  return [state.stdout.trimEnd(), git("diff", "--stat").stdout.trimEnd()].filter(Boolean).join("\n\n");
+}
 
-    if (task?.trim() && !(await send(task))) return 130;
-    for (;;) {
-      process.stderr.write("\n› ");
-      const raw = await readLine();
-      if (raw === undefined) break;
-      const line = raw.trim();
-      if (line === "/exit" || line === "/quit") break;
-      if (line === "/help") process.stderr.write(HELP);
-      else if (line.startsWith("/")) process.stderr.write(`Unknown command ${line.split(" ")[0]}. Type /help.\n`);
-      else if (line && !(await send(line))) break;
-    }
-    if (title) err("\nSaved. Continue with: ah -c\n");
-    return 0;
-  }, pick);
+function full(session: Session, version: string): Promise<number> {
+  let id = session.id;
+  let title = session.resumed?.title ?? "";
+  return runTui({
+    session,
+    version,
+    ...(session.task ? { firstTask: session.task } : {}),
+    ...(session.resumed ? { resumedTitle: session.resumed.title } : {}),
+    initPrompt: INIT_PROMPT,
+    save: (text) => {
+      title ||= titleOf(text === INIT_PROMPT ? "Write AGENTS.md" : text);
+      saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
+    },
+    newSession: async () => {
+      const next = newSessionId();
+      await session.start({ checkpointsFor: next });
+      id = next;
+      title = "";
+    },
+    sessions: () => listSessions(session.cwd).filter((s) => s.id !== id),
+    resume: async (wanted) => {
+      const saved = listSessions(session.cwd).find((s) => s.id === wanted);
+      if (!saved) throw new Error("That conversation is no longer saved.");
+      await session.start({ model: saved.model, messages: saved.messages, checkpointsFor: saved.id });
+      id = saved.id;
+      title = saved.title;
+      return saved.title;
+    },
+    models: async () => {
+      const provider = session.model.split("/")[0]!;
+      const entry = loadProviders()[provider];
+      if (!entry) return [];
+      return (await listModels(entry, resolveCredentials(provider, entry))).map((m) => `${provider}/${m}`);
+    },
+    // The conversation moves to the new model, and file changes made so far can still be undone.
+    setModel: (model) => session.start({ model, messages: session.agent.messages, checkpointsFor: id }),
+    diff: async () => changes(session.cwd),
+  });
+}
+
+async function plain({ agent, id, model, cwd, task, resumed, sandboxNote, quiet, err, endLine, withInstructions }: Session): Promise<number> {
+  let title = resumed?.title ?? "";
+  err(`ah · ${model} · ${sandboxNote}\n${cwd}\n`);
+  if (resumed) err(`Continuing "${resumed.title}" (${resumed.messages.filter((m) => m.role === "user").length} messages so far).\n`);
+  else err("Type /help for commands.\n");
+
+  let first = !resumed;
+  const send = async (text: string): Promise<boolean> => {
+    title ||= titleOf(text);
+    const result = await agent.run(first ? withInstructions(text) : text);
+    first = false;
+    endLine();
+    saveSession({ id, cwd, model, updated: new Date().toISOString(), title, messages: agent.messages });
+    if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
+    if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
+    return result.status !== "aborted";
+  };
+
+  if (task?.trim() && !(await send(task))) return 130;
+  for (;;) {
+    process.stderr.write("\n› ");
+    const raw = await readLine();
+    if (raw === undefined) break;
+    const line = raw.trim();
+    if (line === "/exit" || line === "/quit") break;
+    if (line === "/help") process.stderr.write(HELP);
+    else if (line.startsWith("/")) process.stderr.write(`Unknown command ${line.split(" ")[0]}. Type /help.\n`);
+    else if (line && !(await send(line))) break;
+  }
+  if (title) err("\nSaved. Continue with: ah -c\n");
+  return 0;
 }

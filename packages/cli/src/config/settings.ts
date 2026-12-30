@@ -10,9 +10,14 @@ export interface Settings {
   /** The default model, as <provider>/<model>. */
   model?: string;
   sandbox?: SandboxMode;
+  /** When the interactive session asks before the agent acts. */
+  approvals?: ApprovalMode;
 }
 
-export const SETTING_KEYS = ["model", "sandbox"] as const;
+export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
+export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
+
+export const SETTING_KEYS = ["model", "sandbox", "approvals"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 
@@ -50,6 +55,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "sandbox") {
       if (typeof value !== "string" || !SANDBOX_MODES.includes(value)) throw new Error(`${where}: "sandbox" must be auto, on or off.`);
       out.sandbox = value as SandboxMode;
+    } else if (key === "approvals") {
+      if (typeof value !== "string" || !APPROVAL_MODES.includes(value as ApprovalMode)) throw new Error(`${where}: "approvals" must be ask, auto-edit or full-auto.`);
+      out.approvals = value as ApprovalMode;
     } else {
       throw new Error(`${where}: unknown setting "${key}". Known settings: ${SETTING_KEYS.join(", ")}.`);
     }
@@ -77,6 +85,10 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
     if (settings.sandbox && settings.sandbox !== "on") {
       loaded.warnings.push(`${file} sets sandbox to "${settings.sandbox}", which is ignored: a project file may only set it to "on". Use --sandbox or your own ${userFile}.`);
       delete settings.sandbox;
+    }
+    if (settings.approvals && settings.approvals !== "ask") {
+      loaded.warnings.push(`${file} sets approvals to "${settings.approvals}", which is ignored: a project file may only set it to "ask". Use --approvals or your own ${userFile}.`);
+      delete settings.approvals;
     }
     apply(settings, file);
   }

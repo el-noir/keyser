@@ -1,7 +1,7 @@
 // `ah init`: has the agent read the project and write AGENTS.md, the file it reads first in every later session.
 import { run } from "./run.ts";
 
-const PROMPT = `Write AGENTS.md at the root of this project. It is the file a coding agent reads before working here, so it must be short and true.
+export const INIT_PROMPT = `Write AGENTS.md at the root of this project. It is the file a coding agent reads before working here, so it must be short and true.
 
 First look: the README, the build and package files, the CI configuration, and the folder layout. Run nothing that changes the project.
 
@@ -15,5 +15,5 @@ AGENTS.md must hold, in this order and with nothing else:
 Keep it under 60 lines. Do not invent rules, and do not repeat what a linter or formatter already enforces. If AGENTS.md already exists, improve it in place and keep what its authors wrote unless it is wrong. Change no other file.`;
 
 export function init(args: string[]): Promise<number> {
-  return run([...args, "--prompt", PROMPT]);
+  return run([...args, "--prompt", INIT_PROMPT]);
 }

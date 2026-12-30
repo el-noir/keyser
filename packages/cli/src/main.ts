@@ -39,7 +39,7 @@ async function main(argv: string[]): Promise<number> {
     case "run":
       return run(rest);
     case "chat":
-      return chat(rest);
+      return chat(rest, pkg.version);
     case "setup":
       return setup();
     case "models":
@@ -59,7 +59,7 @@ async function main(argv: string[]): Promise<number> {
     if (code !== 0) return code;
     process.stderr.write("\n");
   }
-  return chat(argv);
+  return chat(argv, pkg.version);
 }
 
 if (import.meta.main) {

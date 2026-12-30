@@ -1,0 +1,13 @@
+{
+  "name": "@agent-harness/tui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@agent-harness/core": "workspace:*",
+    "@earendil-works/pi-tui": "1.12.0"
+  }
+}
