@@ -12,7 +12,7 @@ export interface CommandContext {
   host: TuiHost;
   say: (text: string) => void;
   /** Shows a list and returns the chosen value, or undefined when the user backs out. */
-  pick: (title: string, items: { value: string; label: string; description?: string }[], above?: Component, keys?: Record<string, string>, filter?: boolean) => Promise<string | undefined>;
+  pick: (title: string, items: { value: string; label: string; description?: string }[], above?: Component, keys?: Record<string, string>, filter?: boolean, startAt?: string) => Promise<string | undefined>;
   /** Sends a message to the agent as if the user had typed it. */
   send: (text: string) => Promise<void>;
   clear: () => void;
@@ -54,7 +54,36 @@ export const COMMANDS: Command[] = [
       }
       if (!model) return;
       await host.setModel(model);
-      say(`Now using ${model}.`);
+      const s = host.session;
+      say(`Now using ${model}${s.effort ? `, effort ${s.effort}` : ""}.${s.effortNote ? `\n${yellow(s.effortNote)}` : ""}`);
+    },
+  },
+  {
+    name: "effort",
+    description: "Choose how hard the model thinks",
+    argumentHint: "[level]",
+    run: (arg, ctx) => effort(arg, ctx),
+  },
+  {
+    name: "settings",
+    description: "See and change every setting in one place",
+    run: (_arg, ctx) => settings(ctx),
+  },
+  {
+    name: "status",
+    description: "Show the model, sign-in, folder and safety in use",
+    run: async (_arg, { host, say }) => say((await host.status()).join("\n")),
+  },
+  {
+    name: "export",
+    description: "Save this conversation as a Markdown file",
+    argumentHint: "[file]",
+    run: (arg, { host, say }) => {
+      try {
+        say(`Saved the conversation to ${host.exportTo(arg || undefined)}`);
+      } catch (err) {
+        say(yellow(`Could not save it: ${err instanceof Error ? err.message : String(err)}`));
+      }
     },
   },
   {
@@ -93,7 +122,7 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "new",
-    description: "Start a new conversation",
+    description: "Start a new conversation (/clear does the same)",
     run: async (_arg, { host, say, clear, setFresh }) => {
       await host.newSession();
       clear();
@@ -212,6 +241,50 @@ export async function confirmUnprotected(pick: CommandContext["pick"]): Promise<
 /** Splits "/model x/y" into the command and its argument. Undefined when the name is not a command. */
 export function parseCommand(line: string): { command: Command; arg: string } | undefined {
   const [, name = "", arg = ""] = /^\/(\S+)\s*(.*)$/s.exec(line.trim()) ?? [];
-  const command = COMMANDS.find((c) => c.name === name || (name === "exit" && c.name === "quit"));
+  const command = COMMANDS.find((c) => c.name === name || (name === "exit" && c.name === "quit") || (name === "clear" && c.name === "new"));
   return command ? { command, arg: arg.trim() } : undefined;
+}
+
+/** What each effort level means, in a few words. A level not listed here is shown by its name alone. */
+export const EFFORT_HELP: Record<string, string> = {
+  none: "no thinking: fastest and cheapest",
+  minimal: "barely any thinking",
+  low: "quick, for simple changes",
+  medium: "balanced speed and care",
+  high: "thorough, for hard problems",
+  xhigh: "extra thorough: slower and costs more",
+  max: "everything the model has: slowest and most costly",
+};
+
+/** `/effort`: only the levels the current model accepts, with the one in use and the model's default marked. */
+export async function effort(arg: string, { host, say, pick }: CommandContext): Promise<void> {
+  const { levels, default: usual } = host.session.efforts;
+  if (!levels.length) return say(`${host.session.model} has no effort setting. Models that have one show their levels here.`);
+  const current = host.session.effort;
+  const note = (level: string) => [EFFORT_HELP[level], level === current ? "in use" : "", level === usual ? "this model's default" : ""].filter(Boolean).join(" · ");
+  const chosen = arg || (await pick(`How hard should ${host.session.model.split("/").pop()} think?`, levels.map((level) => ({ value: level, label: level, description: note(level) })), undefined, undefined, false, current));
+  if (!chosen) return;
+  if (!levels.includes(chosen)) return say(`${host.session.model} does not take "${chosen}". It takes: ${levels.join(", ")}.`);
+  if (chosen === current) return say(`Effort is already ${chosen}.`);
+  await host.setEffort(chosen);
+  say(`Effort is now ${chosen}${EFFORT_HELP[chosen] ? `: ${EFFORT_HELP[chosen]}` : ""}. Saved as your default.`);
+}
+
+/** `/settings`: every setting in one list. Choosing one opens its own list; Esc comes back out. */
+export async function settings(ctx: CommandContext): Promise<void> {
+  const { host, say, pick } = ctx;
+  for (;;) {
+    const rows = host.settings();
+    const width = Math.max(...rows.map((r) => r.label.length));
+    const key = await pick("Settings", rows.map((r) => ({ value: r.key, label: `${r.label.padEnd(width)}  ${r.value}`, description: r.nextSession ? "takes hold in the next session" : "" })));
+    const row = rows.find((r) => r.key === key);
+    if (!row) return;
+    if (row.key === "model") await COMMANDS.find((c) => c.name === "model")!.run("", ctx);
+    else if (row.key === "effort") await effort("", ctx);
+    else if (row.key === "approvals") await permissions(ctx);
+    else if (row.choices) {
+      const value = await pick(row.label, row.choices.map((c) => ({ value: c.value, label: c.value, description: c.description })));
+      if (value) say(`${row.label}: ${value}. Saved in ${host.saveSetting(row.key, value)}${row.nextSession ? "; it takes hold in the next session." : "."}`);
+    }
+  }
 }

@@ -1,7 +1,8 @@
+import { effortLevels, loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_EFFORTS, isClaudeCode } from "./claudecode.ts";
 // Asks a provider which models it serves. Used by `ah models`, `ah setup` and `ah doctor`.
 import { tokenFor } from "./auth.ts";
-import { loadProviders, type Credentials, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
-import { CLAUDE_CODE } from "./claudecode.ts";
+import { loadProviders, resolveModel, type Credentials, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 import { UsageError } from "./usage.ts";
 
 const ANTHROPIC_URL = "https://api.anthropic.com";
@@ -49,4 +50,15 @@ export function listFailure(name: string, entry: ProviderEntry, creds: Credentia
   if (/HTTP 40[13] /.test(message)) return `${name} rejected the key (${message.slice(0, 120)}). Save a working one with: ah login ${name}`;
   if (/timed out|TimeoutError/i.test(message)) return `${name} did not answer in time. Check your network, then try again.`;
   return `${name} did not list its models: ${message}`;
+}
+
+/** The effort levels a model accepts, lowest first, and its default. Empty for a model with no such setting or one ah does not know. */
+export function effortsFor(model: string): { levels: string[]; default: string | undefined } {
+  if (isClaudeCode(model)) return { levels: CLAUDE_CODE_EFFORTS, default: undefined };
+  try {
+    const target = resolveModel(model, loadBuiltinProfiles(), loadProviders());
+    return effortLevels(target.profile, (target.model.split("/").pop() ?? target.model).split(":")[0] ?? target.model);
+  } catch {
+    return { levels: [], default: undefined };
+  }
 }

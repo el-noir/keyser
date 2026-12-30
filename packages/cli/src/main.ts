@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Command line entry point. Each command lives in its own file under commands/.
 import { accounts } from "./commands/accounts.ts";
-import { chat, model } from "./commands/chat.ts";
+import { chat, effort, model } from "./commands/chat.ts";
 import { config } from "./commands/config.ts";
 import { doctor, models } from "./commands/doctor.ts";
 import { init } from "./commands/init.ts";
@@ -77,6 +77,8 @@ async function main(argv: string[]): Promise<number> {
       return models(rest);
     case "model":
       return model(rest);
+    case "effort":
+      return effort(rest);
     case "doctor":
       return doctor(rest, pkg.version);
     case "config":

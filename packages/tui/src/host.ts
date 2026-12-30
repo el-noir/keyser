@@ -16,6 +16,12 @@ export interface HostSession {
   /** The command that must pass before the agent may call its work done, when one is set. */
   check: string | undefined;
   approvals: ApprovalMode;
+  /** The effort level in force, or undefined when the model takes none. */
+  effort: string | undefined;
+  /** The levels the current model accepts, lowest first, and the one it uses when none is chosen. */
+  efforts: { levels: string[]; default: string | undefined };
+  /** Set after a model change when the chosen level could not be kept, in words for the user. */
+  effortNote: string | undefined;
   /** True once a web search or page has entered the conversation. */
   webSeen?: boolean;
   /** The interface puts its own display and approval hooks here. */
@@ -35,6 +41,17 @@ export interface ModelChoice {
   id: string;
   /** A few words beside it in the list. */
   note?: string;
+}
+
+export interface SettingRow {
+  key: string;
+  label: string;
+  /** The value in force, in words. */
+  value: string;
+  /** The values to choose from, each with a line on what it means. Absent for a setting another command changes. */
+  choices?: { value: string; description: string }[];
+  /** True when a change only takes hold in the next session. */
+  nextSession?: boolean;
 }
 
 export interface SessionEntry {
@@ -59,6 +76,16 @@ export interface TuiHost {
   /** The models that can be used right now, as <provider>/<model>: the current provider's first, then every other one that is signed in. */
   models: () => Promise<ModelChoice[]>;
   setModel: (model: string) => Promise<void>;
+  /** Changes the effort level for this conversation and saves it as the default. null goes back to the model's own default. */
+  setEffort: (level: string | null) => Promise<void>;
+  /** The saved settings that can be changed from the settings screen, with the value in force. */
+  settings: () => SettingRow[];
+  /** Saves one setting for later sessions. Returns the file it went to. */
+  saveSetting: (key: string, value: string | undefined) => string;
+  /** Facts about this session, one per line, for /status. */
+  status: () => Promise<string[]>;
+  /** Writes the conversation to a Markdown file and returns its path. */
+  exportTo: (path?: string) => string;
   /** What changed in the working folder, as text. */
   diff: () => Promise<string>;
   /** Saves the approval mode as the user's default for every later session. Returns the file it went to. */

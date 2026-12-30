@@ -6,6 +6,21 @@
   ],
   "wire": "anthropic",
   "effort": "high",
+  "effortLevels": [
+    {
+      "match": [
+        "*"
+      ],
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default": "high"
+    }
+  ],
   "price": {
     "input": 8,
     "output": 40,

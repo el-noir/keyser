@@ -24,6 +24,10 @@ You can type while the agent works. A message sent then reaches it before its ne
 | `/help` | Show the commands and keys |
 | `/model [provider/model]` | Choose the model for this session and keep the conversation (`ah model` outside a session sets your default). Without a name it lists every model you can use now, from each provider you are signed in to; type to narrow the list. For Claude Code it offers the family names and exact versions |
 | `/permissions` | Turn asking on or off, save that as your default, and manage commands you always allow |
+| `/effort [level]` | Choose how hard the model thinks, from the levels this model accepts. Saved as your default |
+| `/settings` | Every setting in one list: model, effort, asking, web, sandbox, code checks |
+| `/status` | The model, effort, sign-in, folder, safety and session in use |
+| `/export [file]` | Save the conversation as a Markdown file in the project folder |
 | `/mode [ask\|auto-edit\|full-auto]` | Switch the approval mode by name |
 | `/new` | Start a new conversation. The current one stays saved |
 | `/resume` | Continue an earlier conversation from this folder |
@@ -99,3 +103,25 @@ written the first time the provider refuses a request as too long, and the reque
 `/undo` restores the files the agent wrote or edited in its most recent step, and removes files it created there. Run
 it again to go one step further back. The agent is told what was undone. Changes made by commands the agent ran are
 not tracked, so use git for those.
+
+## Effort
+
+Many models can be told how hard to think. More effort gives more careful work and costs more time and tokens.
+
+```sh
+ah effort                # pick a level for your default model, with the arrow keys
+ah effort high           # or name it
+ah --effort low "rename this variable"     # for one run
+```
+
+In a session, `/effort` does the same and the level shows beside the model in the status line.
+
+`ah` only offers the levels the chosen model accepts. Current Claude models take `low`, `medium`, `high`, `xhigh` and
+`max`; older ones take fewer or none. OpenAI's reasoning models take `low`, `medium` and `high`, and some take more.
+The lists are data, in `effortLevels` of each file under `packages/core/profiles/`, so a new model is a one-line
+change. `--effort` passes any level on as given, for a level newer than the list. A model with no effort setting
+simply has none: `/effort` says so. When you switch to a model that does not take your level, `ah` falls back to
+that model's default and tells you.
+
+With Claude Code doing the work, the level is passed to it as `claude --effort`.
+

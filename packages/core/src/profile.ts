@@ -25,6 +25,12 @@ export interface Profile {
   vision?: boolean;
   /** Reasoning effort, passed in the form the wire understands. Omitted when unset. */
   effort?: string;
+  /**
+   * Which effort levels each model in the family accepts, lowest first. The entry whose pattern has the most literal
+   * characters wins, as with `match`. A model no entry matches, or one with an empty list, takes no effort setting.
+   * `default` is what the provider uses when none is sent, shown to the user where the profile sets no `effort` of its own.
+   */
+  effortLevels?: { match: string[]; levels: string[]; default?: string }[];
   /** Extra text appended to the system prompt for this model family. */
   promptAddendum?: string;
   /** US dollars per million tokens. Cost is reported as unknown when unset. */
@@ -91,4 +97,19 @@ export function costOf(usage: Usage, profile: Profile): number | undefined {
   const cacheRead = price.cacheRead ?? price.input * 0.1;
   const cacheWrite = price.cacheWrite ?? price.input * 1.25;
   return (usage.input * price.input + usage.output * price.output + usage.cacheRead * cacheRead + usage.cacheWrite * cacheWrite) / 1e6;
+}
+
+/** The effort levels `model` accepts under this profile, lowest first, and the level in force when none is chosen. */
+export function effortLevels(profile: Profile, model: string): { levels: string[]; default: string | undefined } {
+  let best: { levels: string[]; default?: string; score: number } | undefined;
+  for (const entry of profile.effortLevels ?? []) {
+    for (const pattern of entry.match) {
+      if (!globMatch(pattern, model)) continue;
+      const score = pattern.replaceAll("*", "").length;
+      if (!best || score > best.score) best = { ...entry, score };
+    }
+  }
+  const levels = best?.levels ?? [];
+  const preset = profile.effort && levels.includes(profile.effort) ? profile.effort : undefined;
+  return { levels, default: preset ?? best?.default };
 }

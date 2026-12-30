@@ -34,5 +34,54 @@
   "toolOutputCap": 16000,
   "bashTimeoutSec": 120,
   "bashMaxTimeoutSec": 1800,
-  "vision": true
+  "vision": true,
+  "effortLevels": [
+    {
+      "match": [
+        "o1*",
+        "o3*",
+        "o4*",
+        "gpt-5*",
+        "gpt-6*"
+      ],
+      "levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "medium"
+    },
+    {
+      "match": [
+        "gpt-5.5*"
+      ],
+      "levels": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "medium"
+    },
+    {
+      "match": [
+        "gpt-6.3-astra*"
+      ],
+      "levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default": "medium"
+    },
+    {
+      "match": [
+        "o1-mini*",
+        "o1-preview*",
+        "gpt-5-chat*"
+      ],
+      "levels": []
+    }
+  ]
 }

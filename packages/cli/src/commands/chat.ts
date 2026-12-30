@@ -7,17 +7,26 @@ import { pickOne, when } from "@agent-harness/tui/prompt.ts";
 import { CLAUDE_CODE, CLAUDE_CODE_CHOICES, claudeCodeStatus } from "../claudecode.ts";
 import { providerStatus } from "./accounts.ts";
 import { loadAllowed, loadAllowedSites, saveAllowed, saveAllowedSites } from "../config/allowed.ts";
-import { loadSettings, saveUserSetting } from "../config/settings.ts";
+import { loadSettings, saveUserSetting, type SettingKey } from "../config/settings.ts";
+import type { Message } from "@agent-harness/core/types.ts";
+import type { SettingRow } from "@agent-harness/tui/host.ts";
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { UsageError } from "../usage.ts";
 import { ask, readLine } from "../input.ts";
-import { checkModelName, listModels } from "../models.ts";
+import { checkModelName, effortsFor, listModels } from "../models.ts";
+import { EFFORT_HELP } from "@agent-harness/tui/slash.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
 
 const HELP = `Type a message and press Enter. Commands:
-  /help   Show this
-  /exit   Leave. The session is saved, and \`ah -c\` continues it
+  /model <provider>/<model>   Switch model and keep the conversation
+  /effort <level>             Change how hard the model thinks
+  /status                     Show the model, effort and safety in use
+  /help                       Show this
+  /exit                       Leave. The session is saved, and \`ah -c\` continues it
+The full interface, with lists and more commands, opens when ah runs in a terminal without --plain.
 `;
 
 async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined> {
@@ -34,6 +43,33 @@ async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined>
 
 export function chat(args: string[], version = ""): Promise<number> {
   return withSession(args, (session) => (!session.plain && !session.quiet && process.stdin.isTTY && process.stdout.isTTY ? full(session, version) : plain(session)), pick, { checkpoints: true, interactive: true });
+}
+
+/** The conversation as Markdown: what was said, and one line per tool the agent used. Tool output is left out. */
+export function conversationMarkdown(title: string, model: string, messages: Message[]): string {
+  const parts = [`# ${title}`, `Model: ${model}`];
+  for (const m of messages) {
+    if (m.role === "user") parts.push(`## You\n\n${m.text}`);
+    else if (m.role === "assistant") {
+      const used = m.toolCalls.map((c) => `- used \`${c.name}\`${typeof c.input.path === "string" ? ` on ${c.input.path}` : typeof c.input.command === "string" ? `: \`${c.input.command.split("\n")[0]}\`` : ""}`);
+      if (m.text.trim() || used.length) parts.push(`## ah\n\n${[m.text.trim(), used.join("\n")].filter(Boolean).join("\n\n")}`);
+    }
+  }
+  return parts.join("\n\n") + "\n";
+}
+
+/** The rows of the settings screen: the value in force, and the choices where the screen itself changes it. */
+function settingRows(session: Session): SettingRow[] {
+  const saved = loadSettings(session.cwd).values;
+  const onOff = (on: string, off: string) => [{ value: "on", description: on }, { value: "off", description: off }];
+  return [
+    { key: "model", label: "Model", value: session.model },
+    { key: "effort", label: "Effort", value: session.effort ?? "this model has none" },
+    { key: "approvals", label: "Asking", value: session.approvals },
+    { key: "web", label: "Web", value: saved.web ?? "on", choices: onOff("the agent may search the web and read pages", "the agent stays off the web"), nextSession: true },
+    { key: "sandbox", label: "Sandbox", value: saved.sandbox ?? "auto", choices: [{ value: "auto", description: "confine commands where this system can" }, { value: "on", description: "refuse to run without a sandbox" }, { value: "off", description: "run commands unconfined" }], nextSession: true },
+    { key: "lsp", label: "Code checks", value: saved.lsp ?? "ask", choices: onOff("language servers may start, for type errors after edits", "never start language servers"), nextSession: true },
+  ];
 }
 
 /** What changed in the folder, for /diff: git's summary when this is a repository. */
@@ -78,6 +114,34 @@ function full(session: Session, version: string): Promise<number> {
     models: () => usableModels(session.model.split("/")[0]!),
     // The conversation moves to the new model, and file changes made so far can still be undone.
     setModel: (model) => session.start({ model, messages: session.agent.messages, checkpointsFor: id }),
+    // The conversation carries on with the new level, and later sessions start with it.
+    setEffort: async (level) => {
+      await session.start({ effort: level, messages: session.agent.messages, checkpointsFor: id });
+      saveUserSetting("effort", level ?? undefined);
+    },
+    settings: () => settingRows(session),
+    saveSetting: (key, value) => saveUserSetting(key as SettingKey, value),
+    status: async () => {
+      const provider = session.model.split("/")[0]!;
+      const entry = loadProviders()[provider];
+      return [
+        `ah ${version}`,
+        `model      ${session.model}`,
+        `effort     ${session.effort ?? "this model has no effort setting"}`,
+        `sign-in    ${provider === CLAUDE_CODE ? claudeCodeStatus().text : entry ? providerStatus(provider, entry).text : "unknown provider"}`,
+        `folder     ${session.cwd}`,
+        `asking     ${session.approvals}`,
+        `safety     ${session.ownRules ?? session.sandboxNote}`,
+        `check      ${session.check ?? "none set"}`,
+        `session    ${id}`,
+        `trace      ${session.traceDir}`,
+      ];
+    },
+    exportTo: (path) => {
+      const file = resolve(session.cwd, path || `ah-conversation-${id.slice(0, 8)}.md`);
+      writeFileSync(file, conversationMarkdown(title || "Conversation", session.model, session.agent.messages));
+      return file;
+    },
     diff: async () => changes(session.cwd),
     saveMode: (mode) => saveUserSetting("approvals", mode),
     allowed: loadAllowed,
@@ -124,26 +188,83 @@ export async function model(args: string[]): Promise<number> {
   }
   checkModelName(chosen);
   process.stderr.write(`Default model is now ${chosen}. Saved in ${saveUserSetting("model", chosen)}.\n`);
+  // A level saved for the earlier model may not exist on this one.
+  const kept = loadSettings(process.cwd()).values.effort;
+  if (kept && !effortsFor(chosen).levels.includes(kept)) {
+    saveUserSetting("effort", undefined);
+    process.stderr.write(`Effort "${kept}" is not a level of ${chosen}, so it was cleared. Run \`ah effort\` to choose one.\n`);
+  }
   return 0;
 }
 
-async function plain({ agent, id, model, cwd, task, resumed, sandboxNote, quiet, err, endLine, withInstructions }: Session): Promise<number> {
+/** `ah effort`: choose the default effort level for the default model, from the levels that model accepts. */
+export async function effort(args: string[]): Promise<number> {
+  const current = loadSettings(process.cwd()).values;
+  if (!current.model) throw new UsageError("No model is chosen yet. Run `ah setup` first.");
+  const { levels, default: usual } = effortsFor(current.model);
+  let chosen = args[0];
+  if (!chosen) {
+    if (!process.stdin.isTTY || !process.stderr.isTTY) {
+      process.stdout.write(`${current.effort ?? (levels.length ? `the model's default${usual ? ` (${usual})` : ""}` : `${current.model} has no effort setting`)}\n`);
+      return 0;
+    }
+    if (!levels.length) throw new UsageError(`${current.model} has no effort setting.`);
+    chosen = await pickOne("Effort", `How hard should ${current.model} think?`, [
+      { value: "default", label: `the model's default${usual ? ` (${usual})` : ""}`, description: current.effort ? "" : "in use" },
+      ...levels.map((l) => ({ value: l, label: l, description: [EFFORT_HELP[l], l === current.effort ? "in use" : ""].filter(Boolean).join(" · ") })),
+    ]);
+    if (!chosen) return 1;
+  }
+  if (chosen === "default") {
+    process.stderr.write(`Effort is back to the model's default. Saved in ${saveUserSetting("effort", undefined)}.\n`);
+    return 0;
+  }
+  if (!levels.includes(chosen)) throw new UsageError(levels.length ? `${current.model} does not take effort "${chosen}". It takes: ${levels.join(", ")}.` : `${current.model} has no effort setting.`);
+  process.stderr.write(`Effort is now ${chosen} for ${current.model}. Saved in ${saveUserSetting("effort", chosen)}.\n`);
+  return 0;
+}
+
+async function plain(session: Session): Promise<number> {
+  const { id, cwd, task, resumed, quiet, err, endLine, withInstructions } = session;
   let title = resumed?.title ?? "";
-  err(`ah · ${model} · ${sandboxNote}\n${cwd}\n`);
+  err(`ah · ${session.model}${session.effort ? ` · effort ${session.effort}` : ""} · ${session.sandboxNote}\n${cwd}\n`);
   if (resumed) err(`Continuing "${resumed.title}" (${resumed.messages.filter((m) => m.role === "user").length} messages so far).\n`);
   else err("Type /help for commands.\n");
 
   let first = !resumed;
   const send = async (text: string): Promise<boolean> => {
     title ||= titleOf(text);
-    const result = await agent.run(first ? withInstructions(text) : text);
+    // The agent is read from the session each time: /model and /effort replace it.
+    const result = await session.agent.run(first ? withInstructions(text) : text);
     first = false;
     endLine();
-    saveSession({ id, cwd, model, updated: new Date().toISOString(), title, messages: agent.messages });
+    saveSession({ id, cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
     if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
     if (result.error) process.stderr.write(`ah: ${result.status}: ${result.error}\n`);
     if (result.unverified) process.stderr.write(`ah: ${unverifiedLine(result.unverified)}\n`);
     return result.status !== "aborted";
+  };
+  const say = (text: string) => process.stderr.write(text + "\n");
+  /** The few commands that need no list. Each says what it did, or why it could not. */
+  const command = async (line: string) => {
+    const [name, arg = ""] = line.split(/\s+/, 2);
+    try {
+      if (name === "/help") process.stderr.write(HELP);
+      else if (name === "/status") say(`model   ${session.model}\neffort  ${session.effort ?? "this model has no effort setting"}\nsafety  ${session.ownRules ?? session.sandboxNote}\nfolder  ${cwd}`);
+      else if (name === "/model") {
+        if (!arg.includes("/")) return say(`Now on ${session.model}. To switch: /model <provider>/<model>. \`ah models\` lists them.`);
+        await session.start({ model: arg, messages: session.agent.messages, checkpointsFor: id });
+        say(`Now using ${arg}.${session.effortNote ? ` ${session.effortNote}` : ""}`);
+      } else if (name === "/effort") {
+        const { levels } = session.efforts;
+        if (!levels.length) return say(`${session.model} has no effort setting.`);
+        if (!levels.includes(arg)) return say(`Effort is ${session.effort ?? "the model's default"}. ${session.model} takes: ${levels.join(", ")}. To change: /effort <level>`);
+        await session.start({ effort: arg, messages: session.agent.messages, checkpointsFor: id });
+        say(`Effort is now ${arg}, for this session.`);
+      } else say(`Unknown command ${name}. Type /help.`);
+    } catch (e) {
+      say(`ah: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   if (task?.trim() && !(await send(task))) return 130;
@@ -153,8 +274,7 @@ async function plain({ agent, id, model, cwd, task, resumed, sandboxNote, quiet,
     if (raw === undefined) break;
     const line = raw.trim();
     if (line === "/exit" || line === "/quit") break;
-    if (line === "/help") process.stderr.write(HELP);
-    else if (line.startsWith("/")) process.stderr.write(`Unknown command ${line.split(" ")[0]}. Type /help.\n`);
+    if (line.startsWith("/")) await command(line);
     else if (line && !(await send(line))) break;
   }
   if (title) err("\nSaved. Continue with: ah -c\n");

@@ -70,7 +70,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const spent = new Map<object, Summary>();
   let finish: (code: number) => void = () => {};
 
-  const status = new Footer(() => ({ model: session.model, mode, sandboxed: session.commandsSandboxed, folder: session.cwd, branch, ownRules: session.ownRules, usage: spent.size ? usageLine([...spent.values()]) : "" }));
+  const status = new Footer(() => ({ model: session.model, effort: session.effort, mode, sandboxed: session.commandsSandboxed, folder: session.cwd, branch, ownRules: session.ownRules, usage: spent.size ? usageLine([...spent.values()]) : "" }));
   tail = [editor, status];
   const setTail = (next: Component[]) => {
     for (const c of tail) tui.removeChild(c);
@@ -105,7 +105,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     tui.setFocus(editor);
   };
 
-  const pick = (title: string, items: { value: string; label: string; description?: string }[], above?: Component, keys?: Record<string, string>, filter = false) =>
+  const pick = (title: string, items: { value: string; label: string; description?: string }[], above?: Component, keys?: Record<string, string>, filter = false, startAt?: string) =>
     new Promise<string | undefined>((resolve) => {
       let query = "";
       const done = (value: string | undefined) => {
@@ -118,6 +118,9 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
         const shown = words.length ? items.filter((i) => words.every((w) => `${i.label} ${i.description ?? ""}`.toLowerCase().includes(w))) : items;
         const list = new SelectList(shown, Math.min(10, Math.max(1, shown.length)), selectTheme, { minPrimaryColumnWidth: 24, maxPrimaryColumnWidth: 60 });
+        // Open on the choice in use, so Enter keeps it and the arrows move from there.
+        const at = query ? -1 : shown.findIndex((i) => i.value === startAt);
+        if (at > 0) list.setSelectedIndex(at);
         list.onSelect = (item) => done(item.value);
         list.onCancel = () => done(undefined);
         const hint = keys ? `↑↓ and enter, or press ${Object.keys(keys).join(" / ")} · esc cancels` : filter ? `↑↓ to move · type to narrow · enter to choose · esc to cancel${query ? `    ${accent("narrowed to:")} ${query}` : ""}` : "↑↓ to move · enter to choose · esc to cancel";

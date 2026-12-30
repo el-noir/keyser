@@ -23,6 +23,7 @@ Set up:
   ah logout <provider>        Remove a saved key
   ah providers                List providers and whether each has a key
   ah model [provider/model]   Choose your default model from a list (arrow keys), or name it
+  ah effort [level]           Choose how hard your default model thinks, from the levels it accepts
   ah models [provider]        List the models a provider serves
   ah init                     Write AGENTS.md for this project
   ah config                   Show every setting and the file that set it
@@ -32,6 +33,7 @@ Set up:
 
 Options:
   --model <provider>/<model>  Use this model instead of your default
+  --effort <level>            How hard the model thinks, such as low, medium or high (see: ah effort)
   --prompt-file <path>        File holding the task
   --prompt, -p <text>         The task as text
   --session <id>              Resume the session whose id starts with this
