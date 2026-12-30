@@ -330,3 +330,9 @@ test("the browser asks once per site when it opens a page, and not for what it d
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
 });
+
+test("helper and code-lookup calls are named plainly on their cards", () => {
+  expect(describeCall("task", { description: "Find the gate", prompt: "a long prompt" })).toBe("Helper Find the gate");
+  expect(describeCall("lsp", { action: "references", path: "src/gate.ts", symbol: "CompletionGate" })).toBe("Code references CompletionGate in src/gate.ts");
+  expect(describeCall("lsp", { action: "diagnostics", path: "a.ts" })).toBe("Code diagnostics in a.ts");
+});

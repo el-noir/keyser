@@ -1,10 +1,22 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Profile } from "../src/profile.ts";
 import type { ModelRequest, ModelResponse, Provider, StopReason, ToolCall } from "../src/types.ts";
 
 export const tmp = (name = "ah-test-") => mkdtempSync(join(tmpdir(), name));
+
+/** Removes a test's folder. On Windows a folder stays locked for a moment after the programs working in it are stopped, so this waits. */
+export function removeDir(dir: string): void {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      Bun.sleepSync(100);
+    }
+  }
+}
 
 export const profile = (over: Partial<Profile> = {}): Profile => ({
   id: "test",

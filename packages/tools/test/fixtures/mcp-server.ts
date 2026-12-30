@@ -27,3 +27,5 @@ process.stdin.setEncoding("utf8").on("data", (chunk: string) => {
     } else send({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
   }
 });
+
+export {};

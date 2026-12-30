@@ -1,4 +1,5 @@
 // `ah doctor`: checks the install and says how to fix what is wrong. `ah models` lives here too, as both ask the provider.
+import { LspHub } from "@agent-harness/tools/lsp/client.ts";
 import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
 import { loadMcpConfig, skillDirs } from "../config/mcp.ts";
@@ -97,6 +98,16 @@ export async function doctor(args: string[], version: string): Promise<number> {
   const browserPath = findBrowser();
   if (browserPath) ok(`browser for the agent: ${browserPath}`);
   else note("no Chrome, Edge or Chromium found, so the agent has no browser tool (install one, or set AH_BROWSER to its path)");
+
+  try {
+    const lspSetting = loadSettings(cwd).values.lsp;
+    const languages = new LspHub(cwd).available();
+    if (lspSetting === "off") note("language servers are turned off (ah config set lsp on)");
+    else if (languages.length) ok(`language servers for this project: ${languages.join(", ")} (type errors after edits, and the lsp tool)`);
+    else note("no language server found for this project's languages, so edits are not type-checked as they are made (see docs/code.md)");
+  } catch {
+    // The settings problem is already reported above.
+  }
 
   const mcpConfig = loadMcpConfig(cwd);
   for (const line of mcpConfig.notes) note(line);

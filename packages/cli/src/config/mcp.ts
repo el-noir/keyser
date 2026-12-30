@@ -120,3 +120,28 @@ export function skillDirs(cwd: string, env: Env = process.env, home: string = en
   const root = projectRoot(cwd);
   return [...(home ? [join(home, ".claude", "skills")] : []), join(homeDir(env), "skills"), join(root, ".claude", "skills"), join(root, ".ah", "skills")];
 }
+
+/** Projects where the user agreed to language servers starting without a sandbox around them. */
+const lspTrustFile = (env: Env) => join(homeDir(env), "trusted-lsp.json");
+
+export function lspTrusted(cwd: string, env: Env = process.env): boolean {
+  try {
+    const data: unknown = JSON.parse(readFileSync(lspTrustFile(env), "utf8"));
+    return Array.isArray(data) && data.includes(resolve(projectRoot(cwd)));
+  } catch {
+    return false;
+  }
+}
+
+export function trustLsp(cwd: string, env: Env = process.env): void {
+  const file = lspTrustFile(env);
+  let list: string[] = [];
+  try {
+    const data: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (Array.isArray(data)) list = data.filter((x): x is string => typeof x === "string");
+  } catch {
+    // No list yet.
+  }
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, JSON.stringify([...new Set([...list, resolve(projectRoot(cwd))])].sort(), null, 2) + "\n");
+}

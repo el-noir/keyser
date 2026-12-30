@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeDir } from "../../core/test/helpers.ts";
 import { defaultShell } from "@agent-harness/core/shell.ts";
 import { shellTool } from "@agent-harness/core/tools/bash.ts";
 import type { ToolContext } from "@agent-harness/core/tools/types.ts";
@@ -11,20 +12,9 @@ import { parseTodos, todoTool, type TodoItem } from "../src/todo.ts";
 
 const dirs: string[] = [];
 const managers: JobManager[] = [];
-// On Windows a folder stays locked for a moment after the programs working in it are stopped.
-function remove(dir: string): void {
-  for (let attempt = 0; attempt < 30; attempt++) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-      return;
-    } catch {
-      Bun.sleepSync(100);
-    }
-  }
-}
 afterEach(() => {
   for (const m of managers.splice(0)) m.stopAll();
-  for (const d of dirs.splice(0)) remove(d);
+  for (const d of dirs.splice(0)) removeDir(d);
 });
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), "ah-jobs-"));

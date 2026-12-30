@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeDir } from "../../core/test/helpers.ts";
 import type { ToolContext } from "@agent-harness/core/tools/types.ts";
 import { expand, spawnPlan } from "../src/mcp/client.ts";
 import { McpHub, mcpTools } from "../src/mcp/hub.ts";
@@ -14,7 +15,7 @@ const dirs: string[] = [];
 let http: ReturnType<typeof Bun.serve> | undefined;
 afterEach(() => {
   for (const hub of hubs.splice(0)) hub.close();
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+  for (const d of dirs.splice(0)) removeDir(d);
   http?.stop(true);
   http = undefined;
 });

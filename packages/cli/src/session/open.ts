@@ -10,14 +10,16 @@ import { loadBuiltinProfiles, parseProfile } from "@agent-harness/core/profile.t
 import { buildSystemPrompt, projectInstructions } from "@agent-harness/core/prompt.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
-import { createSandbox, describeSandbox, type SandboxMode } from "@agent-harness/core/sandbox.ts";
+import { createSandbox, describeSandbox, wrapCommand, type SandboxMode } from "@agent-harness/core/sandbox.ts";
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
 import { findBrowser } from "@agent-harness/tools/browser/cdp.ts";
 import { BrowserSession } from "@agent-harness/tools/browser/tool.ts";
 import { JobManager } from "@agent-harness/tools/jobs.ts";
+import { LspHub } from "@agent-harness/tools/lsp/client.ts";
+import { HELPER_TOOLS, type HelperRunner } from "@agent-harness/tools/task.ts";
 import { McpHub } from "@agent-harness/tools/mcp/hub.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
-import { loadMcpConfig, skillDirs } from "../config/mcp.ts";
+import { loadMcpConfig, lspTrusted, skillDirs, trustLsp } from "../config/mcp.ts";
 import type { TodoItem } from "@agent-harness/tools/todo.ts";
 import { sessionTools } from "./tools.ts";
 import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
@@ -184,6 +186,20 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // The browser is started only when the agent first uses it. Without one installed the tool is not offered.
   const browser = findBrowser() ? new BrowserSession() : undefined;
   if (browser) process.on("exit", () => browser.kill());
+  // Language servers, started the first time a file of their language is edited or asked about.
+  let lsp: LspHub | undefined;
+  process.on("exit", () => lsp?.close());
+  const LSP_ALWAYS = "Yes, for this project from now on";
+  const LSP_ONCE = "Yes, for this session only";
+  /** Where no sandbox holds the server, the user decides once per project; where nobody can be asked, it stays off. */
+  const allowLsp = async (language: string): Promise<boolean> => {
+    if (settings.values.lsp === "on" || lspTrusted(cwd)) return true;
+    if (!canAsk || !ui.ask) return false;
+    const answer = await ui.ask(`Start the ${language} language server for this project? It reports type errors right after each edit. It loads code from this project, as an editor does, and no sandbox holds it on this system.`, [LSP_ALWAYS, LSP_ONCE, "No"]);
+    if (answer === LSP_ALWAYS) trustLsp(cwd);
+    return answer === LSP_ALWAYS || answer === LSP_ONCE;
+  };
+  let helpers = 0;
 
   const abort = new AbortController();
   let interrupts = 0;
@@ -256,16 +272,47 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         allowNet: values["allow-net"],
         extraWritable: [traceDir, ...(values["allow-write"] ?? []).map((d) => resolve(d))],
       });
-      const agent = new Agent({
+      const confined = sandbox.enabled && sandbox.backend !== "none";
+      // Where nothing holds the server and nobody can be asked, it is used only if the user already said yes.
+      const lspUsable = confined || settings.values.lsp === "on" || canAsk || lspTrusted(cwd);
+      if (settings.values.lsp !== "off" && lspUsable && target.profile.tools.includes("lsp")) {
+        const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
+        lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
+      }
+      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox));
+      const shared = {
+        web, target, creds, jobs, skills,
+        ...(lsp ? { lsp } : {}),
+        onWeb: () => { if (live) live.webSeen = true; },
+      };
+      // A helper is the same model with an empty conversation and only the tools that look. What it spends is
+      // charged to the agent it works for.
+      const helper: HelperRunner = async (prompt, signal) => {
+        const helperTools = toolsFor({ ...target.profile, tools: target.profile.tools.filter((name) => HELPER_TOOLS.includes(name)) }, sessionTools(shared));
+        const helperDir = join(traceDir, "helpers", String(++helpers));
+        const worker = new Agent({
+          provider, profile: target.profile, model, system, tools: helperTools, cwd,
+          spillDir: join(helperDir, "outputs"),
+          sandbox: sandbox.enabled ? sandbox : undefined,
+          trace: new FileTrace(helperDir),
+          maxTurns: 40,
+          signal: abort.signal,
+          approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
+        });
+        const result = await worker.run(prompt, signal);
+        const s = result.summary;
+        agent.charge({ input: s.input_tokens - s.cache_read_tokens - s.cache_write_tokens, output: s.output_tokens, cacheRead: s.cache_read_tokens, cacheWrite: s.cache_write_tokens });
+        return { text: result.text, status: result.status, turns: s.turns, ...(result.error ? { error: result.error } : {}) };
+      };
+      const agent: Agent = new Agent({
         provider,
         profile: target.profile,
         model,
-        system: buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)),
+        system,
         tools: toolsFor(target.profile, sessionTools({
-          web, target, creds, jobs, skills,
+          ...shared, helper,
           ...(mcp ? { mcp } : {}),
           ...(browser ? { browser } : {}),
-          onWeb: () => { if (live) live.webSeen = true; },
           onTodos: (items) => ui.onTodos?.(items),
           ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
         })),

@@ -37,6 +37,10 @@ export function callParts(name: string, input: Record<string, unknown>): [verb: 
       return ["Web", oneLine(input.query)];
     case "web_fetch":
       return ["Fetch", oneLine(input.url)];
+    case "task":
+      return ["Helper", oneLine(input.description)];
+    case "lsp":
+      return ["Code", `${oneLine(input.action)} ${oneLine(input.symbol ?? "")}${input.path ? ` in ${oneLine(input.path)}` : ""}`.replace(/\s+/g, " ").trim()];
     case "browser":
       return ["Browser", `${oneLine(input.action)} ${oneLine(input.url ?? input.target ?? "")}${input.action === "type" ? ` ← ${oneLine(input.text)}` : ""}`.trim()];
     case "tool_search":
