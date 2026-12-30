@@ -14,4 +14,4 @@ The full-screen session that `keyser` opens in a terminal. It draws with
 | `src/theme.ts` | Colours, from the terminal's own 16 |
 | `src/host.ts` | What the interface needs from the command line. It knows nothing about settings or providers itself |
 
-User-facing description: [docs/session.md](../../docs/session.md).
+User-facing description: [docs/guides/session.md](../../docs/guides/session.md).

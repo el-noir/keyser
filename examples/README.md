@@ -12,5 +12,5 @@ Files you can copy and change. Each one is loaded by a test, so they stay valid 
 | [`AGENTS.md`](AGENTS.md) | Project instructions the agent reads at the start of every session | The project root |
 | [`ci/github-actions.yml`](ci/github-actions.yml) | Running keyser without a terminal in CI | `.github/workflows/` |
 
-The settings are described in [docs/settings.md](../docs/settings.md), providers in
-[docs/providers.md](../docs/providers.md), and MCP servers and skills in [docs/mcp.md](../docs/mcp.md).
+The settings are described in [docs/reference/settings.md](../docs/reference/settings.md), providers in
+[docs/guides/providers.md](../docs/guides/providers.md), and MCP servers and skills in [docs/guides/mcp.md](../docs/guides/mcp.md).

@@ -2,9 +2,9 @@
 // project's files, then the user's own file.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { projectRoot } from "@agent-harness/core/prompt.ts";
+import { projectRoot } from "@agent-harness/core/loop/prompt.ts";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
-import type { SandboxMode } from "@agent-harness/core/sandbox.ts";
+import type { SandboxMode } from "@agent-harness/core/sandbox/sandbox.ts";
 
 export interface Settings {
   /** The default model, as <provider>/<model>. */

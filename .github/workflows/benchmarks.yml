@@ -1,0 +1,19 @@
+name: benchmarks
+on:
+  push:
+    paths: ["benchmarks/**", ".github/workflows/benchmarks.yml"]
+  pull_request:
+    paths: ["benchmarks/**", ".github/workflows/benchmarks.yml"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: benchmarks
+    env:
+      HARBOR_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - run: uv run pytest -q

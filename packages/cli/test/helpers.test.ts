@@ -5,7 +5,7 @@ import { HELPER_BRIEF } from "@agent-harness/tools/task.ts";
 import { ahArgv, childEnv, data, sseServer, tmp } from "../../core/test/helpers.ts";
 
 const AH = ahArgv(join(import.meta.dir, "..", "bin"));
-const LSP_FIXTURE = join(import.meta.dir, "..", "..", "tools", "test", "fixtures", "lsp-server.ts");
+const LSP_FIXTURE = join(import.meta.dir, "..", "..", "lsp", "test", "fixtures", "lsp-server.ts");
 let server: ReturnType<typeof sseServer> | undefined;
 afterEach(() => { server?.stop(); server = undefined; });
 

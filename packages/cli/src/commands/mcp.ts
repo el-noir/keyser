@@ -1,9 +1,9 @@
 // `keyser mcp`: the MCP servers the agent may use, and `keyser skills`: the skills it can load.
-import { isHttp, type McpServer } from "@agent-harness/tools/mcp/client.ts";
-import { McpHub } from "@agent-harness/tools/mcp/hub.ts";
+import { isHttp, type McpServer } from "@agent-harness/mcp/client.ts";
+import { McpHub } from "@agent-harness/mcp/hub.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
 import { isTrusted, loadMcpConfig, projectMcpFile, readMcpFile, skillDirs, trust, userMcpFile, writeMcpFile } from "../config/mcp.ts";
-import { UsageError } from "../usage.ts";
+import { UsageError } from "../io/usage.ts";
 
 const out = (line: string) => process.stdout.write(line + "\n");
 const shown = (server: McpServer) => (isHttp(server) ? server.url : [server.command, ...(server.args ?? [])].join(" "));

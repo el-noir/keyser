@@ -1,20 +1,20 @@
 // The tools a session offers beyond the engine's own five, and where web search gets its results.
 import type { ModelTarget, Credentials } from "@agent-harness/core/providers/registry.ts";
 import { loadSavedKeys } from "@agent-harness/core/providers/registry.ts";
-import { defaultShell } from "@agent-harness/core/shell.ts";
+import { defaultShell } from "@agent-harness/core/sandbox/shell.ts";
 import { shellTool } from "@agent-harness/core/tools/bash.ts";
 import { ALL_TOOLS, type Tool } from "@agent-harness/core/tools/index.ts";
 import { askTool, type AskHandler } from "@agent-harness/tools/ask.ts";
-import { browserTool, type BrowserSession } from "@agent-harness/tools/browser/tool.ts";
+import { browserTool, type BrowserSession } from "@agent-harness/browser/tool.ts";
 import { jobTool, type JobManager } from "@agent-harness/tools/jobs.ts";
-import type { LspHub } from "@agent-harness/tools/lsp/client.ts";
-import { lspTool, withProblems } from "@agent-harness/tools/lsp/tool.ts";
+import type { LspHub } from "@agent-harness/lsp/client.ts";
+import { lspTool, withProblems } from "@agent-harness/lsp/tool.ts";
 import { taskTool, type HelperRunner } from "@agent-harness/tools/task.ts";
-import { mcpTools, type McpHub } from "@agent-harness/tools/mcp/hub.ts";
+import { mcpTools, type McpHub } from "@agent-harness/mcp/hub.ts";
 import { skillTool, type Skill } from "@agent-harness/tools/skills.ts";
 import { todoTool, type TodoItem } from "@agent-harness/tools/todo.ts";
-import { webFetchTool } from "@agent-harness/tools/web/fetch.ts";
-import { SEARCH_SERVICES, claudeSearch, duckDuckGo, webSearchTool, type SearchSource } from "@agent-harness/tools/web/search.ts";
+import { webFetchTool } from "@agent-harness/web/fetch.ts";
+import { SEARCH_SERVICES, claudeSearch, duckDuckGo, webSearchTool, type SearchSource } from "@agent-harness/web/search.ts";
 
 type Env = Record<string, string | undefined>;
 

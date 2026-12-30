@@ -1,14 +1,14 @@
 // `keyser setup`: the first-run steps. Pick a provider, sign in, pick a default model, and prove it answers.
-import { loadBuiltinProfiles } from "@agent-harness/core/profile.ts";
+import { loadBuiltinProfiles } from "@agent-harness/core/model/profile.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
-import { tokenFor } from "../auth.ts";
+import { tokenFor } from "../providers/auth.ts";
 import { loadProviders, resolveCredentials, resolveModel, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 import { loadSettings, saveUserSetting } from "../config/settings.ts";
-import { CLAUDE_CODE, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTICE, ClaudeCodeAgent, claudeCodeStatus } from "../claudecode.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_MODELS, CLAUDE_CODE_NOTICE, ClaudeCodeAgent, claudeCodeStatus } from "../providers/claudecode.ts";
 import { nullTrace } from "@agent-harness/core/trace.ts";
-import { ask, choose } from "../input.ts";
+import { ask, choose } from "../io/input.ts";
 import { onboard, type SetupResult } from "./onboard.ts";
-import { effortsFor, listModels } from "../models.ts";
+import { effortsFor, listModels } from "../providers/models.ts";
 import { providerStatus, saveCheckedKey, signInWithChatgpt, signInWithClaude, signInWithClaudeCode } from "./accounts.ts";
 
 const say = (text: string) => process.stderr.write(text + "\n");

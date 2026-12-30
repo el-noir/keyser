@@ -1,0 +1,15 @@
+{
+  "name": "daylight",
+  "about": "darker inks for a light background",
+  "colours": {
+    "dim": [120, 124, 138],
+    "accent": [30, 102, 245],
+    "accent2": [136, 57, 239],
+    "red": [210, 15, 57],
+    "green": [44, 130, 30],
+    "yellow": [176, 110, 0],
+    "blue": [30, 102, 245],
+    "cyan": [4, 140, 160],
+    "magenta": [136, 57, 239]
+  }
+}

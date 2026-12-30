@@ -9,16 +9,29 @@
         "typescript": "^5.6.0",
       },
     },
+    "packages/browser": {
+      "name": "@agent-harness/browser",
+      "version": "0.1.0",
+      "dependencies": {
+        "@agent-harness/core": "workspace:*",
+        "@agent-harness/web": "workspace:*",
+      },
+    },
     "packages/cli": {
       "name": "@agent-harness/cli",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "bin": {
         "keyser": "bin/keyser",
       },
       "dependencies": {
+        "@agent-harness/browser": "workspace:*",
         "@agent-harness/core": "workspace:*",
+        "@agent-harness/lsp": "workspace:*",
+        "@agent-harness/mcp": "workspace:*",
+        "@agent-harness/security": "workspace:*",
         "@agent-harness/tools": "workspace:*",
         "@agent-harness/tui": "workspace:*",
+        "@agent-harness/web": "workspace:*",
       },
     },
     "packages/core": {
@@ -28,12 +41,35 @@
         "@anthropic-ai/sdk": "^1.25.0",
       },
     },
+    "packages/lsp": {
+      "name": "@agent-harness/lsp",
+      "version": "0.1.0",
+      "dependencies": {
+        "@agent-harness/core": "workspace:*",
+        "@agent-harness/mcp": "workspace:*",
+        "@agent-harness/tools": "workspace:*",
+      },
+    },
+    "packages/mcp": {
+      "name": "@agent-harness/mcp",
+      "version": "0.1.0",
+      "dependencies": {
+        "@agent-harness/core": "workspace:*",
+        "@agent-harness/tools": "workspace:*",
+      },
+    },
+    "packages/security": {
+      "name": "@agent-harness/security",
+      "version": "0.1.0",
+      "dependencies": {
+        "@agent-harness/core": "workspace:*",
+      },
+    },
     "packages/tools": {
       "name": "@agent-harness/tools",
       "version": "0.1.0",
       "dependencies": {
         "@agent-harness/core": "workspace:*",
-        "@anthropic-ai/sdk": "^1.25.0",
       },
     },
     "packages/tui": {
@@ -44,15 +80,33 @@
         "@earendil-works/pi-tui": "1.12.0",
       },
     },
+    "packages/web": {
+      "name": "@agent-harness/web",
+      "version": "0.1.0",
+      "dependencies": {
+        "@agent-harness/core": "workspace:*",
+        "@anthropic-ai/sdk": "^1.25.0",
+      },
+    },
   },
   "packages": {
+    "@agent-harness/browser": ["@agent-harness/browser@workspace:packages/browser"],
+
     "@agent-harness/cli": ["@agent-harness/cli@workspace:packages/cli"],
 
     "@agent-harness/core": ["@agent-harness/core@workspace:packages/core"],
 
+    "@agent-harness/lsp": ["@agent-harness/lsp@workspace:packages/lsp"],
+
+    "@agent-harness/mcp": ["@agent-harness/mcp@workspace:packages/mcp"],
+
+    "@agent-harness/security": ["@agent-harness/security@workspace:packages/security"],
+
     "@agent-harness/tools": ["@agent-harness/tools@workspace:packages/tools"],
 
     "@agent-harness/tui": ["@agent-harness/tui@workspace:packages/tui"],
+
+    "@agent-harness/web": ["@agent-harness/web@workspace:packages/web"],
 
     "@anthropic-ai/sdk": ["@anthropic-ai/sdk@1.25.0", "", { "dependencies": { "@opentelemetry/api": "^1.4.1", "json-schema-to-ts": "^3.1.1", "standardwebhooks": ">=1.0.0 <1.4.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-+PBRxK7amKUKyBpP32pyTOZlStogmvBf36RBeBK5osjWmpCupq9Z6FrdN+UiIR6+KdwbCR6196UWH9YOJAiuQQ=="],
 

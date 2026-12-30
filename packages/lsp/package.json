@@ -1,0 +1,16 @@
+{
+  "name": "@agent-harness/lsp",
+  "version": "0.1.0",
+  "description": "Language servers: type errors after an edit, and code lookups.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@agent-harness/core": "workspace:*",
+    "@agent-harness/mcp": "workspace:*",
+    "@agent-harness/tools": "workspace:*"
+  }
+}

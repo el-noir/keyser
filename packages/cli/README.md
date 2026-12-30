@@ -16,11 +16,14 @@ The `keyser` command. It parses the arguments, builds the agent from [`../core`]
 | `src/session/open.ts` | What `run` and `chat` share: flags, settings, provider, sandbox, agent and trace |
 | `src/session/store.ts` | Saved sessions |
 | `src/config/` | Settings files and the move from the old home folder |
-| `src/input.ts` | Reading typed lines, hidden input, numbered choices |
-| `src/models.ts` | Asks a provider which models it serves |
-| `src/usage.ts` | The help text |
+| `src/io/input.ts` | Reading typed lines, hidden input, numbered choices |
+| `src/providers/models.ts` | Asks a provider which models it serves |
+| `src/io/usage.ts` | The help text |
+| `src/providers/claudecode.ts` | Running the installed Claude Code as the engine |
+| `src/proof/` | The proof receipt and the session replay |
+| `src/commands/onboard.ts` | First-time setup in a terminal |
 
-A new command is a new file in `src/commands/` plus one line in `src/main.ts` and one in `src/usage.ts`.
+A new command is a new file in `src/commands/` plus one line in `src/main.ts` and one in `src/io/usage.ts`.
 
-`keyser run` must keep meeting [`rig/CONTRACT.md`](../../rig/CONTRACT.md): it never asks a question, never reads
+`keyser run` must keep meeting [`benchmarks/CONTRACT.md`](../../benchmarks/CONTRACT.md): it never asks a question, never reads
 stdin, and keeps `summary.json` current.

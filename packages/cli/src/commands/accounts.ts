@@ -2,13 +2,13 @@
 import { loadSession, login, logout, planUsageGranted } from "@agent-harness/core/auth/chatgpt.ts";
 import { loadSession as loadClaudeSession, login as claudeLogin, logout as claudeLogout } from "@agent-harness/core/auth/claude.ts";
 import { loadProviders, loadSavedKeys, resolveCredentials, saveKey, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
-import { CLAUDE_CODE, CLAUDE_CODE_NOTICE, claudeCodeSignIn, claudeCodeSignOut, claudeCodeStatus, findClaude, installCommand, runInstaller } from "../claudecode.ts";
-import { SEARCH_SERVICES } from "@agent-harness/tools/web/search.ts";
-import { pickOne } from "@agent-harness/tui/prompt.ts";
-import { ask, askHidden, interactive } from "../input.ts";
-import { listModels } from "../models.ts";
+import { CLAUDE_CODE, CLAUDE_CODE_NOTICE, claudeCodeSignIn, claudeCodeSignOut, claudeCodeStatus, findClaude, installCommand, runInstaller } from "../providers/claudecode.ts";
+import { SEARCH_SERVICES } from "@agent-harness/web/search.ts";
+import { pickOne } from "@agent-harness/tui/setup/prompt.ts";
+import { ask, askHidden, interactive } from "../io/input.ts";
+import { listModels } from "../providers/models.ts";
 import { keyedSearch, searchKeyName } from "../session/tools.ts";
-import { UsageError } from "../usage.ts";
+import { UsageError } from "../io/usage.ts";
 
 /** One provider's sign-in state in words, and whether it can be used as it is. */
 export function providerStatus(id: string, entry: ProviderEntry): { ready: boolean; text: string } {

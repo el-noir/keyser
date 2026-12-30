@@ -1,5 +1,5 @@
-import type { Profile } from "../profile.ts";
-import type { Sandbox } from "../sandbox.ts";
+import type { Profile } from "../model/profile.ts";
+import type { Sandbox } from "../sandbox/sandbox.ts";
 import type { ImagePart, ToolSpec } from "../types.ts";
 
 export interface ToolContext {
