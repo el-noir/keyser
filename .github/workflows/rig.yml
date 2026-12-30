@@ -1,0 +1,19 @@
+name: rig
+on:
+  push:
+    paths: ["rig/**", ".github/workflows/rig.yml"]
+  pull_request:
+    paths: ["rig/**", ".github/workflows/rig.yml"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rig
+    env:
+      HARBOR_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - run: uv run pytest -q

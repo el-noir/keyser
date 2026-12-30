@@ -1,0 +1,15 @@
+# A suite is a set of tasks. `path` is a folder of Harbor tasks in this repo.
+# `dataset` is a name from Harbor's registry (`harbor datasets list` shows them).
+
+[suites.smoke]
+# Tiny tasks that prove the rig itself works. Not a measure of any agent.
+path = "tasks/smoke"
+
+[suites.private]
+# Held-out tasks written from your own repositories. Never tune against these;
+# they decide whether a harness change ships. See tasks/private/README.md.
+path = "tasks/private"
+
+[suites.terminal-bench]
+# Public benchmark. Fine for tuning, so never the only evidence.
+dataset = "terminal-bench@2.0"
