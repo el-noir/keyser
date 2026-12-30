@@ -1,0 +1,4 @@
+{
+  "ollama": { "wire": "openai", "baseUrl": "http://localhost:11434/v1" },
+  "mylab": { "wire": "openai", "baseUrl": "http://gpu-box:8000/v1", "keyEnv": "MYLAB_KEY" }
+}
