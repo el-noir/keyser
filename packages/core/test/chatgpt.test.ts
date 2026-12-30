@@ -11,10 +11,10 @@ import { data, profile, tmp } from "./helpers.ts";
 const b64 = (v: unknown) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 
 /** A stand-in for auth.openai.com and api.openai.com that follows OpenAI's published sign-in flow. */
-function fakeOpenAi(opts: { scope?: string; badSignature?: boolean; wrongState?: boolean } = {}) {
+function fakeOpenAi(opts: { scope?: string; badSignature?: boolean; wrongState?: boolean; refuseNew?: boolean } = {}) {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const log = { authorize: [] as URLSearchParams[], token: [] as URLSearchParams[], revoked: [] as URLSearchParams[], responses: [] as { auth: string | null; body: Record<string, unknown> }[] };
-  const pending = new Map<string, { challenge: string; nonce: string; clientId: string; redirect: string }>();
+  const pending = new Map<string, { challenge: string; nonce: string; clientId: string; redirect: string; fresh: boolean }>();
   let refresh = "rt-1";
   let refreshError: string | undefined;
   const queue: (string[] | { status: number; body: string })[] = [];
@@ -37,7 +37,7 @@ function fakeOpenAi(opts: { scope?: string; badSignature?: boolean; wrongState?:
         log.authorize.push(q);
         const clientId = q.get("client_id") === "dynamic_agent_client" ? "oaiapp_issued1" : q.get("client_id")!;
         const code = `code-${log.authorize.length}`;
-        pending.set(code, { challenge: q.get("code_challenge")!, nonce: q.get("nonce")!, clientId, redirect: q.get("redirect_uri")! });
+        pending.set(code, { challenge: q.get("code_challenge")!, nonce: q.get("nonce")!, clientId, redirect: q.get("redirect_uri")!, fresh: q.get("client_id") === "dynamic_agent_client" });
         const back = new URL(q.get("redirect_uri")!);
         back.searchParams.set("code", code);
         back.searchParams.set("state", opts.wrongState ? "someone-else" : q.get("state")!);
@@ -49,6 +49,8 @@ function fakeOpenAi(opts: { scope?: string; badSignature?: boolean; wrongState?:
         log.token.push(f);
         if (f.get("grant_type") === "authorization_code") {
           const p = pending.get(f.get("code")!);
+          // What real sign-ins have shown: the code of a brand-new registration is refused with a bare error.
+          if (p?.fresh && opts.refuseNew) return json({ error: "invalid_grant" }, 400);
           const challenge = createHash("sha256").update(f.get("code_verifier") ?? "").digest("base64url");
           if (!p || p.challenge !== challenge || p.clientId !== f.get("client_id") || p.redirect !== f.get("redirect_uri")) return json({ error: "invalid_grant", error_description: "PKCE verification failed." }, 400);
           return json({ access_token: "at-1", refresh_token: refresh, id_token: idToken(p.clientId, p.nonce, self), token_type: "Bearer", expires_in: 3600, scope });
@@ -89,19 +91,50 @@ const expire = (env: { AH_HOME: string }) => {
 };
 
 describe("sign in with ChatGPT", () => {
-  test("a rejected code says what OpenAI said, and the retry reuses the issued registration", async () => {
-    fake = fakeOpenAi();
-    // An address that lost part of its challenge on the way to the browser, as a hand copy can.
-    const cut = (u: string) => fake!.open(u.replace(/code_challenge=[^&]{6}/, "code_challenge=broken"));
-    const attempt = login({ env: fake.env, open: cut });
-    await expect(attempt).rejects.toThrow("OpenAI rejected the sign-in (invalid_grant). OpenAI said: PKCE verification failed. The sign-in address may have been cut");
-    expect(loadSession(fake.env)).toMatchObject({ clientId: "oaiapp_issued1" });
-    expect(loadSession(fake.env).tokens).toBeUndefined();
-
-    const session = await login({ env: fake.env, open: fake.open });
+  test("when the first code of a new registration is refused, the sign-in repeats once with the issued id", async () => {
+    fake = fakeOpenAi({ refuseNew: true });
+    const attempts: number[] = [];
+    const lines: string[] = [];
+    const session = await login({ env: fake.env, debug: (l) => lines.push(l), open: (u, attempt) => { attempts.push(attempt); fake!.open(u); } });
+    expect(attempts).toEqual([1, 2]);
+    expect(fake.log.authorize[0]!.get("client_id")).toBe("dynamic_agent_client");
     expect(fake.log.authorize[1]!.get("client_id")).toBe("oaiapp_issued1");
     expect(fake.log.authorize[1]!.has("agent_name_hint")).toBe(false);
+    expect(fake.log.authorize[1]!.get("ext_agent_host_id")).toBe(session.hostId);
+    expect(fake.log.authorize[1]!.get("state")).not.toBe(fake.log.authorize[0]!.get("state"));
     expect(session.tokens?.access).toBe("at-1");
+
+    // The debug lines name every field and hide every secret.
+    const text = lines.join("\n");
+    expect(text).toContain("token request: grant_type=authorization_code, client_id=oaiapp_...(14 chars), code=(6 chars, hidden), code_verifier=(43 chars, hidden)");
+    expect(text).toContain("verifier matches the challenge sent: true");
+    expect(text).toContain("token response: HTTP 400: error=invalid_grant");
+    expect(text).toContain("access_token=(4 chars, hidden)");
+    for (const secret of [fake.log.token[0]!.get("code_verifier")!, fake.log.authorize[0]!.get("state")!, fake.log.authorize[0]!.get("code_challenge")!, "rt-1", "code-1"]) expect(text).not.toContain(secret);
+  });
+
+  test("a refusal that persists is reported in OpenAI's words only, and the registration is kept", async () => {
+    fake = fakeOpenAi();
+    const cut = (u: string) => fake!.open(u.replace(/code_challenge=[^&]{6}/, "code_challenge=broken"));
+    await expect(login({ env: fake.env, open: cut })).rejects.toThrow("OpenAI rejected the sign-in (invalid_grant). OpenAI said: PKCE verification failed.");
+    expect(fake.log.authorize).toHaveLength(2);
+    expect(loadSession(fake.env)).toMatchObject({ clientId: "oaiapp_issued1" });
+    expect(loadSession(fake.env).tokens).toBeUndefined();
+    fake.stop();
+
+    fake = fakeOpenAi();
+    // A returning sign-in that is refused is not repeated.
+    writeFileSync(join(fake.env.AH_HOME, "chatgpt.json"), JSON.stringify({ hostId: "urn:uuid:1", clientId: "oaiapp_other" }));
+    const bad = (u: string) => fake!.open(u.replace(/code_challenge=[^&]{6}/, "code_challenge=broken"));
+    await expect(login({ env: fake.env, open: bad })).rejects.toThrow("PKCE verification failed");
+    expect(fake.log.authorize).toHaveLength(1);
+  });
+
+  test("a bare refusal says OpenAI gave no explanation", async () => {
+    fake = fakeOpenAi({ refuseNew: true });
+    // The stand-in refuses every new registration, and here the repeat is turned back into one.
+    const open = (u: string, attempt: number) => fake!.open(attempt === 1 ? u : u.replace("client_id=oaiapp_issued1", "client_id=dynamic_agent_client"));
+    await expect(login({ env: fake.env, open })).rejects.toThrow("OpenAI rejected the sign-in (invalid_grant). OpenAI gave no explanation with it.");
   });
 
   test("a stray request to the callback address does not end the wait", async () => {
