@@ -4,6 +4,10 @@ import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { accessToken } from "@agent-harness/core/auth/chatgpt.ts";
 import { loadProviders, resolveCredentials, resolveModel, type ProviderEntry } from "@agent-harness/core/providers/registry.ts";
 import { saveUserSetting } from "../config/settings.ts";
+import { modeChoices } from "@agent-harness/tui/approvals.ts";
+import { pickOne, setupBanner, stepDone } from "@agent-harness/tui/prompt.ts";
+import { bold, dim } from "@agent-harness/tui/theme.ts";
+import { createSandbox } from "@agent-harness/core/sandbox.ts";
 import { ask, choose } from "../input.ts";
 import { listModels } from "../models.ts";
 import { providerStatus, saveKeyFromInput, signInWithChatgpt } from "./accounts.ts";
@@ -42,7 +46,10 @@ async function localServerUp(entry: ProviderEntry): Promise<boolean> {
 
 export async function setup(): Promise<number> {
   const providers = loadProviders();
-  say("Setting up ah. Press Enter to take the first choice in any list.\n");
+  // Arrow-key lists in a terminal; numbered lists when input is piped.
+  const rich = Boolean(process.stdin.isTTY && process.stderr.isTTY && process.stdout.isTTY);
+  if (rich) process.stderr.write(setupBanner());
+  else say("Setting up ah. Press Enter to take the first choice in any list.\n");
 
   // Step 1: the provider. Those that can be used right now come first.
   const rows = await Promise.all(Object.entries(providers).map(async ([id, entry]) => {
@@ -52,9 +59,14 @@ export async function setup(): Promise<number> {
     return { id, entry, ready: local ? up : status.ready, text: local ? (up ? "running on this machine" : "local server, not running") : status.text };
   }));
   rows.sort((a, b) => Number(b.ready) - Number(a.ready));
-  say("1. Which provider should ah use?");
-  rows.forEach((r, i) => say(`${String(i + 1).padStart(4)}  ${r.id.padEnd(18)} ${r.text}`));
-  const providerId = await choose(`Provider [1-${rows.length}]: `, rows.map((r) => r.id));
+  let providerId: string | undefined;
+  if (rich) {
+    providerId = await pickOne("Provider", "Which AI provider should ah use?", rows.map((r) => ({ value: r.id, label: r.id, description: r.ready ? `ready · ${r.text}` : r.text })));
+  } else {
+    say("1. Which provider should ah use?");
+    rows.forEach((r, i) => say(`${String(i + 1).padStart(4)}  ${r.id.padEnd(18)} ${r.text}`));
+    providerId = await choose(`Provider [1-${rows.length}]: `, rows.map((r) => r.id));
+  }
   const row = rows.find((r) => r.id === providerId);
   if (!row) {
     say(providerId === undefined ? "Setup stopped." : `There is no provider called "${providerId}".`);
@@ -63,15 +75,16 @@ export async function setup(): Promise<number> {
 
   // Step 2: the key or the sign-in, only when it is missing.
   if (!providerStatus(row.id, row.entry).ready) {
-    say(`\n2. Sign in to ${row.id}.`);
+    say(rich ? `\n Sign in to ${row.id}.` : `\n2. Sign in to ${row.id}.`);
     const code = row.entry.auth === "chatgpt" ? await signInWithChatgpt() : await saveKeyFromInput(row.id);
     if (code !== 0) return code;
-  } else {
+    if (rich) process.stderr.write(stepDone("Sign-in", "saved"));
+  } else if (!rich) {
     say(`\n2. ${row.id} is ready: ${row.text}.`);
   }
 
   // Step 3: the model. The provider is asked what it serves; if it will not say, the name is typed.
-  say("\n3. Which model should be the default?");
+  if (!rich) say("\n3. Which model should be the default?");
   let ids: string[] = [];
   try {
     ids = await listModels(row.entry, resolveCredentials(row.id, row.entry));
@@ -79,7 +92,9 @@ export async function setup(): Promise<number> {
     say(`   ${row.id} did not list its models (${err instanceof Error ? err.message : String(err)}).`);
   }
   let modelId: string | undefined;
-  if (ids.length) {
+  if (ids.length && rich) {
+    modelId = await pickOne("Model", "Which model should be your default?", ids.map((id) => ({ value: id, label: id })));
+  } else if (ids.length) {
     ids.slice(0, SHOWN).forEach((id, i) => say(`${String(i + 1).padStart(4)}  ${id}`));
     if (ids.length > SHOWN) say(`      and ${ids.length - SHOWN} more. \`ah models ${row.id}\` lists them all; type any name.`);
     modelId = await choose(`Model [1-${Math.min(ids.length, SHOWN)}, or a name]: `, ids.slice(0, SHOWN));
@@ -93,10 +108,11 @@ export async function setup(): Promise<number> {
   const model = `${row.id}/${modelId}`;
 
   // Step 4: one real request.
-  say(`\n4. Testing ${model}...`);
+  if (!rich) say(`\n4. Testing ${model}...`);
   try {
     const reply = await testModel(model);
-    say(`   It answered: ${reply.slice(0, 80) || "(an empty reply)"}`);
+    if (rich) process.stderr.write(stepDone("Test", `${model} answered`));
+    else say(`   It answered: ${reply.slice(0, 80) || "(an empty reply)"}`);
   } catch (err) {
     say(`   The test failed: ${err instanceof Error ? err.message : String(err)}`);
     const keep = await ask("Save this model anyway? [y/N]: ");
@@ -107,6 +123,15 @@ export async function setup(): Promise<number> {
   }
 
   const path = saveUserSetting("model", model);
+  if (rich) {
+    // How often it asks is the one safety choice worth making up front. The wording depends on whether a sandbox works here.
+    const probe = createSandbox({ mode: "auto", cwd: process.cwd(), allowNet: false, extraWritable: [] });
+    const sandboxed = probe.enabled && probe.backend !== "none";
+    const mode = await pickOne("Asking", "How often should it ask before acting?", modeChoices(sandboxed).map((c) => (c.value === "auto-edit" ? { ...c, label: `${c.label} (recommended)` } : c)).sort((a, b) => Number(b.value === "auto-edit") - Number(a.value === "auto-edit")));
+    if (mode) saveUserSetting("approvals", mode);
+    process.stderr.write(`\n ${bold("All set.")} ${dim(`Your choices are in ${path}; /model and /permissions change them later.`)}\n`);
+    return 0;
+  }
   say(`\nSaved ${model} as your default in ${path}.`);
   say("Run `ah` in a project to start, or `ah init` to write an AGENTS.md for it.");
   return 0;

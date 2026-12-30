@@ -9,6 +9,8 @@ The full-screen session that `ah` opens in a terminal. It draws with
 | `src/slash.ts` | The slash commands, one entry each |
 | `src/approvals.ts` | The three approval modes and the rule for when to ask |
 | `src/toolcard.ts` | How one tool call is shown, with a diff for edits |
+| `src/welcome.ts`, `src/footer.ts`, `src/panel.ts` | The welcome card, the two status lines, and the bordered box both use |
+| `src/prompt.ts` | Arrow-key questions for first-time setup |
 | `src/theme.ts` | Colours, from the terminal's own 16 |
 | `src/host.ts` | What the interface needs from the command line. It knows nothing about settings or providers itself |
 

@@ -1,7 +1,7 @@
 # The session
 
 `ah` in a terminal opens a session: the conversation fills the screen from the top, you type at the bottom, and the
-last line shows the model, the approval mode, the sandbox and what has been used so far.
+two lines under it show the model, how often the agent asks, the sandbox, the folder and branch, and what has been used so far.
 
 ## Keys
 
@@ -23,7 +23,8 @@ You can type while the agent works. A message sent then reaches it before its ne
 | --- | --- |
 | `/help` | Show the commands and keys |
 | `/model [provider/model]` | Switch model and keep the conversation. Without a name it lists what the provider serves |
-| `/mode [ask\|auto-edit\|full-auto]` | Choose when the agent asks |
+| `/permissions` | Turn asking on or off, save that as your default, and manage commands you always allow |
+| `/mode [ask\|auto-edit\|full-auto]` | Switch the approval mode by name |
 | `/new` | Start a new conversation. The current one stays saved |
 | `/resume` | Continue an earlier conversation from this folder |
 | `/undo` | Put back the files the agent changed in its last step |
@@ -32,17 +33,35 @@ You can type while the agent works. A message sent then reaches it before its ne
 | `/init` | Have the agent write `AGENTS.md` for this project |
 | `/quit` | Leave. `ah -c` continues where you stopped |
 
-## When the agent asks
+## Permissions
 
-| Mode | Edits to files | Commands |
+`/permissions` is the one place for this. It sets how often the agent asks, for this session or as your default, and
+lists the commands you chose to always allow.
+
+| Choice | Edits to files | Commands |
 | --- | --- | --- |
-| `ask` | Asks | Asks |
-| `auto-edit` (default) | Runs | Runs inside the [sandbox](sandbox.md). Asks where the system has none |
-| `full-auto` | Runs | Runs |
+| Ask before every change (`ask`) | Asks | Asks |
+| Edit freely (`auto-edit`, the default) | Runs | Runs inside the [sandbox](sandbox.md). Asks where the system has none, which includes Windows |
+| Never ask (`full-auto`) | Runs | Runs |
 
-Reading and searching never ask. When asked, you can say yes, yes for that tool until the session ends, no, or no with a
-note telling the agent what to do instead. Set your usual mode with `ah config set approvals <mode>`, or for one session
-with `--approvals <mode>`. A project's own settings file can only make this stricter.
+Reading and searching never ask. Shift+Tab steps through the three for the current session, and the footer always
+shows which one is on.
+
+When the agent does ask, you can answer:
+
+- **Yes** (`y`).
+- **Yes, and always allow this command** (`a`). The command's start, such as `git status` or `bun test`, is saved to
+  `~/.ah/allowed-commands.json` and never asks again, in any session. A command with `;`, `&&`, a pipe, a redirect or
+  a substitution always asks, so an allowed start cannot carry a second command along.
+- **Yes, and stop asking this session** (`s`).
+- **No** (`n`), or **No, and tell it what to do instead** (`e`).
+
+Turning asking off on a system with no sandbox means commands run with nothing holding them back. `ah` says so and
+asks you to confirm before it does that.
+
+Outside a session: `ah config set approvals <ask|auto-edit|full-auto>` saves the default, and `--approvals <mode>` sets
+it for one session. First-time setup asks for it too. A project's own settings file can only make it stricter, and
+cannot add always-allowed commands.
 
 `ah -p`, `ah run` and the line-by-line session (`--plain`, or when input or output is piped) never ask: they are for
 scripts and rely on the sandbox alone.

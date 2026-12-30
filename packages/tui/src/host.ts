@@ -46,6 +46,11 @@ export interface TuiHost {
   setModel: (model: string) => Promise<void>;
   /** What changed in the working folder, as text. */
   diff: () => Promise<string>;
+  /** Saves the approval mode as the user's default for every later session. Returns the file it went to. */
+  saveMode: (mode: ApprovalMode) => string;
+  /** Commands the user chose to always allow, as prefixes such as "git status". Kept for later sessions. */
+  allowed: () => string[];
+  setAllowed: (prefixes: string[]) => void;
   /** The task `/init` sends. */
   initPrompt: string;
 }
