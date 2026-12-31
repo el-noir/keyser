@@ -10,7 +10,7 @@
 // are only pointed at a proxy address that does not answer, which a program can ignore.
 import { spawnSync } from "node:child_process";
 import { createHash, randomInt } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** The helper's source. It is compiled once with the C# compiler that ships with Windows, so no program is downloaded. */
@@ -211,16 +211,26 @@ export function prepareWindowsSandbox(dir: string, env: Env = process.env, why: 
         why.reason = "the C# compiler that ships with Windows was not found";
         return undefined;
       }
-      const source = join(dir, "keyser-sandbox.cs");
-      writeFileSync(source, HELPER_SOURCE);
-      // Built beside its final name and moved into place, so two sessions starting together cannot use a half-written file.
+      // The source and the output carry this process's number, so two sessions starting together share no file,
+      // and the result is moved into place whole.
+      const source = join(dir, `keyser-sandbox.${process.pid}.cs`);
       const building = `${helper}.${process.pid}.tmp.exe`;
-      const built = ran(csc, ["/nologo", "/optimize", "/target:exe", `/out:${building}`, source]);
-      if (built.status !== 0 || !existsSync(building)) {
-        why.reason = `the sandbox helper could not be built: ${(built.stdout || built.stderr || String(built.error ?? "")).trim().split("\n")[0]}`;
+      let said = "";
+      // The compiler now and then fails on a busy machine with nothing to say for itself, so it gets a second go.
+      for (let attempt = 0; attempt < 2 && !existsSync(building); attempt++) {
+        writeFileSync(source, HELPER_SOURCE);
+        const built = ran(csc, ["/nologo", "/optimize", "/target:exe", `/out:${building}`, source]);
+        const text = (built.stdout || built.stderr || String(built.error?.message ?? "")).trim().split("\n")[0] ?? "";
+        // With no message, say what is known: how the compiler ended, and whether it left a file.
+        said = text || (built.status === 0 ? "the compiler reported success but left no file (security software may have removed it)" : built.signal ? `the compiler was stopped (${built.signal})` : `the compiler ended with code ${built.status} and no message`);
+      }
+      rmSync(source, { force: true });
+      if (!existsSync(building)) {
+        why.reason = `the sandbox helper could not be built: ${said}`;
         return undefined;
       }
       if (!existsSync(helper)) renameSync(building, helper);
+      else rmSync(building, { force: true });
     }
     const markerFile = join(dir, "marker");
     // An identity that belongs to no account: only an entry that names it gives it access.
