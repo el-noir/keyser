@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- The desktop app can sign in with a ChatGPT or Claude plan, not only with an API key. The first screen and
+  Settings offer both beside the keys; each opens your browser and uses Keyser's own engine, saving to the same
+  places the terminal does, so a sign-in made in one serves the other. A Claude plan asks you to paste back the code
+  it shows, with a note about Anthropic's terms, as `keyser login claude` does; a ChatGPT plan finishes on its own.
+
 ## 0.5.0
 
 - A desktop app for Windows, macOS and Linux, as a beta: chats in tabs, with files, an editor, terminals, a browser,
