@@ -59,6 +59,7 @@ function start(session: Session, version: string): Promise<number> {
   /** The message being worked on, and when the conversation was last saved during that work. */
   let task = "";
   let saved = 0;
+  let unsaved = false;
   /** How long the conversation was when text last arrived, which tells one answer from the next. */
   let textAt = -1;
   const always = new Set<string>();
@@ -136,8 +137,10 @@ function start(session: Session, version: string): Promise<number> {
     saved = Date.now();
     try {
       host.save(task);
-    } catch {
-      // The save at the end of the work says what is wrong.
+    } catch (e) {
+      // Said once, while there is still time to do something about it. The save at the end of the work says it again.
+      if (!unsaved) note(`This conversation is not being saved as the work goes: ${e instanceof Error ? e.message : String(e)}`, "warning");
+      unsaved = true;
     }
   };
   session.ui.onGate = (verdict) => {
