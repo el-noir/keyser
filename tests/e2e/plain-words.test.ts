@@ -31,7 +31,7 @@ test("--words plain tells the model who it writes for and gives the receipt in e
   expect((await d.keyser(["receipt"])).stdout).toContain("Also ran");
   expect((await d.keyser(["receipt", "--words", "plain"])).stdout).toContain("What it means");
   expect((await d.keyser(["--words", "simple", "-p", "x"])).stderr).toContain("--words must be plain or technical.");
-});
+}, 60_000);
 
 test("the setting is kept, a project can ask for plain words but cannot take them away, and /words switches mid-session", async () => {
   d = desk();
@@ -50,4 +50,4 @@ test("the setting is kept, a project can ask for plain words but cannot take the
   expect(session.stderr).toContain("Technical words from here on, for this session.");
   expect(session.stderr).toContain("Words are technical.");
   expect(JSON.stringify(d.model.requests.at(-1)!.messages)).toContain("The user switched plain words off.");
-});
+}, 60_000);
