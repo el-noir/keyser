@@ -1,5 +1,5 @@
 // Saved conversations, so a session can be continued later. One folder per project, one file per session.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
 import type { Message } from "@agent-harness/core/types.ts";
@@ -19,8 +19,20 @@ export interface SavedSession {
 
 type Env = Record<string, string | undefined>;
 
+/**
+ * One folder can be written in several ways: through a link, with a short Windows name, with another case for the drive.
+ * The terminal and the desktop app must find the same conversations whichever way it was opened.
+ */
+function spelled(cwd: string): string {
+  try {
+    return realpathSync.native(cwd);
+  } catch {
+    return cwd;
+  }
+}
+
 /** The folder for one project's sessions. The path is flattened into one name, as the path itself would nest folders. */
-export const sessionsDir = (cwd: string, env: Env = process.env) => join(homeDir(env), "sessions", cwd.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "root");
+export const sessionsDir = (cwd: string, env: Env = process.env) => join(homeDir(env), "sessions", spelled(cwd).replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "root");
 
 export const newSessionId = (now = new Date()) => `${now.toISOString().replace(/[-:]/g, "").replace(/\..*/, "").replace("T", "-")}-${Math.random().toString(36).slice(2, 6)}`;
 

@@ -15,6 +15,12 @@ function program(): string[] {
   return [process.env.KEYSER_BUN ?? "bun", source];
 }
 
+/** Programs that were told to stop and have not finished saving yet. */
+const stopping = new Set<Promise<void>>();
+
+/** Resolves once every program that was told to stop has stopped. The app waits for this before it quits, so that the last of a conversation is saved. */
+export const allStopped = (): Promise<unknown> | undefined => (stopping.size ? Promise.all(stopping) : undefined);
+
 export class Engine<E = ChatEvent> {
   #child: ChildProcessWithoutNullStreams;
   #waiting = new Map<number, { resolve: (value: unknown) => void; reject: (e: Error) => void }>();
@@ -73,6 +79,11 @@ export class Engine<E = ChatEvent> {
     this.#closing = true;
     this.#child.stdin.end();
     const timer = setTimeout(() => this.#child.kill(), 3000);
-    this.#child.once("close", () => clearTimeout(timer));
+    const gone = new Promise<void>((resolve) => this.#child.once("close", () => {
+      clearTimeout(timer);
+      stopping.delete(gone);
+      resolve();
+    }));
+    stopping.add(gone);
   }
 }
