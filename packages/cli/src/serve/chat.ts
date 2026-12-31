@@ -7,6 +7,8 @@ import { explainCall } from "@agent-harness/tui/session/plainwords.ts";
 import { diffLines, todoRows } from "@agent-harness/tui/components/toolcard.ts";
 import { hostFor } from "../commands/chat.ts";
 import { receiptRows, type Receipt } from "../proof/receipt.ts";
+import { UsageError } from "../io/usage.ts";
+import { titleOf } from "../session/store.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { finish, stepFor, transcript } from "./transcript.ts";
 import { serve } from "./wire.ts";
@@ -52,6 +54,14 @@ function start(session: Session, version: string): Promise<number> {
   let steps: Step[] = [];
   let count = 0;
   let asks = 0;
+  /** The title the conversation will be saved under, shown from its first message on and not only once that is answered. */
+  let naming = "";
+  /** The message being worked on, and when the conversation was last saved during that work. */
+  let task = "";
+  let saved = 0;
+  let unsaved = false;
+  /** How long the conversation was when text last arrived, which tells one answer from the next. */
+  let textAt = -1;
   const always = new Set<string>();
   const waiting = new Map<number, (answer: AskAnswer | undefined) => void>();
   const spent = new Map<object, number | null>();
@@ -61,7 +71,7 @@ function start(session: Session, version: string): Promise<number> {
 
   const state = (): ChatState => ({
     id: host.id(),
-    title: host.title(),
+    title: host.title() || naming,
     model: session.model,
     effort: session.effort ?? null,
     efforts: session.efforts.levels,
@@ -81,7 +91,10 @@ function start(session: Session, version: string): Promise<number> {
     flush();
     wire.emit(event);
   };
-  const item = (it: Item) => emit({ type: "item", item: it });
+  const item = (it: Item) => {
+    textAt = -1;
+    emit({ type: "item", item: it });
+  };
   const note = (text: string, tone: "quiet" | "warning" | "error" = "quiet") => item({ kind: "note", text, tone });
   const changed = () => emit({ type: "state", state: state() });
   const idle = (what: string) => {
@@ -101,6 +114,10 @@ function start(session: Session, version: string): Promise<number> {
     });
 
   session.ui.onText = (delta) => {
+    // Two answers with nothing shown between them, as after a note from the person, are two paragraphs and not one.
+    const at = session.agent.messages.length;
+    if (textAt >= 0 && at !== textAt) pending += "\n\n";
+    textAt = at;
     pending += delta;
     timer ??= setTimeout(flush, 30);
   };
@@ -115,6 +132,16 @@ function start(session: Session, version: string): Promise<number> {
     if (at < 0) return;
     steps[at] = finish(steps[at]!, result);
     emit({ type: "step", step: steps[at]! });
+    // Saved as the work goes, so a crash or a computer that goes off loses a few seconds and not the whole answer.
+    if (!task || Date.now() - saved < 2000) return;
+    saved = Date.now();
+    try {
+      host.save(task);
+    } catch (e) {
+      // Said once, while there is still time to do something about it. The save at the end of the work says it again.
+      if (!unsaved) note(`This conversation is not being saved as the work goes: ${e instanceof Error ? e.message : String(e)}`, "warning");
+      unsaved = true;
+    }
   };
   session.ui.onGate = (verdict) => {
     if (verdict === "checking") emit({ type: "activity", text: session.check ? `Checking the work: ${session.check}` : "Checking the work" });
@@ -168,7 +195,13 @@ function start(session: Session, version: string): Promise<number> {
   const run = async (text: string) => {
     turn = new AbortController();
     steps = [];
+    task = text;
+    saved = 0;
     item({ kind: "user", text });
+    if (!host.title()) {
+      naming = titleOf(text);
+      changed();
+    }
     emit({ type: "working", since: Date.now() });
     const agent = session.agent;
     let status = "error";
@@ -193,6 +226,7 @@ function start(session: Session, version: string): Promise<number> {
     }
     for (const close of [...waiting.values()]) close(undefined);
     turn = undefined;
+    task = "";
     try {
       host.save(text);
     } catch (e) {
@@ -251,6 +285,7 @@ function start(session: Session, version: string): Promise<number> {
       idle("go back");
       const back = await host.rewind!(point);
       if (back.empty) fresh = true;
+      naming = "";
       emit({ type: "ready", state: state(), items: transcript(session.agent.messages, host.said(), host.title()) });
       return { text: back.text, lines: back.lines, conversation: back.conversation };
     },
@@ -279,7 +314,9 @@ export async function serveChat(args: string[], version: string): Promise<number
     return await withSession(args, (session) => start(session, version), undefined, { checkpoints: true, interactive: true, memory: true, served: true });
   } catch (e) {
     // The app is listening for lines, so the reason goes to it and not only to the log.
-    process.stdout.write(JSON.stringify({ event: { type: "failed", message: e instanceof Error ? e.message : String(e) } satisfies ChatEvent }) + "\n");
+    // The terminal names the id that was typed. In an app nobody typed one.
+    const message = e instanceof UsageError && args.includes("--session") && /^No saved session/.test(e.message) ? "This conversation is no longer saved on this computer." : e instanceof Error ? e.message : String(e);
+    process.stdout.write(JSON.stringify({ event: { type: "failed", message } satisfies ChatEvent }) + "\n");
     return 1;
   }
 }

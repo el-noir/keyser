@@ -130,7 +130,7 @@ function Failed({ chat }: { chat: Chat }) {
   return (
     <div className="fresh">
       <div>
-        <h1>This chat could not be opened</h1>
+        <h1>{chat.talk.state ? "This chat stopped" : "This chat could not be opened"}</h1>
         <p>{chat.talk.failure}</p>
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
           <button className="button main" onClick={retry}>Try again</button>

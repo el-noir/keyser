@@ -1,7 +1,7 @@
 // One window, with one project in it.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { BrowserWindow, dialog, nativeTheme, shell, type TitleBarOverlayOptions } from "electron";
+import { BrowserWindow, dialog, nativeTheme, session, shell, type TitleBarOverlayOptions } from "electron";
 import type { AccountEvent, AccountMethods } from "@protocol/messages.ts";
 import type { Events } from "@shared/api.ts";
 import { Engine } from "./engine.ts";
@@ -49,6 +49,8 @@ export class AppWindow {
     });
     this.window.on("closed", () => {
       AppWindow.all.delete(this);
+      // What the page remembers about its layout is written to disk a while after it is set. Quitting does not wait for that.
+      session.defaultSession.flushStorageData();
       this.project?.close();
       this.project = undefined;
       this.#lobby?.close();

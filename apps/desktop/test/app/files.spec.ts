@@ -41,6 +41,29 @@ test("files are opened, edited, saved, made and renamed", async ({ desk }) => {
   await expect(tree.getByText("list.md")).toBeVisible();
 });
 
+test("a renamed file keeps its tab and what was typed in it", async ({ desk }) => {
+  desk.file("src/a.ts", "export const a = 1;\n");
+  const { page } = await desk.start();
+  const tree = page.getByRole("tree");
+  await tree.getByText("src", { exact: true }).click();
+  await tree.getByText("a.ts").click();
+  await page.locator(".view-lines").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("// typed before the rename");
+  await tree.getByText("a.ts").click();
+  await tree.press("F2");
+  await page.getByLabel("Name").fill("b.ts");
+  await page.getByLabel("Name").press("Enter");
+  await expect(page.locator("[data-tab-selected] b", { hasText: "b.ts" })).toBeVisible();
+  await expect(page.locator(".view-lines")).toContainText("typed before the rename");
+  await expect(page.getByTitle("Not saved")).toBeVisible();
+  await page.locator(".view-lines").click();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByTitle("Not saved")).toBeHidden();
+  expect(desk.read("src/b.ts")).toContain("typed before the rename");
+  expect(() => desk.read("src/a.ts")).toThrow();
+});
+
 test("nothing outside the project can be read or written", async ({ desk }) => {
   desk.file("in.txt", "in");
   mkdirSync(join(desk.root, "..", "secret"));

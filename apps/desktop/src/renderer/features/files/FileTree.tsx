@@ -8,7 +8,8 @@ import { folderOf, nameOf } from "@/lib/words.ts";
 import { attempt, toggleDock, useApp } from "@/state/app.ts";
 import { mention } from "@/state/chats.ts";
 import { onDisk, useFiles } from "@/state/files.ts";
-import { usePanes } from "@/state/panes.ts";
+import { tabsOf, usePanes } from "@/state/panes.ts";
+import { carryText } from "@/features/editor/models.ts";
 import "./files.css";
 
 interface Row extends Entry {
@@ -18,6 +19,18 @@ interface Row extends Entry {
 type Naming = { in: string; folder: boolean } | { path: string };
 
 const join = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+
+/** A file or folder got a new name: the tabs that show it, or what is in it, go with it, and so does what was typed in them. */
+function follow(from: string, to: string) {
+  const panes = usePanes.getState();
+  for (const tab of tabsOf(panes.layout)) {
+    if (tab.data.kind !== "file" || (tab.data.path !== from && !tab.data.path.startsWith(`${from}/`))) continue;
+    const next = `${to}${tab.data.path.slice(from.length)}`;
+    carryText(tab.data.path, next);
+    panes.close(tab.id);
+    panes.openFile(next, tab.data.changes);
+  }
+}
 
 function visible(folders: Record<string, Entry[]>, open: Record<string, true>, folder = "", depth = 0): Row[] {
   return (folders[folder] ?? []).flatMap((e) => [{ ...e, depth }, ...(e.folder && open[e.path] ? visible(folders, open, e.path, depth + 1) : [])]);
@@ -51,7 +64,7 @@ export function FileTree() {
     const text = typed.trim().replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
     if (!now || !text) return;
     if ("path" in now) {
-      if (text !== nameOf(now.path)) await onDisk(window.keyser.call("rename", { from: now.path, to: join(folderOf(now.path), text) }), folderOf(now.path));
+      if (text !== nameOf(now.path) && (await onDisk(window.keyser.call("rename", { from: now.path, to: join(folderOf(now.path), text) }), folderOf(now.path)))) follow(now.path, join(folderOf(now.path), text));
       return;
     }
     const path = join(now.in, text);

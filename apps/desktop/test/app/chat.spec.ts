@@ -72,7 +72,7 @@ test("work can be stopped, and chats are there again after a restart", async ({ 
   await expect(first.page.getByText(/^Stopped\./)).toBeVisible();
   await first.page.getByRole("button", { name: "New chat", exact: true }).click();
   await expect(first.page.getByText("What are we doing in shop?")).toBeVisible();
-  await first.page.waitForTimeout(800);
+  await expect(first.page.getByTitle("Working")).toHaveCount(0);
   await first.app.close();
 
   const { page } = await desk.start();
@@ -80,7 +80,9 @@ test("work can be stopped, and chats are there again after a restart", async ({ 
   await expect(page.getByText("First answer.")).toBeVisible();
   desk.model.will({ say: "Still here." });
   await say(page, "are you there?");
-  await expect(page.getByText("Still here.")).toBeVisible();
+  await expect(page.getByText("Still here.")).toBeVisible().catch(async (e: Error) => {
+    throw new Error(`${e.message}\nThe window shows: ${(await page.locator("body").innerText()).replaceAll("\n", " | ")}\nThe model was asked ${desk.model.asked().length} times, last: ${desk.model.asked().at(-1)?.slice(-300)}`);
+  });
 });
 
 test("an answer shows its code and files, and a file added to a message can be taken out again", async ({ desk }) => {

@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { app, nativeTheme, session } from "electron";
+import { allStopped } from "./engine.ts";
 import { readShellEnvironment } from "./environment.ts";
 import { answerWindows } from "./ipc.ts";
 import { setMenu } from "./menu.ts";
@@ -35,6 +36,13 @@ else {
   });
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
+  });
+  // On some systems a program started by the app ends with it. Chats are given the moment they need to save first.
+  app.on("will-quit", (event) => {
+    const saving = allStopped();
+    if (!saving) return;
+    event.preventDefault();
+    void saving.then(() => app.quit());
   });
   app.on("activate", () => {
     if (!AppWindow.all.size) void openWindow();
