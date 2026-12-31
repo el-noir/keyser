@@ -68,6 +68,8 @@ test("work can be stopped, and chats are there again after a restart", async ({ 
   await expect(first.page.getByText("First answer.")).toBeVisible();
   await say(first.page, "and again");
   await expect(first.page.getByText(/^Working, /)).toBeVisible();
+  // The model has been asked and is taking its time: this is the work that gets stopped.
+  await expect.poll(() => desk.model.left()).toBe(0);
   await first.page.getByRole("button", { name: "Stop" }).click();
   await expect(first.page.getByText(/^Stopped\./)).toBeVisible();
   await first.page.getByRole("button", { name: "New chat", exact: true }).click();
