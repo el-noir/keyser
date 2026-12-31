@@ -12,7 +12,8 @@ test("a terminal runs in the project, and the browser opens what it serves", asy
   await page.getByRole("button", { name: "Terminal", exact: true }).click();
   const terminal = page.locator(".xterm-rows");
   await expect(terminal).toContainText(/\S/);
-  await page.keyboard.type("node dev.mjs");
+  // Long enough to run over the end of the row, as a short command does after a long prompt.
+  await page.keyboard.type(`node dev.mjs ${"long-".repeat(30)}`);
   await page.keyboard.press("Enter");
   await expect.poll(() => {
     try {

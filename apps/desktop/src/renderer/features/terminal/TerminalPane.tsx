@@ -7,6 +7,7 @@ import { serverWatch } from "@/features/browser/servers.ts";
 import { errorText } from "@/lib/words.ts";
 import { useApp } from "@/state/app.ts";
 import { usePanes } from "@/state/panes.ts";
+import { onCommand } from "./command.ts";
 import "./terminal.css";
 
 const DARK: ITheme = {
@@ -54,18 +55,8 @@ export function TerminalPane({ id }: { id: string }) {
       }
       return e.key.toLowerCase() !== "v" && e.key !== "`";
     });
-    // The tab is named after the last command typed at a prompt, which says more than the name of the shell.
-    term.onData((data) => {
-      if (data !== "\r") return;
-      const { active } = term.buffer;
-      const row = active.baseY + active.cursorY;
-      // The last letters may still be on their way back from the shell.
-      setTimeout(() => nameAfter(row), 80);
-    });
-    const nameAfter = (row: number) => {
-      const typed = /^\S.*?[>$#%❯]\s?(\S.*)$/.exec(term.buffer.active.getLine(row)?.translateToString(true) ?? "")?.[1];
-      if (typed) usePanes.getState().update(id, { kind: "terminal" }, typed.slice(0, 40));
-    };
+    // The tab is named after the last command, which says more than the name of the shell.
+    onCommand(term, (command) => usePanes.getState().update(id, { kind: "terminal" }, command.slice(0, 40)));
     term.onData((data) => shell && void window.keyser.call("terminalWrite", { id: shell, data }));
     term.onResize(({ cols, rows }) => shell && void window.keyser.call("terminalSize", { id: shell, cols, rows }));
 
@@ -79,6 +70,8 @@ export function TerminalPane({ id }: { id: string }) {
         const made = await window.keyser.call("terminalOpen", { cols: term.cols, rows: term.rows });
         if (gone) return void window.keyser.call("terminalClose", { id: made.id });
         shell = made.id;
+        // Windows draws terminals its own way, and xterm has to know to tell a line that ran over from a new one.
+        if (made.windowsBuild) term.options.windowsPty = { backend: "conpty", buildNumber: made.windowsBuild };
         usePanes.getState().update(id, { kind: "terminal" }, made.shell);
         for (const e of early) if (e.id === shell) write(e.data);
         early = [];

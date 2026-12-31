@@ -1,5 +1,5 @@
 // Keeps every file the window asks for inside the opened project.
-import { realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const within = (root: string, path: string) => {
@@ -14,6 +14,8 @@ async function real(path: string): Promise<string> {
   } catch (e) {
     const up = dirname(path);
     if ((e as NodeJS.ErrnoException).code !== "ENOENT" || up === path) throw e;
+    // A link to something that does not exist: writing to it would make that thing, wherever it is.
+    if (await lstat(path).then(() => true, () => false)) throw new Error(`${path} is a link that leads nowhere.`);
     return join(await real(up), relative(up, path));
   }
 }

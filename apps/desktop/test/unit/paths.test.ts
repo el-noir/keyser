@@ -21,5 +21,11 @@ test("files in the project are found, also ones that do not exist yet", async ()
 });
 
 test("nothing leads out of the project, not even a link", async () => {
-  for (const path of ["..", "../secret/key", "src/../../secret/key", join(top, "secret", "key"), "link/key", "link/new", "a\0b"]) expect(inside(root, path)).rejects.toThrow("outside this project");
+  for (const path of ["..", "../secret/key", "src/../../secret/key", join(top, "secret", "key"), "link/key", "link/new", "a\0b"]) await expect(inside(root, path)).rejects.toThrow("outside this project");
+});
+
+test("a link to something that does not exist is not followed", async () => {
+  symlinkSync(join(top, "secret", "missing"), join(root, "broken"), "junction");
+  await expect(inside(root, "broken")).rejects.toThrow("leads nowhere");
+  await expect(inside(root, "broken/new.txt")).rejects.toThrow("leads nowhere");
 });

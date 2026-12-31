@@ -1,6 +1,7 @@
 // The terminals of one window: the person's own shell, in the project folder.
 import { spawn, type IPty } from "@lydell/node-pty";
 import { existsSync } from "node:fs";
+import { release } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import { environment } from "./environment.ts";
 
@@ -18,7 +19,7 @@ export class Terminals {
 
   constructor(private folder: string, private onData: (id: string, data: string) => void, private onEnd: (id: string, code: number) => void) {}
 
-  open(cols: number, rows: number): { id: string; shell: string } {
+  open(cols: number, rows: number): { id: string; shell: string; windowsBuild?: number } {
     const id = `terminal-${++this.#count}`;
     const program = shell();
     const args = process.platform === "win32" ? ["-NoLogo"] : process.platform === "darwin" ? ["-l"] : [];
@@ -28,7 +29,7 @@ export class Terminals {
     pty.onExit(({ exitCode }) => {
       if (this.#open.delete(id)) this.onEnd(id, exitCode);
     });
-    return { id, shell: basename(program).replace(/\.exe$/i, "") };
+    return { id, shell: basename(program).replace(/\.exe$/i, ""), ...(process.platform === "win32" ? { windowsBuild: Number(release().split(".")[2]) } : {}) };
   }
 
   write(id: string, data: string) {

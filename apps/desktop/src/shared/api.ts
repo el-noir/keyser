@@ -94,7 +94,7 @@ export interface Methods {
   /** The file as it was at the last commit, or null when it is new. */
   gitBefore: { params: { path: string }; result: string | null };
 
-  terminalOpen: { params: { cols: number; rows: number }; result: { id: string; shell: string } };
+  terminalOpen: { params: { cols: number; rows: number }; result: { id: string; shell: string; windowsBuild?: number } };
   terminalWrite: { params: { id: string; data: string }; result: null };
   terminalSize: { params: { id: string; cols: number; rows: number }; result: null };
   terminalClose: { params: { id: string }; result: null };
