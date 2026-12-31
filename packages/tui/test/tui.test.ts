@@ -748,3 +748,31 @@ test("a note is asked about in ask mode and after web content, whatever the mode
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
 });
+
+test("in private mode with nothing holding commands off the network, every command waits, even with asking off", async () => {
+  const t = fakeTerminal();
+  const host = fakeHost({ allowed: () => ["npm test"], private: () => ["model     test/model-a, on this machine", "sent      127.0.0.1:11434 (4)", "refused   nothing"] });
+  host.session.approvals = "full-auto";
+  host.session.privateUnheld = true;
+  const done = runTui(host, t.terminal);
+  await settle();
+  const approve = host.session.ui.approve!;
+  expect(await approve({ id: "1", name: "edit", input: { path: "a.ts", old: "a", new: "b" } })).toBe(true);
+  const asked = approve({ id: "2", name: "bash", input: { command: "npm test" } });
+  await settle();
+  expect(t.drawn()).toContain("Private mode: this system has no sandbox that keeps commands off the network");
+  expect(t.drawn()).not.toContain("always allow");
+  expect(t.drawn()).not.toContain("stop asking about");
+  t.type("y");
+  expect(await asked).toBe(true);
+  // A yes covers that one command only.
+  const again = approve({ id: "3", name: "bash", input: { command: "npm test" } });
+  await settle();
+  t.type("n");
+  expect(await again).toBe("");
+  for (const ch of "/private\r") t.type(ch);
+  await settle();
+  expect(t.drawn()).toContain("sent      127.0.0.1:11434 (4)");
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});

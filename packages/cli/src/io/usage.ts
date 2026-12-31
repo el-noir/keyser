@@ -70,6 +70,7 @@ Options:
   --no-gate                   Turn the finish check off for this run. It is on by default: the agent is sent
                               back if it changed files and then proved nothing
   --no-scope                  Ignore this folder's security engagement for this run
+  --private                   Nothing leaves this machine: a local model only, no web, commands kept off the network
   --no-memory                 Do not read or save notes from earlier sessions in this run
   --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto

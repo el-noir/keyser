@@ -18,6 +18,7 @@ and `architecture/` for how the code is laid out.
 | [The browser](guides/browser.md) | Driving the Chrome or Edge already installed |
 | [Code checks and helpers](guides/code.md) | Type errors after edits, code lookups, helper agents |
 | [Proof](guides/proof.md) | The proof receipt, `keyser fix`, whole-folder undo and replay |
+| [Private mode](guides/private.md) | For code that must not leave your machine: a local model only, nothing else reachable, and a count of every request |
 | [Memory](guides/memory.md) | Notes kept between sessions in two plain files: what the agent saves, what you can add or remove, what is kept out |
 | [Plain words](guides/plain-words.md) | For people who do not write code: everyday words, each command explained before you say yes, the receipt in plain words |
 | [Overnight](guides/overnight.md) | A list of tasks worked through with nobody watching: retries, limits, restarts, the budget, the report |
