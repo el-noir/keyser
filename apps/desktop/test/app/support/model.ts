@@ -8,11 +8,14 @@ export interface Move {
   tool?: { name: string; input: unknown };
   /** Keeps the app waiting this long before the answer. */
   wait?: number;
+  /** Refuses the request with this HTTP status instead of answering. */
+  fail?: number;
 }
 
 export async function standIn() {
   const moves: Move[] = [];
   const keys = new Set(["good-key"]);
+  let offered = ["small", "large"];
   const answer = (res: ServerResponse, move: Move, nth: number) => {
     const line = (value: unknown) => res.write(`data: ${JSON.stringify(value)}\n\n`);
     const { say, tool } = move;
@@ -26,11 +29,12 @@ export async function standIn() {
   const server = createServer((req, res) => {
     const key = req.headers.authorization?.replace("Bearer ", "");
     if (key && !keys.has(key)) return void res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "Incorrect API key provided." } }));
-    if (req.method === "GET") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "small" }, { id: "large" }] }));
+    if (req.method === "GET") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: offered.map((id) => ({ id })) }));
     req.resume().on("end", () => {
       const move = moves.shift() ?? { say: "ok" };
       setTimeout(() => {
         if (res.destroyed) return;
+        if (move.fail) return void res.writeHead(move.fail, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "The model is overloaded." } }));
         res.writeHead(200, { "content-type": "text/event-stream" });
         answer(res, move, ++nth);
       }, move.wait ?? 0);
@@ -42,6 +46,8 @@ export async function standIn() {
     /** Adds to what the model will do, in order. */
     will: (...next: Move[]) => void moves.push(...next),
     left: () => moves.length,
+    /** The models it lists from now on. */
+    offers: (...models: string[]) => void (offered = models),
     stop: () => {
       server.closeAllConnections();
       server.close();

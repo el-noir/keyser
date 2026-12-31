@@ -6,7 +6,9 @@ import { openFolder, pickFolder, useApp } from "@/state/app.ts";
 import { useChats, type Chat } from "@/state/chats.ts";
 
 export function TitleBar() {
-  const { project, recent } = useApp();
+  const { recent } = useApp();
+  // During the first start the window is one thing, with no tabs to offer yet.
+  const project = useApp((s) => (s.onboarding ? null : s.project));
   const { chats, order, active, select, close, open } = useChats();
   const others = recent.filter((r) => r.root !== project?.root).slice(0, 6);
   const items: MenuItem[] = [
