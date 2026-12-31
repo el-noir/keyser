@@ -80,5 +80,7 @@ test("work can be stopped, and chats are there again after a restart", async ({ 
   await expect(page.getByText("First answer.")).toBeVisible();
   desk.model.will({ say: "Still here." });
   await say(page, "are you there?");
-  await expect(page.getByText("Still here.")).toBeVisible();
+  await expect(page.getByText("Still here.")).toBeVisible().catch(async (e: Error) => {
+    throw new Error(`${e.message}\nThe window shows: ${(await page.locator("body").innerText()).replaceAll("\n", " | ")}\nThe model was asked ${desk.model.asked().length} times, last: ${desk.model.asked().at(-1)?.slice(-300)}`);
+  });
 });
