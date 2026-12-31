@@ -72,6 +72,7 @@ function settingRows(session: Session): SettingRow[] {
     { key: "model", label: "Model", value: session.model },
     { key: "effort", label: "Effort", value: session.effort ?? "this model has none" },
     { key: "approvals", label: "Asking", value: session.approvals },
+    { key: "gate", label: "Finish check", value: saved.gate ?? "on", choices: onOff("the agent is sent back if it changed files and proved nothing", "the agent decides when it is done"), nextSession: true },
     { key: "web", label: "Web", value: saved.web ?? "on", choices: onOff("the agent may search the web and read pages", "the agent stays off the web"), nextSession: true },
     { key: "sandbox", label: "Sandbox", value: saved.sandbox ?? "auto", choices: [{ value: "auto", description: "confine commands where this system can" }, { value: "on", description: "refuse to run without a sandbox" }, { value: "off", description: "run commands unconfined" }], nextSession: true },
     { key: "animations", label: "Animations", value: saved.animations ?? "on", choices: onOff("the interface moves: spinner, light on the working line", "everything stays still"), nextSession: true },
@@ -147,7 +148,7 @@ function full(session: Session, version: string): Promise<number> {
         `folder     ${session.cwd}`,
         `asking     ${session.approvals}`,
         `safety     ${session.ownRules ?? session.sandboxNote}`,
-        `check      ${session.check ?? "none set"}`,
+        `check      ${session.check ?? (session.gateOn ? "on: changed files need something run after them" : "off")}`,
         `session    ${id}`,
         `trace      ${session.traceDir}`,
       ];
