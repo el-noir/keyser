@@ -3,18 +3,28 @@
 Keyser in a window, for Windows, macOS and Linux. It is the same agent as the terminal's, and shares its keys, settings
 and conversations, so you can start something in one and carry on in the other.
 
-It is not part of a release yet. To build the installer for the system you are on, with [Bun](https://bun.sh) and Node 22 or newer:
+The app is a beta.
 
-```sh
-git clone https://github.com/el-noir/keyser
-cd keyser && bun install
-cd apps/desktop && bun install
-node node_modules/electron/install.js
-bun run dist        # the installer is written to apps/desktop/dist/
-```
+## Install
 
-The installers are not signed. Windows shows "Windows protected your PC" the first time: choose More info, then Run
-anyway. On a Mac, right-click the app and choose Open.
+| System | File |
+| --- | --- |
+| Windows, 64-bit | [keyser-desktop-windows-x64.exe](https://github.com/el-noir/keyser/releases/latest/download/keyser-desktop-windows-x64.exe) |
+| Mac with Apple silicon | [keyser-desktop-mac-arm64.dmg](https://github.com/el-noir/keyser/releases/latest/download/keyser-desktop-mac-arm64.dmg) |
+| Linux, 64-bit | [keyser-desktop-linux-x86_64.AppImage](https://github.com/el-noir/keyser/releases/latest/download/keyser-desktop-linux-x86_64.AppImage) |
+
+It carries its own copy of Keyser, so the terminal version is not needed, and the two can be installed side by side. To
+update, install the newer file over it.
+
+The files are not signed with a paid certificate, so each system asks once before the first start:
+
+- **Windows** shows "Windows protected your PC". Choose **More info**, then **Run anyway**. The app installs for you
+  alone and opens.
+- **macOS**: open the `.dmg` and drag Keyser into Applications. Open it once and close the message, then go to System
+  Settings, Privacy & Security, and choose **Open Anyway**.
+- **Linux**: allow the file to run with `chmod +x keyser-desktop-linux-x86_64.AppImage`, then open it.
+
+`SHA256SUMS` on the [release page](https://github.com/el-noir/keyser/releases/latest) has the checksum of each file.
 
 ## The window
 
@@ -54,3 +64,15 @@ On a Mac, use Command instead of Ctrl.
 - The app never decides what the agent may do. When to ask, the [sandbox](../reference/sandbox.md) and undo are the
   program's own, as in [the session](session.md).
 - Pages in the browser pane run apart from the app. They cannot reach your files, your keys or the agent.
+
+## Build it yourself
+
+With [Bun](https://bun.sh) and Node 22 or newer, for the system you are on:
+
+```sh
+git clone https://github.com/el-noir/keyser
+cd keyser && bun install
+cd apps/desktop && bun install
+node node_modules/electron/install.js
+bun run dist        # the installer is written to apps/desktop/dist/
+```

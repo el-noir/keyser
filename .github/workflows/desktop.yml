@@ -1,11 +1,13 @@
 name: desktop
-# Checks the desktop app, builds its installer on each system and drives the packaged app the way a person would.
+# Checks the desktop app, builds its installer on each system, installs it and drives the installed app the way a person
+# would. The release workflow calls this one for the installers it publishes.
 on:
   push:
     branches: [main, dev]
     paths: ["apps/desktop/**", "packages/**", "profiles/**", "themes/**", "skills/**", "tests/e2e/app.test.ts", "tests/support/**", "bun.lock", ".github/workflows/desktop.yml"]
   pull_request:
     paths: ["apps/desktop/**", "packages/**", "profiles/**", "themes/**", "skills/**", "tests/e2e/app.test.ts", "tests/support/**", "bun.lock", ".github/workflows/desktop.yml"]
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -14,9 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: windows, program: dist/win-unpacked/Keyser.exe, installer: "*.exe" }
-          - { os: ubuntu-latest, name: linux, program: dist/linux-unpacked/keyser-desktop, installer: "*.AppImage" }
-          - { os: macos-latest, name: mac, program: dist/mac-arm64/Keyser.app/Contents/MacOS/Keyser, installer: "*.dmg" }
+          - { os: windows-latest, name: windows }
+          - { os: ubuntu-latest, name: linux }
+          - { os: macos-latest, name: mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -45,17 +47,41 @@ jobs:
       - name: Build the installer
         run: bun run dist
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # The Mac signature uses no secret, so pull requests make the same app that a release does.
+          CSC_FOR_PULL_REQUEST: "true"
           GH_TOKEN: ${{ github.token }}
-      - name: Drive the packaged app
+      - name: Install it on Windows, beside the terminal version
+        if: runner.os == 'Windows'
         run: |
-          export KEYSER_APP_PROGRAM="$PWD/${{ matrix.program }}"
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a bunx playwright test; else bunx playwright test; fi
+          mkdir -p "$LOCALAPPDATA/Programs/keyser"
+          echo terminal > "$LOCALAPPDATA/Programs/keyser/keyser.exe"
+          MSYS_NO_PATHCONV=1 ./dist/keyser-desktop-windows-x64.exe /S
+          test "$(cat "$LOCALAPPDATA/Programs/keyser/keyser.exe")" = terminal
+          echo "KEYSER_APP_PROGRAM=$LOCALAPPDATA\\Programs\\keyser-desktop\\Keyser.exe" >> "$GITHUB_ENV"
+      - name: Install it on a Mac
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/keyser-dmg dist/keyser-desktop-mac-arm64.dmg
+          cp -R /tmp/keyser-dmg/Keyser.app /Applications/
+          hdiutil detach /tmp/keyser-dmg
+          codesign --verify --deep --strict /Applications/Keyser.app
+          echo "KEYSER_APP_PROGRAM=/Applications/Keyser.app/Contents/MacOS/Keyser" >> "$GITHUB_ENV"
+      - name: Make it a program on Linux
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x dist/keyser-desktop-linux-x86_64.AppImage
+          echo "KEYSER_APP_PROGRAM=$PWD/dist/keyser-desktop-linux-x86_64.AppImage" >> "$GITHUB_ENV"
+      - name: Drive the installed app
+        run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a bunx playwright test; else bunx playwright test; fi
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: keyser-desktop-${{ matrix.name }}
-          path: |
-            apps/desktop/dist/${{ matrix.installer }}
-            apps/desktop/test-results/
+          path: apps/desktop/dist/keyser-desktop-*
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-${{ matrix.name }}
+          path: apps/desktop/test-results/
           retention-days: 14
