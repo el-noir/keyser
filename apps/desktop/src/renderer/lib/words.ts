@@ -27,3 +27,8 @@ export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 export const modelName = (model: string) => model.slice(model.indexOf("/") + 1);
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Colour and cursor codes that programs print for a terminal. */
+const CODES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+/** What a program printed, as words alone. */
+export const printed = (output: string) => output.replace(CODES, "").replace(/\r\n?/g, "\n").trim();

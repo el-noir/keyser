@@ -1,12 +1,14 @@
-import { ArrowDown, CaretDown, CaretRight, Check, Circle, CircleHalf } from "@phosphor-icons/react";
+import { ArrowDown, CaretRight, Check, Circle, CircleHalf } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { when } from "@/lib/words.ts";
 import { useApp } from "@/state/app.ts";
+import { useFiles } from "@/state/files.ts";
 import { useActiveChat, useChats, type Chat } from "@/state/chats.ts";
 import type { Talk } from "@/state/transcript.ts";
 import { AskBox } from "./AskBox.tsx";
 import { Composer } from "./Composer.tsx";
-import { TurnView } from "./TurnView.tsx";
+import { useProjectFiles } from "./projectFiles.ts";
+import { Said, TurnView } from "./TurnView.tsx";
 import "./chat.css";
 
 /** The conversation. `wide` when nothing is open beside it, so lines stay a comfortable length. */
@@ -43,14 +45,21 @@ function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
     if (!inner) return;
     const watch = new ResizeObserver(() => following.current && toEnd());
     watch.observe(inner);
+    // The typing box grows and questions appear, which leaves less room for the conversation.
+    watch.observe(scroll.current!);
     return () => watch.disconnect();
   }, [talk.turns.length > 0]);
   useEffect(() => toEnd(), [talk.turns.length]);
 
+  // File names in answers open the file, so the names are kept up to date as the work changes them.
+  const root = useApp((s) => s.project?.root ?? "");
+  const tick = useFiles((s) => s.tick);
+  useEffect(() => useProjectFiles.getState().load(root), [root, tick, talk.since === null]);
+
   const question = talk.asks[0];
   return (
     <main className={`chat${wide ? " wide" : ""}`} aria-label="Chat">
-      {talk.status === "failed" ? <Failed chat={chat} /> : chat.early ? <div className="talk"><div><div className="said">{chat.early}</div><div className="now-doing"><span className="dot working" />Starting</div></div></div> : !talk.turns.length ? <Fresh chat={chat} /> : (
+      {talk.status === "failed" ? <Failed chat={chat} /> : chat.early ? <div className="talk"><div><Said text={chat.early} /><div className="turn"><div className="fold working"><span className="spinner" aria-hidden /><span>Starting</span></div></div></div></div> : !talk.turns.length ? <Fresh chat={chat} /> : (
         <div ref={scroll} className="talk" onWheel={look} onPointerUp={look} onKeyUp={look} onScroll={(e) => {
           // Reaching the end follows again. Leaving it counts only when the person did it, not when the text grew.
           const box = e.currentTarget;
@@ -63,10 +72,10 @@ function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
         </div>
       )}
       {talk.status !== "failed" && (
-        <div className="bottom" style={{ position: "relative" }}>
+        <div className="bottom">
           {away && talk.turns.length > 0 && <button className="button jump" onClick={toEnd}><ArrowDown size={13} />To the end</button>}
           {talk.plan.length > 0 && !question && <Plan steps={talk.plan} />}
-          {question && <AskBox key={question.id} chat={chat} view={question} typedAt={typedAt} />}
+          {question && <AskBox key={question.id} chat={chat} view={question} typedAt={typedAt} waiting={talk.asks.length - 1} />}
           <Composer chat={chat} typedAt={typedAt} />
         </div>
       )}
@@ -80,8 +89,12 @@ function Plan({ steps }: { steps: Talk["plan"] }) {
   const now = steps.find((s) => s.mark === "~") ?? steps.find((s) => s.mark === " ");
   return (
     <div className="card plan">
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? <CaretDown size={11} /> : <CaretRight size={11} />}<span>{done} of {steps.length} done</span>{!open && now && <span className="dim cut">{now.text}</span>}</button>
-      {open && <ol>{steps.map((s, i) => <li key={i} className={s.mark === "x" ? "x" : s.mark === "~" ? "now" : ""}>{s.mark === "x" ? <Check size={13} /> : s.mark === "~" ? <CircleHalf size={13} /> : <Circle size={13} />}{s.text}</li>)}</ol>}
+      <button aria-expanded={open} onClick={() => setOpen(!open)}>
+        <CaretRight size={11} className="caret" /><span>Plan</span>
+        <span className="bar" aria-hidden>{steps.map((s, i) => <i key={i} className={s.mark === "x" ? "x" : s.mark === "~" ? "now" : ""} />)}</span>
+        <span className="dim">{done} of {steps.length} done</span>{!open && now && <span className="cut next">{now.text}</span>}
+      </button>
+      {open && <ol>{steps.map((s, i) => <li key={i} className={s.mark === "x" ? "x" : s.mark === "~" ? "now" : ""}>{s.mark === "x" ? <Check size={13} weight="bold" /> : s.mark === "~" ? <CircleHalf size={13} weight="fill" /> : <Circle size={13} />}<span>{s.text}</span></li>)}</ol>}
     </div>
   );
 }
