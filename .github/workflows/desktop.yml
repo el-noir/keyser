@@ -47,7 +47,8 @@ jobs:
       - name: Build the installer
         run: bun run dist
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # The Mac signature uses no secret, so pull requests make the same app that a release does.
+          CSC_FOR_PULL_REQUEST: "true"
           GH_TOKEN: ${{ github.token }}
       - name: Install it on Windows, beside the terminal version
         if: runner.os == 'Windows'
