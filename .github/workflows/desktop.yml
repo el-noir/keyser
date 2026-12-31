@@ -73,13 +73,13 @@ jobs:
           echo "KEYSER_APP_PROGRAM=$PWD/dist/keyser-desktop-linux-x86_64.AppImage" >> "$GITHUB_ENV"
       - name: Drive the installed app
         run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a bunx playwright test; else bunx playwright test; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: keyser-desktop-${{ matrix.name }}
           path: apps/desktop/dist/keyser-desktop-*
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: test-results-${{ matrix.name }}
