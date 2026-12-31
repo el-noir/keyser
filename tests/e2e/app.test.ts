@@ -1,6 +1,6 @@
 // The protocol the desktop app speaks, against the real program and a stand-in model.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PastChat, ProviderRow } from "../../packages/protocol/src/messages.ts";
 import { app } from "../support/app.ts";
@@ -174,6 +174,39 @@ test("the app signs in to a Claude plan in the browser, pastes the code, and sig
   await a.call("signIn", { provider: "claude" });
   await a.call("cancelSignIn");
   expect(await refusal(a.call("submitCode", { code: "x" }))).toContain("no Claude sign-in");
+  await a.close();
+  anthropic.stop(true);
+}, SLOW);
+
+test("a Claude sign-in found in Claude Code is named as such, and the person can still sign in themselves", async () => {
+  const anthropic = Bun.serve({ port: 0, fetch: () => Response.json({ access_token: "at-own", refresh_token: "rt-own", expires_in: 3600 }) });
+  const env = {
+    KEYSER_CLAUDE_AUTH_URL: `http://127.0.0.1:${anthropic.port}/authorize`,
+    KEYSER_CLAUDE_TOKEN_URL: `http://127.0.0.1:${anthropic.port}/token`,
+    KEYSER_CLAUDE_REDIRECT_URI: "http://127.0.0.1/callback",
+    KEYSER_CLAUDE_CLIENT_ID: "test-client",
+  };
+  const theirs = join(d.home, ".claude", ".credentials.json");
+  mkdirSync(join(d.home, ".claude"), { recursive: true });
+  const saved = JSON.stringify({ claudeAiOauth: { accessToken: "at-cc", refreshToken: "rt-cc", expiresAt: Date.now() + 3_600_000 } });
+  writeFileSync(theirs, saved);
+  const a = app(d, ["account"], env);
+  const row = async () => (await a.call<{ providers: ProviderRow[] }>("state")).providers.find((p) => p.id === "claude")!;
+
+  const found = await row();
+  expect(found).toMatchObject({ ready: true, borrowedFrom: "Claude Code", signIn: "browser", needsCode: true });
+  expect(found.note).toContain("Claude Code");
+  expect(found.plan).toBeUndefined();
+
+  // Their own sign-in takes its place, and signing out of it goes back to the one that was found, which is left alone.
+  await a.call("signIn", { provider: "claude" });
+  await a.call("submitCode", { code: "the-code" });
+  const own = await row();
+  expect(own).toMatchObject({ ready: true, signIn: "none", plan: true });
+  expect(own.borrowedFrom).toBeUndefined();
+  await a.call("signOut", { provider: "claude" });
+  expect((await row()).borrowedFrom).toBe("Claude Code");
+  expect(readFileSync(theirs, "utf8")).toBe(saved);
   await a.close();
   anthropic.stop(true);
 }, SLOW);

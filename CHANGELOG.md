@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
+- `keyser update` replaces the program with the newest release, checked against the release's checksums. `keyser update --check` only says whether there is one.
+- A session in the terminal says in one line when a newer version is out. It asks once a day, and never in private mode, in CI, or with `KEYSER_NO_UPDATE_CHECK=1`.
+- The desktop app shows an Update button at the side and in Settings when a newer version is out. On Windows it runs the new installer, on Linux it replaces the AppImage, and on a Mac it downloads the disk image and opens it.
+- Installing the desktop app also gives you the `keyser` command in your terminal. On Windows the installer puts it on your PATH and removing the app takes it away again; on a Mac and Linux the app puts it in `~/.local/bin`. A `keyser` that is already there and as new is left alone.
+- When the app uses a Claude sign-in it found in Claude Code, it now says so, and you can sign in with a different account instead.
 - Faster, most of all on Windows. Without ripgrep installed, a search of the project now asks git for the files and
   reads several at a time, which leaves ignored folders such as build output alone. The folder is recorded for undo
   while the model is already being asked, not before, and a folder that has not changed is not recorded twice. A

@@ -9,7 +9,7 @@ import type { AccountEvent, ChatEvent, FromEngine } from "@protocol/messages.ts"
 import { environment } from "./environment.ts";
 
 /** The packaged app carries the program. While developing, it runs from this repository's source. */
-function program(): string[] {
+export function program(): string[] {
   if (app.isPackaged) return [join(process.resourcesPath, "engine", process.platform === "win32" ? "keyser.exe" : "keyser")];
   const source = join(app.getAppPath(), "..", "..", "packages", "cli", "src", "main.ts");
   return [process.env.KEYSER_BUN ?? "bun", source];

@@ -1,13 +1,13 @@
 import { CaretDown, Monitor, Moon, Sun, X, type Icon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import type { SettingRow } from "@protocol/messages.ts";
+import type { CommandState, SettingRow } from "@protocol/messages.ts";
 import type { Theme } from "@shared/api.ts";
 import { Logo } from "@/components/Logo.tsx";
 import { MenuButton } from "@/components/Menu.tsx";
 import { Keys } from "@/components/Tips.tsx";
 import { arrows, shortcut } from "@/lib/keys.ts";
 import { modelName } from "@/lib/words.ts";
-import { account, attempt, refreshAccount, say, setTheme, useApp } from "@/state/app.ts";
+import { account, attempt, checkUpdate, installUpdate, refreshAccount, say, setTheme, useApp } from "@/state/app.ts";
 import "./settings.css";
 
 const THEMES: { value: Theme; label: string; icon: Icon }[] = [{ value: "system", label: "Automatic", icon: Monitor }, { value: "light", label: "Light", icon: Sun }, { value: "dark", label: "Dark", icon: Moon }];
@@ -15,7 +15,12 @@ const THEMES: { value: Theme; label: string; icon: Icon }[] = [{ value: "system"
 const nice = (value: string) => ({ on: "On", off: "Off", auto: "Automatic", ask: "Always ask", "auto-edit": "Edit freely", "full-auto": "Never ask", technical: "Technical", plain: "Everyday" })[value] ?? value;
 
 export function Settings() {
-  const { account: state, theme, project, boot } = useApp();
+  const { account: state, theme, project, boot, update, updating } = useApp();
+  const [command, setCommand] = useState<CommandState>();
+  const commandDo = async (what: "status" | "install" | "remove") => {
+    const found = await attempt(window.keyser.call("command", { do: what }));
+    if (found) setCommand(found);
+  };
   const [rows, setRows] = useState<SettingRow[]>([]);
   const load = async () => {
     const found = await attempt(account("settings", { folder: project!.root }));
@@ -24,6 +29,7 @@ export function Settings() {
   useEffect(() => {
     void load();
     void refreshAccount();
+    void commandDo("status");
   }, []);
   const close = () => useApp.setState({ settings: false });
   const signedIn = state?.providers.filter((p) => p.ready) ?? [];
@@ -45,6 +51,7 @@ export function Settings() {
             <div key={p.id} className="setting">
               <div><div>{p.name}</div><div className="dim">{p.note}</div></div>
               {p.signIn === "key" && /saved/.test(p.note) && <button className="button" onClick={() => useApp.setState({ confirm: { title: `Remove the ${p.name} key?`, detail: "Keyser forgets it. The key itself keeps working until you delete it with the provider.", buttons: [{ label: "Remove", act: () => void attempt(account("removeKey", { provider: p.id })).then(refreshAccount) }, { label: "Cancel" }] } })}>Remove key</button>}
+              {p.borrowedFrom && <button className="button" onClick={() => useApp.setState({ settings: false, setup: true })}>Use another account</button>}
               {p.plan && <button className="button" onClick={() => useApp.setState({ confirm: { title: `Sign out of ${p.name}?`, detail: "Keyser forgets this sign-in on this computer. New chats will need a model again.", buttons: [{ label: "Sign out", act: () => void attempt(account("signOut", { provider: p.id })).then((note) => { void refreshAccount(); if (typeof note === "string" && note) say(note); }) }, { label: "Cancel" }] } })}>Sign out</button>}
             </div>
           ))}
@@ -72,6 +79,23 @@ export function Settings() {
               {THEMES.map((t) => <button key={t.value} role="radio" aria-checked={t.value === theme} onClick={() => void setTheme(t.value)}><t.icon size={14} />{t.label}</button>)}
             </div>
           </div>
+        </section>
+
+        <h2>Updates and the terminal</h2>
+        <section className="group">
+          <div className="setting">
+            <div><div>{update?.newer ? `Keyser ${update.latest} is out` : "Keyser is up to date"}</div><div className="dim">{update?.off ? `Keyser does not look for new versions by itself, because ${update.off}.` : `You have ${boot?.version}. Keyser looks for a new version once a day.`}</div></div>
+            {update?.newer ? <button className="button main" disabled={updating} onClick={installUpdate}>{updating ? "Downloading…" : `Update to ${update.latest}`}</button> : <button className="button" onClick={() => void checkUpdate(true)}>Check now</button>}
+          </div>
+          {command && (
+            <div className="setting">
+              <div>
+                <div>The keyser command{command.installed ? ` ${command.version ?? ""}` : ""}</div>
+                <div className="dim">{!command.installed ? "Type keyser in a terminal to work there. It shares your sign-ins, settings and chats with this app." : command.onPath ? `In ${command.path}. Open a new terminal and type keyser.` : `In ${command.path}. Your terminal does not look in that folder yet. Add this line to your shell's startup file: ${command.hint ?? ""}`}</div>
+              </div>
+              {command.installed ? <button className="button" onClick={() => void commandDo("remove")}>Remove</button> : <button className="button" onClick={() => void commandDo("install")}>Install</button>}
+            </div>
+          )}
         </section>
 
         <h2>Keys</h2>
