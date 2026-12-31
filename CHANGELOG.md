@@ -11,7 +11,6 @@
   ask about is refused, not taken. The report has a receipt for each finished task.
 - Shared receipts carry a badge: `keyser receipt --md` and the replay page show "Proved by Keyser" for work
   proved test-first and "Checked by Keyser" for work that passed a check. Unproved work gets none.
-
 - The repository is laid out in more, smaller parts: web, browser, language servers, MCP and security testing are
   packages of their own; model profiles, themes and pictures are folders at the root (`profiles/`, `themes/`,
   `assets/`); the docs are grouped into guides, reference and architecture. Nothing changes for users.
