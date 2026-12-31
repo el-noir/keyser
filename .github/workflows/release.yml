@@ -28,7 +28,7 @@ jobs:
         run: test "$(bun -e 'console.log(require("./packages/cli/package.json").version)')" = "$(bun -e 'console.log(require("./apps/desktop/package.json").version)')"
       - name: Build every system's program
         run: bun scripts/build-release.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
