@@ -10,6 +10,8 @@ import { SETTING_KEYS, loadSettings, saveUserSetting, type SettingKey } from "..
 import { checkModelName, effortsFor, listFailure, listModels } from "../providers/models.ts";
 import { loadSession as loadClaudeSession } from "@agent-harness/core/auth/claude.ts";
 import { listSessions } from "../session/store.ts";
+import { commandState, installCommand, removeCommand } from "../commands/update.ts";
+import { updateState } from "../update/release.ts";
 import { CLAUDE_ABOUT, SignIns } from "./signin.ts";
 import { serve, type Wire } from "./wire.ts";
 
@@ -106,6 +108,8 @@ export async function serveAccount(version: string): Promise<number> {
       saveUserSetting(key as SettingKey, value ?? undefined);
       return null;
     },
+    update: ({ fresh }) => updateState(version, { fresh }),
+    command: ({ do: what }) => (what === "install" ? installCommand(version) : what === "remove" ? removeCommand() : commandState()),
   });
   send = (event) => wire.emit(event);
   await wire.closed;

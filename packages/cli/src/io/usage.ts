@@ -46,6 +46,7 @@ Set up:
   keyser config                   Show every setting and the file that set it
   keyser config set <name> <val>  Change a setting: model, sandbox, approvals, check, web
   keyser doctor                   Check the install and say how to fix what is wrong
+  keyser update                   Replace this program with the newest release (--check only says if there is one)
   keyser --version                Print the version
 
 Options:
