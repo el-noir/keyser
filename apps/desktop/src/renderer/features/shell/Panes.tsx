@@ -8,6 +8,7 @@ import { ChangesPane } from "@/features/changes/ChangesPane.tsx";
 import { FilePane } from "@/features/editor/FilePane.tsx";
 import { saveFile } from "@/features/editor/models.ts";
 import { TerminalPane } from "@/features/terminal/TerminalPane.tsx";
+import { shortcut } from "@/lib/keys.ts";
 import { folderOf, nameOf } from "@/lib/words.ts";
 import { useApp } from "@/state/app.ts";
 import { useFiles } from "@/state/files.ts";
@@ -29,7 +30,7 @@ function Tab({ tab, props }: { tab: TabNode<Pane>; props: TabRenderProps }) {
   const unsaved = useFiles((s) => data.kind === "file" && Boolean(s.unsaved[data.path]));
   const icon: Record<Pane["kind"], ReactNode> = { file: <FileIcon name={tab.title ?? ""} />, terminal: <TerminalWindow size={14} />, browser: <GlobeSimple size={14} />, changes: <GitDiff size={14} /> };
   return (
-    <div {...props} className={`pane-tab ${data.kind} ${props.className ?? ""}`} title={data.kind === "file" ? data.path : tab.title} onAuxClick={(e) => e.button === 1 && closePane(tab.id)}>
+    <div {...props} className={`pane-tab ${data.kind} ${props.className ?? ""}`} data-tip={data.kind === "file" ? data.path : undefined} onAuxClick={(e) => e.button === 1 && closePane(tab.id)}>
       {icon[data.kind]}
       <b className="cut">{tab.title}</b>
       {data.kind === "file" && folderOf(data.path) && <span className="dim cut">{folderOf(data.path)}</span>}
@@ -47,9 +48,9 @@ function Tools({ set }: { set: TabsetNode<Pane> }) {
   return (
     <>
       {data?.kind === "file" && (data.changes || marks[data.path] === "M") && (
-        <button className="icon-button" aria-pressed={data.changes} title="Show what changed since the last commit" aria-label="Show what changed" onClick={() => update(tab!.id, { ...data, changes: !data.changes })}><GitDiff size={14} /></button>
+        <button className="icon-button" aria-pressed={data.changes} data-tip="Show what changed since the last commit" aria-label="Show what changed" onClick={() => update(tab!.id, { ...data, changes: !data.changes })}><GitDiff size={14} /></button>
       )}
-      {data?.kind === "terminal" && <button className="icon-button" title="New terminal" aria-label="New terminal" onClick={openTerminal}><Plus size={14} /></button>}
+      {data?.kind === "terminal" && <button className="icon-button" data-tip="New terminal" data-keys={shortcut("`")} aria-label="New terminal" onClick={openTerminal}><Plus size={14} /></button>}
       <TabsetMaximizeButton className="icon-button" aria-label="Fill the area" title={({ isMaximized }) => (isMaximized ? "Back to its place" : "Fill the area")}>{({ isMaximized }) => (isMaximized ? <ArrowsIn size={14} /> : <ArrowsOut size={14} />)}</TabsetMaximizeButton>
     </>
   );

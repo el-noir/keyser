@@ -34,7 +34,6 @@ test("settings are saved where the terminal keeps them", async ({ desk }) => {
   await page.getByRole("menuitem", { name: /Everyday/ }).click();
   await expect(page.getByRole("button", { name: "Words: Everyday" })).toBeVisible();
   expect(JSON.parse(readFileSync(join(desk.root, "..", "home", "config.json"), "utf8"))).toMatchObject({ words: "plain" });
-  await page.getByRole("button", { name: "Colours" }).click();
-  await page.getByRole("menuitem", { name: "Light" }).click();
+  await page.getByRole("radiogroup", { name: "Colours" }).getByRole("radio", { name: "Light" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });

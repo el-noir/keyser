@@ -48,6 +48,7 @@ test("changes list every file that differs from the last commit", async ({ desk 
   await expect(changes).toContainText("a.ts");
   await expect(changes.locator(".code-line.minus")).toContainText("a = 1");
   await expect(changes.locator(".code-line.plus").first()).toContainText("a = 2");
-  await expect(page.getByText("2 files on main")).toBeVisible();
+  await expect(page.locator(".head.summary")).toContainText(/2 changed files\s*main/);
+  await expect(page.getByRole("button", { name: "Changes", exact: true })).toContainText("2");
   await expect(changes).toContainText("export const fresh = true;");
 });
