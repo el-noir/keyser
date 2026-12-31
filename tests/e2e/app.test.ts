@@ -1,6 +1,6 @@
 // The protocol the desktop app speaks, against the real program and a stand-in model.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PastChat, ProviderRow } from "../../packages/protocol/src/messages.ts";
 import { app } from "../support/app.ts";
@@ -8,18 +8,21 @@ import { desk } from "../support/keyser.ts";
 import { task } from "../support/standin.ts";
 
 let d: ReturnType<typeof desk>;
+/** The project folder by its real name, which is what the app opens. */
+let folder: string;
 beforeEach(() => {
   d = desk();
+  folder = realpathSync.native(d.project);
 });
 afterEach(() => d.close());
 const SLOW = 40_000;
-const ARGS = ["chat", "--model", "lab/small", "--sandbox", "off", "--no-gate"];
+const args = () => ["chat", "--cwd", folder, "--model", "lab/small", "--sandbox", "off", "--no-gate"];
 const text = (name: string) => readFileSync(join(d.project, name), "utf8");
 
 test("a change is asked about, made, shown with its receipt, and taken back", async () => {
   d.file("price.js", "export const total = (p, q) => p;\n");
   d.file("AGENTS.md", "Always be brief.\n");
-  const a = app(d, [...ARGS, "--approvals", "ask"]);
+  const a = app(d, [...args(), "--approvals", "ask"]);
   const ready = await a.next("ready");
   expect(ready.state).toMatchObject({ model: "lab/small", mode: "ask", sandboxed: false });
   expect(ready.items).toEqual([]);
@@ -43,10 +46,10 @@ test("a change is asked about, made, shown with its receipt, and taken back", as
 
   // Opened again, the conversation shows what was typed and not what keyser put around it.
   const chats = app(d, ["account"]);
-  const [past] = await chats.call<PastChat[]>("chats", { folder: d.project });
+  const [past] = await chats.call<PastChat[]>("chats", { folder });
   expect(past!.title).toBe("fix the total");
   await chats.close();
-  const b = app(d, [...ARGS, "--session", past!.id]);
+  const b = app(d, [...args(), "--session", past!.id]);
   const again = await b.next("ready");
   const said = again.items.filter((i) => i.kind === "user");
   expect(said).toHaveLength(1);
@@ -56,7 +59,7 @@ test("a change is asked about, made, shown with its receipt, and taken back", as
 }, SLOW);
 
 test("a command waits for a yes, an answer that was not offered is a no, and stop closes the question", async () => {
-  const a = app(d, ARGS);
+  const a = app(d, args());
   await a.next("ready");
   const chained = "echo one > one.txt && echo two > two.txt";
   await a.call("send", { text: task("run it", [{ name: "bash", input: { command: chained } }, "Skipped."]) });
@@ -80,7 +83,7 @@ test("a command waits for a yes, an answer that was not offered is a no, and sto
 
 test("going back to a message returns the files, the conversation and the words", async () => {
   d.file("a.txt", "one\n");
-  const a = app(d, ARGS);
+  const a = app(d, args());
   await a.next("ready");
   await a.call("send", { text: task("first", [{ name: "write", input: { path: "a.txt", content: "two\n" } }, "Done."]) });
   await a.next("idle");
@@ -124,13 +127,13 @@ test("a conversation that cannot open says why", async () => {
 
 test("closing the app in the middle of work keeps the conversation", async () => {
   d.file("a.txt", "one\n");
-  const a = app(d, ARGS);
+  const a = app(d, args());
   await a.next("ready");
   await a.call("send", { text: task("clean up the notes", [{ name: "bash", input: { command: "echo hi" } }, "Done."]) });
   await a.asked();
   await a.close();
   const chats = app(d, ["account"]);
-  const [past] = await chats.call<PastChat[]>("chats", { folder: d.project });
+  const [past] = await chats.call<PastChat[]>("chats", { folder });
   expect(past?.title).toBe("clean up the notes");
   await chats.close();
 }, SLOW);
