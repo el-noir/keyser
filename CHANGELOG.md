@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Worker agents: the agent can hand independent parts of a job to up to four workers that run side by side, each
+  editing and running commands in its own copy of the project. Their changes are brought back file by file;
+  changes to the same file in different lines are combined, and a clash is reported and never overwritten.
+
 - `keyser overnight tasks.md` works through a list of tasks with nobody watching. A task that fails is put back
   and tried again, a provider's limit is waited out, a task that hangs is stopped, and the budget for the night
   is kept. After a restart, `keyser overnight` carries on where it stopped. A step your permission setting would

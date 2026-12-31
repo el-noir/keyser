@@ -4,6 +4,9 @@
 //   [[tool {"name":"read","input":{"path":"a.txt"}}]]   call this tool, one per turn, in the order written
 //   [[say Fixed it.]]                                    the final reply, once every tool call has had its result
 //
+// A task that hands work to other agents carries their scripts too, written with {{ }} in place of [[ ]]: the
+// stand-in follows the square ones where there are any, and the curly ones otherwise, so each agent sees its own.
+//
 // With no directive it answers "ok". Every request is kept, so a test can look at exactly what keyser sent.
 interface Message {
   role: string;
@@ -36,8 +39,9 @@ export function standin(models = ["small", "large"]) {
       if (fault && "hangMs" in fault) await Bun.sleep(fault.hangMs);
       else if (fault) return new Response(fault.body ?? "the provider is having a bad night", { status: fault.status, headers: fault.headers });
       // The script is the last message a person wrote that carries directives; a note keyser adds on its own has none.
-      const scripted = body.messages.map((m, i) => ({ m, i })).filter(({ m }) => m.role === "user" && /\[\[(tool|say) /.test(textOf(m.content))).at(-1);
-      const script = scripted ? textOf(scripted.m.content) : "";
+      const own = (text: string) => (/\[\[(tool|say) /.test(text) ? text : text.replace(/\{\{(tool|say) /g, "[[$1 ").replace(/\}\}(?!\})/g, "]]"));
+      const scripted = body.messages.map((m, i) => ({ m, i })).filter(({ m }) => m.role === "user" && /\[\[(tool|say) /.test(own(textOf(m.content)))).at(-1);
+      const script = scripted ? own(textOf(scripted.m.content)) : "";
       const calls = [...script.matchAll(/\[\[tool (\{.*?\})\]\]/gs)].map((m) => JSON.parse(m[1]!) as { name: string; input: unknown });
       const done = scripted ? body.messages.slice(scripted.i).filter((m) => m.role === "tool").length : 0;
       const next = calls[done];
@@ -62,6 +66,10 @@ export function standin(models = ["small", "large"]) {
     stop: () => server.stop(true),
   };
 }
+
+/** The same for an agent that another agent starts: its script travels inside the first one's, in curly brackets. */
+export const inner = (words: string, steps: ({ name: string; input: unknown } | string)[]) =>
+  `${words}\n${steps.map((s) => (typeof s === "string" ? `{{say ${s}}}` : `{{tool ${JSON.stringify(s)}}}`)).join("\n")}`;
 
 /** Writes a task for the stand-in: the words a person would type, then what the model should do about it. */
 export const task = (words: string, steps: ({ name: string; input: unknown } | string)[]) =>

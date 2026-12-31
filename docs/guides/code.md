@@ -1,4 +1,4 @@
-# Code checks and helpers
+# Code checks, helpers and workers
 
 ## Type errors right after an edit
 
@@ -70,3 +70,29 @@ so the main conversation does not fill up with files it no longer needs.
 - A helper stops after 40 steps at most. If it stops early, the agent is told its answer is unfinished.
 - What a helper spends is added to the session's totals and counts toward `--max-cost`.
 - Each helper's own trace is kept under `helpers/` in the session's trace folder.
+
+## Worker agents
+
+For work that splits into independent parts, the agent can hand the parts to workers with the `workers` tool. A
+worker is the same model with its own, empty conversation, and unlike a helper it does real work: it edits files
+and runs commands. Up to four run side by side.
+
+- **Each worker has its own copy of the project.** Workers cannot touch each other's files or yours while they
+  work. `node_modules` and virtual environments are shared as links, not copied, and `.git` is left out.
+- **Finished work is brought back file by file.** A file nobody else changed is replaced. A file that also changed
+  in the project, in different lines, is combined. A file that changed in the same lines in both places is a
+  clash: the project's file is left as it is, the worker's version is saved beside the session's records, and the
+  agent is told where, to merge the two itself.
+- **A worker that did not finish brings nothing back.** Its copy is kept and the agent is told where.
+- **A worker cannot ask you anything.** A step your permission setting would ask about is refused. Edits are made
+  freely, since they stay in the copy until the work comes back; commands run where the sandbox holds them. Where
+  there is no sandbox for commands (Windows, for now), a worker's commands are refused unless the session is on
+  "never ask".
+- In "ask" mode you are asked once, before the workers start. Your yes covers bringing their edits back.
+- A worker stops after 80 steps at most, cannot start workers of its own, and is not used while a security
+  engagement is in force in the folder.
+- What workers spend is added to the session's totals. `/undo` takes back everything a round of workers brought in.
+- Each worker's own trace is kept under `workers/` in the session's trace folder.
+
+After workers finish, the agent is expected to run the project's check itself: each worker checked its own copy,
+and nobody has yet checked all the changes together.
