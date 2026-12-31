@@ -274,3 +274,17 @@ test("the model is asked while the folder is still being recorded, and no tool r
   expect((await agent.run("write it")).status).toBe("done");
   expect(order).toEqual(["model 1", "recorded", "tools", "written", "model 2"]);
 });
+
+test("a message typed after the answer, while the folder is still being recorded, is answered in the same run", async () => {
+  const cwd = tmp();
+  let recorded!: () => void;
+  const record = new Promise<void>((resolve) => (recorded = resolve));
+  const p = profile();
+  const provider = new ScriptedProvider([{ text: "one" }, { text: "two" }], (turn) => {
+    if (turn === 1) setTimeout(() => (agent.steer("and again"), recorded()), 30);
+  });
+  const agent: Agent = new Agent({ provider, profile: p, model: "t/x", system: "S", tools: toolsFor(p), cwd, spillDir: join(cwd, ".spill"), onStep: (s) => (s.kind === "run" ? record : undefined) });
+  expect((await agent.run("hello")).status).toBe("done");
+  expect(provider.requests).toHaveLength(2);
+  expect(provider.requests[1]!.messages.at(-1)).toMatchObject({ role: "user", text: "and again" });
+});

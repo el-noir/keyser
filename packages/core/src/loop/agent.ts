@@ -339,7 +339,9 @@ export class Agent {
         cutOffs = 0;
 
         if (calls.length === 0) {
-          // The model is done, unless the user queued something while it worked.
+          // The model is done, unless the user queued something while it worked. The record is waited for first, so
+          // that nothing typed while it finishes is left unanswered.
+          await recorded;
           if (this.steering.length) continue;
           if (opts.gate?.active) {
             await afterRecord();
