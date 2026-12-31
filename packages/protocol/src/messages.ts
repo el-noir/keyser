@@ -33,6 +33,8 @@ export interface ProviderRow {
   needsCode?: boolean;
   /** What to know before signing in, such as a line about a provider's terms. */
   about?: string[];
+  /** Set when it is ready only through another program's saved sign-in, such as "Claude Code". The person can go on with it or sign in themselves. */
+  borrowedFrom?: string;
 }
 
 /** Something the account side reports while a request is still open. */

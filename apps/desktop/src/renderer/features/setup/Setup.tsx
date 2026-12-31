@@ -6,7 +6,7 @@ import { errorText } from "@/lib/words.ts";
 import { account, finishSetup, refreshAccount, useApp } from "@/state/app.ts";
 import "./setup.css";
 
-type Step = { at: "provider" } | { at: "key"; provider: ProviderRow } | { at: "browser"; provider: ProviderRow } | { at: "model"; provider: ProviderRow };
+type Step = { at: "provider" } | { at: "key"; provider: ProviderRow } | { at: "found"; provider: ProviderRow } | { at: "browser"; provider: ProviderRow } | { at: "model"; provider: ProviderRow };
 
 export function Setup() {
   const state = useApp((s) => s.account);
@@ -26,6 +26,8 @@ export function Setup() {
     }
   };
   const pick = (provider: ProviderRow) => {
+    // A sign-in that another program made is never used without saying so.
+    if (provider.ready && provider.borrowedFrom) return go({ at: "found", provider });
     if (provider.ready) return go({ at: "model", provider });
     if (provider.signIn === "key") return go({ at: "key", provider });
     if (provider.signIn === "browser") return startSignIn(provider);
@@ -63,11 +65,22 @@ export function Setup() {
           void refreshAccount();
           go({ at: "model", provider: step.provider });
         })} />}
+        {step.at === "found" && (
+          <>
+            <h1>{step.provider.borrowedFrom} is already signed in</h1>
+            <p>{step.provider.borrowedFrom} on this computer is signed in to a Claude plan, and Keyser can use that sign-in. Nothing opens in your browser. You can also sign in with another account, which Keyser then uses instead.</p>
+            <div className="choices" onKeyDown={arrows}>
+              <button className="choice" autoFocus onClick={() => go({ at: "model", provider: step.provider })}><span>Continue with the {step.provider.borrowedFrom} sign-in</span></button>
+              <button className="choice" onClick={() => startSignIn(step.provider)}><span>Sign in with a different account</span><span className="dim">opens your browser</span></button>
+            </div>
+          </>
+        )}
         {step.at === "browser" && <BrowserStep provider={step.provider} onCode={(code) => run(account("submitCode", { code }), () => toModel(step.provider))} />}
         {step.at === "model" && <ModelList provider={step.provider} onUse={(model) => run(account("useModel", { model }), () => void finishSetup())} onTrouble={setTrouble} />}
         {trouble && <div className="trouble" role="alert">{trouble}</div>}
         <div className="foot">
           {step.at === "browser" && <button className="button" onClick={leaveSignIn}>Back</button>}
+          {step.at === "found" && <button className="button" onClick={() => go({ at: "provider" })}>Back</button>}
           {step.at === "model" && <button className="button" onClick={() => go({ at: "provider" })}>Back</button>}
           {step.at === "model" && step.provider.signIn === "key" && <button className="button" onClick={() => go({ at: "key", provider: step.provider })}>Change the key</button>}
           {step.at === "provider" && state?.model && <button className="button" onClick={() => useApp.setState({ setup: false })}>Cancel</button>}
