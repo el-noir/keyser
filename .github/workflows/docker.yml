@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the image
         run: docker build -f docker/Dockerfile -t keyser .
       - name: The program starts, not as root, with its skills inside and git able to read a mounted project
