@@ -1,0 +1,33 @@
+appId: dev.keyser.desktop
+productName: Keyser
+copyright: MIT licence, the Keyser authors
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+# The terminal's native part is a real file on disk, not something inside the archive.
+asarUnpack:
+  - "**/node_modules/@lydell/**"
+# It comes ready made for every system.
+npmRebuild: false
+# The keyser program itself, made by `bun run engine`.
+extraResources:
+  - from: engine
+    to: engine
+artifactName: Keyser-${version}-${os}-${arch}.${ext}
+win:
+  target: nsis
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+linux:
+  target: AppImage
+  category: Development
+  executableName: keyser-desktop
+publish: null

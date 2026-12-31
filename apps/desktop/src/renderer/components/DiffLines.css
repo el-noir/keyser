@@ -1,0 +1,15 @@
+.code-lines { font: 12.8px/21px var(--code); letter-spacing: 0; font-variant-ligatures: none; overflow-x: auto; user-select: text; tab-size: 2; }
+.code-lines > div { width: max-content; min-width: 100%; }
+.code-line { display: flex; white-space: pre; position: relative; }
+.code-line u { width: 46px; padding-right: 13px; text-align: right; color: var(--text-3); text-decoration: none; flex: none; font-size: 12px; opacity: 0.8; user-select: none; }
+.code-line s { width: 16px; flex: none; text-decoration: none; user-select: none; }
+.code-line .text { position: relative; padding-right: 14px; }
+.code-line .part { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.code-line .text > span:last-child { position: relative; }
+.code-line.plus { background: var(--added-line); }
+.code-line.plus .part { background: var(--added-part); }
+.code-line.plus s { color: var(--added); }
+.code-line.minus { background: var(--removed-line); }
+.code-line.minus .part { background: var(--removed-part); }
+.code-line.minus s { color: var(--removed); }
+.code-lines .gap { height: 9px; }

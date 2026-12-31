@@ -178,7 +178,7 @@ export interface Session {
 }
 
 /** Parses the flags, builds the agent, and hands it to `use`. A failure anywhere still leaves an error summary in the trace directory. */
-export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean; interactive?: boolean; memory?: boolean } = {}): Promise<number> {
+export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean; interactive?: boolean; memory?: boolean; /** Another program shows the session and puts its questions to a person, so no terminal is needed for either. */ served?: boolean } = {}): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -249,7 +249,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // Only where the caller asks for it: `keyser run` is measured, and each run there must stand on its own.
   const memory = opts.memory && !values["no-memory"] && settings.values.memory !== "off" && !process.env[WORKER_ENV] ? memoryFiles(cwd) : undefined;
   // The model gets a way to ask the user only where the full interface will be there to show the question.
-  const canAsk = Boolean(opts.interactive) && !values.plain && !values.quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
+  const canAsk = Boolean(opts.served) || Boolean(opts.interactive) && !values.plain && !values.quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
   const numberFlag = (name: "max-turns" | "max-cost" | "budget") => {
     if (values[name] === undefined) return undefined;
     const n = Number(values[name]);
@@ -258,7 +258,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   };
   // How many model calls one message may take. A person at the keyboard can stop it, so there the default is no
   // limit; a run nobody is watching stops at 1000. The flag wins over the saved setting; "off" means no limit.
-  const watched = Boolean(opts.interactive) && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
+  const watched = Boolean(opts.served) || Boolean(opts.interactive) && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
   const turnsWord = values["max-turns"] ?? settings.values.turns;
   if (values["max-turns"] !== undefined && values["max-turns"] !== "off") numberFlag("max-turns");
   const maxTurns = turnsWord === "off" ? Infinity : turnsWord !== undefined ? Number(turnsWord) : watched ? Infinity : 1000;

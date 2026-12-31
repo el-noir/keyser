@@ -1,0 +1,133 @@
+// What the whole window shares: the open project, the theme, what is showing at the side, and the account.
+import { create } from "zustand";
+import type { AccountMethods, Params, ProviderRow, Result } from "@protocol/messages.ts";
+import type { Boot, ProjectInfo, Theme } from "@shared/api.ts";
+import { errorText } from "@/lib/words.ts";
+import { useChats } from "./chats.ts";
+import { useFiles } from "./files.ts";
+import { usePanes } from "./panes.ts";
+import { restore, watchLayout } from "./layout.ts";
+
+export type Dock = "files" | "history" | null;
+
+export interface Confirm {
+  title: string;
+  detail: string;
+  /** The buttons, the safe one last. */
+  buttons: { label: string; act?: () => void }[];
+}
+
+interface AppState {
+  boot: Boot | null;
+  project: ProjectInfo | null;
+  recent: ProjectInfo[];
+  dark: boolean;
+  theme: Theme;
+  dock: Dock;
+  settings: boolean;
+  finder: boolean;
+  account: { version: string; model: string | undefined; providers: ProviderRow[] } | null;
+  /** True once the person has asked for setup, or has no model yet. */
+  setup: boolean;
+  message: string;
+  confirm: Confirm | null;
+}
+
+export const useApp = create<AppState>(() => ({
+  boot: null, project: null, recent: [], dark: true, theme: "system", dock: "files", settings: false, finder: false, account: null, setup: false, message: "", confirm: null,
+}));
+
+const set = useApp.setState;
+let clear: ReturnType<typeof setTimeout> | undefined;
+
+/** Shows one line at the bottom of the window for a while. */
+export function say(message: string) {
+  clearTimeout(clear);
+  set({ message });
+  clear = setTimeout(() => set({ message: "" }), Math.max(4000, message.length * 70));
+}
+
+/** Runs something the person asked for, and tells them when it does not work. */
+export async function attempt<T>(work: Promise<T>): Promise<T | undefined> {
+  try {
+    return await work;
+  } catch (e) {
+    say(errorText(e));
+    return undefined;
+  }
+}
+
+export const account = <K extends keyof AccountMethods>(method: K, params?: Params<AccountMethods, K>) =>
+  window.keyser.call("account", { method, params }) as Promise<Result<AccountMethods, K>>;
+
+export async function refreshAccount() {
+  const state = await attempt(account("state"));
+  if (state) set({ account: state, setup: useApp.getState().setup || !state.model });
+}
+
+/** Setup is over: chats that could not start for want of a model try again. */
+export async function finishSetup() {
+  await refreshAccount();
+  set({ setup: false });
+  useChats.getState().retry();
+}
+
+function show(dark: boolean) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  set({ dark });
+}
+
+function enter(project: ProjectInfo) {
+  set({ project, account: null, setup: false, settings: false, dock: "files" });
+  useChats.getState().reset();
+  usePanes.getState().reset();
+  useFiles.getState().reset();
+  restore(project.root);
+  void refreshAccount();
+}
+
+/** Leaving a project closes its chats and terminals, so unsaved files are asked about first. */
+function leaving(go: () => void) {
+  const unsaved = Object.keys(useFiles.getState().unsaved).length;
+  const working = Object.values(useChats.getState().chats).some((c) => c.talk.since !== null);
+  if (!unsaved && !working) return go();
+  set({ confirm: { title: "Open another folder?", detail: [unsaved ? "Changes that are not saved will be lost." : "", working ? "Keyser is still working here, and will stop." : ""].filter(Boolean).join(" "), buttons: [{ label: "Open it", act: go }, { label: "Stay here" }] } });
+}
+
+const pick = async () => {
+  const project = await attempt(window.keyser.call("pickFolder"));
+  if (project) enter(project);
+};
+
+export const pickFolder = () => leaving(() => void pick());
+
+export const openFolder = (root: string) => leaving(async () => {
+  const project = await attempt(window.keyser.call("openFolder", { root }));
+  if (project) enter(project);
+});
+
+export async function forgetFolder(root: string) {
+  const recent = await attempt(window.keyser.call("forgetFolder", { root }));
+  if (recent) set({ recent });
+}
+
+export async function setTheme(theme: Theme) {
+  set({ theme });
+  await attempt(window.keyser.call("setTheme", { theme }));
+}
+
+export const toggleDock = (dock: Exclude<Dock, null>) => set((s) => ({ dock: s.dock === dock ? null : dock }));
+
+export async function start() {
+  const boot = await window.keyser.call("boot");
+  show(boot.dark);
+  set({ boot, theme: boot.theme, recent: boot.recent });
+  document.documentElement.dataset.platform = boot.platform;
+  window.keyser.on("dark", ({ dark }) => show(dark));
+  window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
+  window.keyser.on("disk", ({ folders }) => useFiles.getState().changed(folders));
+  window.keyser.on("popup", ({ url }) => usePanes.getState().openBrowser(url));
+  window.addEventListener("focus", () => useFiles.getState().refresh());
+  watchLayout();
+  if (boot.project) enter(boot.project);
+}

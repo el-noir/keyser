@@ -1,0 +1,10 @@
+.start { background: var(--chat); display: grid; place-content: center; overflow: auto; }
+.start > div { width: min(420px, 86vw); }
+.start h1 { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; margin: 20px 0 5px; }
+.start p { color: var(--text-2); margin-bottom: 20px; }
+.start h2 { font-size: 13px; font-weight: 500; color: var(--text-3); margin: 32px 0 6px; }
+.recent { display: flex; align-items: center; border-radius: 6px; margin: 0 -10px; }
+.recent:hover { background: var(--hover); }
+.recent > button:first-child { flex: 1; min-width: 0; padding: 7px 10px; display: flex; gap: 10px; align-items: center; }
+.recent .icon-button { visibility: hidden; margin-right: 6px; }
+.recent:hover .icon-button, .recent:focus-within .icon-button { visibility: visible; }

@@ -5,11 +5,11 @@
   "type": "module",
   "workspaces": ["packages/*"],
   "scripts": {
-    "test": "bun test",
+    "test": "bun test packages tests",
     "test:e2e": "bun test tests",
     "typecheck": "tsc --noEmit",
     "budget": "bun scripts/line-budget.ts",
-    "check": "bun run typecheck && bun test && bun run budget"
+    "check": "bun run typecheck && bun run test && bun run budget"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

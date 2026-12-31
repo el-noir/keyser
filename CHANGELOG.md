@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A desktop app for Windows, macOS and Linux, in `apps/desktop`: chats in tabs, with files, an editor, terminals, a
+  browser, your changes and the history side by side. It uses the same keys, settings and conversations as the terminal.
+- `keyser serve`, which lets an app drive the agent over standard input and output.
+
 ## 0.4.0
 
 - Security testing: proof by callback, for flaws that never show in the response (blind injection, server-side

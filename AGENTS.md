@@ -10,6 +10,9 @@ These are instructions for coding agents, keyser included. People should read [C
 - `packages/web`, `packages/browser`, `packages/lsp`, `packages/mcp`, `packages/security`: one subsystem each.
 - `packages/tui`: the full-screen session (`session/`, `components/`, `setup/`, `style/`).
 - `packages/cli`: the `keyser` command. The only package that wires the others together.
+- `packages/protocol`: the types and line format between an app and `keyser serve`. Depends on nothing, not even Bun.
+- `apps/desktop`: the desktop app (Electron, React). A package of its own with its own `bun.lock`, not in the workspace.
+  It drives the agent only through `keyser serve`. Its rules and layout are in `apps/desktop/README.md`.
 - `profiles/`: model families and providers as JSON. `themes/`: theme colours. `assets/`: pictures for the docs.
 - `benchmarks/`: a separate Python project that measures agents. It has its own tests and its own contract with the CLI
   in `benchmarks/CONTRACT.md`. Do not change the `keyser run` flags or the trace files without updating both sides.

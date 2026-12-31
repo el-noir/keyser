@@ -1,0 +1,132 @@
+// The project's files: listing, reading, saving, and noticing changes made elsewhere.
+import { watch, type FSWatcher } from "node:fs";
+import { access, mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { dirname, extname, join } from "node:path";
+import type { Entry, FileContent } from "@shared/api.ts";
+import { git } from "./git.ts";
+import { inside, named } from "./paths.ts";
+
+const MAX_TEXT = 5 * 1024 * 1024;
+const MAX_PICTURE = 20 * 1024 * 1024;
+const MAX_NAMES = 20_000;
+const PICTURES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon", ".bmp": "image/bmp", ".avif": "image/avif" };
+/** Never shown in the tree. */
+const HIDDEN = new Set([".git", ".DS_Store", "Thumbs.db"]);
+/** Shown, but not searched for names when there is no git to ask. */
+const HEAVY = new Set(["node_modules", "dist", "build", "out", "target", "vendor", "__pycache__", ".venv", "venv", ".next", ".cache"]);
+
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+export async function list(root: string, folder: string): Promise<Entry[]> {
+  const full = await inside(root, folder);
+  const found = await readdir(full, { withFileTypes: true });
+  const entries = await Promise.all(found.filter((e) => !HIDDEN.has(e.name)).map(async (e): Promise<Entry> => {
+    const path = join(full, e.name);
+    const isFolder = e.isSymbolicLink() ? await stat(path).then((s) => s.isDirectory(), () => false) : e.isDirectory();
+    return { name: e.name, path: named(root, path), folder: isFolder };
+  }));
+  return entries.sort((a, b) => Number(b.folder) - Number(a.folder) || byName.compare(a.name, b.name));
+}
+
+export async function allFiles(root: string): Promise<string[]> {
+  const known = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  if (known.ok) return [...new Set(known.out.split("\0").filter(Boolean))].slice(0, MAX_NAMES);
+  const names: string[] = [];
+  const folders = [root];
+  while (folders.length && names.length < MAX_NAMES) {
+    const folder = folders.shift()!;
+    for (const e of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+      if (HIDDEN.has(e.name)) continue;
+      if (e.isDirectory()) {
+        if (!HEAVY.has(e.name)) folders.push(join(folder, e.name));
+      } else if (e.isFile()) names.push(named(root, join(folder, e.name)));
+    }
+  }
+  return names;
+}
+
+export async function read(root: string, path: string): Promise<FileContent> {
+  const full = await inside(root, path);
+  const info = await stat(full);
+  if (!info.isFile()) return { kind: "other", why: "This is not a file that can be opened." };
+  const picture = PICTURES[extname(path).toLowerCase()];
+  if (info.size > (picture ? MAX_PICTURE : MAX_TEXT)) return { kind: "other", why: `This file is ${Math.round(info.size / 1024 / 1024)} MB, too big to open here.` };
+  const bytes = await readFile(full);
+  if (picture) return { kind: "picture", url: `data:${picture};base64,${bytes.toString("base64")}` };
+  if (bytes.subarray(0, 8000).includes(0)) return { kind: "other", why: "This is not a text file, so there is nothing to show." };
+  return { kind: "text", text: bytes.toString("utf8"), stamp: info.mtimeMs };
+}
+
+export async function write(root: string, path: string, text: string, stamp?: number): Promise<number> {
+  const full = await inside(root, path);
+  if (stamp !== undefined) {
+    const now = await stat(full).then((s) => s.mtimeMs, () => undefined);
+    if (now !== undefined && now !== stamp) throw new Error(`${path} changed on disk since you opened it.`);
+  }
+  await writeFile(full, text);
+  return (await stat(full)).mtimeMs;
+}
+
+const exists = (path: string) => access(path).then(() => true, () => false);
+
+export async function create(root: string, path: string, folder: boolean): Promise<void> {
+  const full = await inside(root, path);
+  if (await exists(full)) throw new Error(`${path} already exists.`);
+  await mkdir(folder ? full : dirname(full), { recursive: true });
+  if (!folder) await writeFile(full, "", { flag: "wx" });
+}
+
+export async function move(root: string, from: string, to: string): Promise<void> {
+  const [a, b] = [await inside(root, from), await inside(root, to)];
+  // Changing only capitals is the same file on Windows and Mac, and is allowed.
+  if (a.toLowerCase() !== b.toLowerCase() && (await exists(b))) throw new Error(`${to} already exists.`);
+  await mkdir(dirname(b), { recursive: true });
+  await rename(a, b);
+}
+
+/** Watches only the folders on screen. Watching a whole project would mean every file in node_modules. */
+export class Watcher {
+  #open = new Map<string, FSWatcher>();
+  #changed = new Set<string>();
+  #timer: NodeJS.Timeout | undefined;
+
+  constructor(private root: string, private tell: (folders: string[]) => void) {}
+
+  async set(folders: string[]) {
+    for (const [folder, w] of this.#open) {
+      if (folders.includes(folder)) continue;
+      w.close();
+      this.#open.delete(folder);
+    }
+    for (const folder of folders) {
+      if (this.#open.has(folder)) continue;
+      try {
+        const w = watch(await inside(this.root, folder), () => this.#note(folder));
+        w.on("error", () => {
+          w.close();
+          this.#open.delete(folder);
+          this.#note(folder);
+        });
+        this.#open.set(folder, w);
+      } catch {
+        // The folder is gone, or the system has no watches left. The tree still refreshes when the window is used.
+      }
+    }
+  }
+
+  #note(folder: string) {
+    this.#changed.add(folder);
+    this.#timer ??= setTimeout(() => {
+      this.#timer = undefined;
+      const folders = [...this.#changed];
+      this.#changed.clear();
+      this.tell(folders);
+    }, 120);
+  }
+
+  close() {
+    clearTimeout(this.#timer);
+    for (const w of this.#open.values()) w.close();
+    this.#open.clear();
+  }
+}
