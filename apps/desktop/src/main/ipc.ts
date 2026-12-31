@@ -58,9 +58,9 @@ const handlers: Handlers = {
     return null;
   },
 
-  account: ({ method, params }, from) => project(from).account(method, params),
+  account: ({ method, params }, from) => from.account(method, params),
   command: async ({ do: what }, from) => {
-    const state = (await project(from).account("command", { do: what })) as CommandState;
+    const state = (await from.account("command", { do: what })) as CommandState;
     if (what !== "status") store.save({ command: what === "remove" ? "off" : app.getVersion() });
     return state;
   },

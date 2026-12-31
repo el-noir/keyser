@@ -7,6 +7,10 @@
 - The desktop app shows an Update button at the side and in Settings when a newer version is out. On Windows it runs the new installer, on Linux it replaces the AppImage, and on a Mac it downloads the disk image and opens it.
 - Installing the desktop app also gives you the `keyser` command in your terminal. On Windows the installer puts it on your PATH and removing the app takes it away again; on a Mac and Linux the app puts it in `~/.local/bin`. A `keyser` that is already there and as new is left alone.
 - When the app uses a Claude sign-in it found in Claude Code, it now says so, and you can sign in with a different account instead.
+- The desktop app's first start is a guided setup: connect a model, open a project, give it a first task. The model
+  now comes before the folder, what already works on your computer is listed first, the models most people use are
+  offered on top, and a model that fails its test message can be tried again or kept. The first task you pick is sent
+  for you.
 
 ## 0.6.0
 

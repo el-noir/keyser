@@ -41,9 +41,24 @@ The files are not signed with a paid certificate, so each system asks once befor
 Drag a pane's tab to move it, split the area or put panes together. Each project remembers what was open. Terminals are
 not brought back.
 
+## The first start
+
+The first time, the whole window walks you through three steps, listed down the left side. A finished step shows what
+you chose, and you can click it to change it.
+
+1. **Connect a model.** Keyser is the agent; the model that answers comes from an account you already have. What
+   already works on this computer is listed first, then plans you sign in to with your browser, then providers that
+   take an API key. After that you choose a model. The ones most people use for coding are on top, and Keyser sends
+   the one you pick a short test message so you know it answers. If the test fails you can try again, pick another, or
+   keep the model anyway.
+2. **Open a project.** A folder with your code, or an empty one to start something new.
+3. **Give it a first task.** Pick one of the suggestions to see Keyser work, or type your own.
+
+If Keyser in the terminal is already set up, none of this is asked: the app uses the same model and keys.
+
 ## Signing in
 
-The first screen, and **Settings > Model > Change**, let you pick who answers. You can paste an API key, or sign in with a
+The first start, and **Settings > Model > Change**, let you pick who answers. You can paste an API key, or sign in with a
 plan in your browser:
 
 - **ChatGPT plan**: the browser opens, you approve, and it finishes on its own.
