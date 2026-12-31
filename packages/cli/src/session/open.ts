@@ -28,7 +28,7 @@ import { loadMcpConfig, lspTrusted, skillDirs, trustLsp } from "../config/mcp.ts
 import type { TodoItem } from "@agent-harness/tools/todo.ts";
 import { sessionTools } from "./tools.ts";
 import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
-import { zeroUsage, type Message, type ToolCall, type ToolResult } from "@agent-harness/core/types.ts";
+import { zeroUsage, type Activity, type Message, type ToolCall, type ToolResult } from "@agent-harness/core/types.ts";
 import { CheckpointStore } from "@agent-harness/core/proof/checkpoint.ts";
 import { CompletionGate, type GateVerdict } from "@agent-harness/core/proof/gate.ts";
 import { loadSettings, type ApprovalMode } from "../config/settings.ts";
@@ -78,6 +78,8 @@ export interface SessionUi {
   onText: (delta: string) => void;
   onToolCall: (name: string, input: Record<string, unknown>) => void;
   onToolResult: (result: ToolResult) => void;
+  /** What the model is doing while there is nothing to show yet: waiting, reasoning, or writing a step. */
+  onActivity?: (activity: Activity) => void;
   /** Called when the proof check starts looking, and again with what it found. */
   onGate?: (verdict: GateVerdict | "checking") => void;
   /** Called when the earlier conversation is being summarised to make room, and again with how that went. */
@@ -525,15 +527,16 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         // Whole-folder snapshots where git is installed; otherwise the file tools' own checkpoints.
         ...(snapshots
           ? {
-              onStep: (step: { kind: "run" | "tools"; messages: number; label: string }) => {
+              onStep: async (step: { kind: "run" | "tools"; messages: number; label: string }) => {
                 const text = typed.get(step.label) ?? step.label;
-                const taken = snapshots.take({ kind: step.kind, label: text, ...(step.kind === "run" ? { messages: step.messages } : {}) });
+                const taken = await snapshots.takeLater({ kind: step.kind, label: text, ...(step.kind === "run" ? { messages: step.messages } : {}) });
                 if (taken && step.kind === "run") sentAt.set(taken, text);
               },
             }
           : checkpointsFor ? { checkpoints: new CheckpointStore(join(homeDir(), "checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
         // The hooks are looked up on each call, so an interface can take them over after the agent exists.
         onText: (delta) => ui.onText(delta),
+        onActivity: (activity) => ui.onActivity?.(activity),
         onToolCall: (name, input) => {
           // In an engagement, everything the agent does is on the record, not only what reached the network.
           if (!["read", "search", "todo", "ask", "lsp"].includes(name)) evidence?.add("action", { tool: name, input });
@@ -651,6 +654,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     receipt: () => {
       if (session.ownRules) return undefined;
       const start = store?.latest("run");
+      // No step that could change the folder was taken since the message, so there is nothing to prove or to read.
+      if (start && !store!.broken && store!.list().at(-1) === start) return undefined;
       let files: Receipt["files"] | undefined;
       try {
         files = start && !store!.broken ? store!.changes(start) : undefined;

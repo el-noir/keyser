@@ -70,9 +70,17 @@ async function session(name: string, flags: string[]): Promise<void> {
   mark(`start to ready (${ready.state.safety})`);
   const turn = async (what: string, steps: Parameters<typeof task>[1]) => {
     const before = d.model.requests.length;
+    const seen = a.events.length;
+    const sent = performance.now();
     await a.call("send", { text: task(what, steps) });
+    // The first thing a person sees of the answer: its first words, or the first step it takes.
+    let first = 0;
+    while (!first) {
+      if (a.events.slice(seen).some((e) => e.type === "delta" || (e.type === "item" && e.item.kind === "step"))) first = performance.now() - sent;
+      else await Bun.sleep(2);
+    }
     await a.next("idle");
-    mark(`${what} (${d.model.requests.length - before} model calls)`);
+    mark(`${what} (${d.model.requests.length - before} model calls, first sign after ${first.toFixed(0)} ms)`);
   };
   const echo = (n: number) => ({ name: "bash", input: { command: `echo ${n}` } });
   await turn("first message, answer only", ["Hi."]);

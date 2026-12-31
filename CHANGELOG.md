@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Faster, most of all on Windows. Without ripgrep installed, a search of the project now asks git for the files and
+  reads several at a time, which leaves ignored folders such as build output alone. The folder is recorded for undo
+  while the model is already being asked, not before, and a folder that has not changed is not recorded twice. A
+  message that changes nothing no longer builds a receipt.
+- The desktop app says what is going on while there is nothing to show yet: waiting for the model, thinking, or
+  writing a file or a command.
+- Claude Opus 5.5 and 5.6 and Claude Sonnet 5.6 run at their own default effort, medium, when you have chosen none.
+  Before, Keyser asked for high. Choose another with `keyser effort`, `/effort` or the app's effort menu.
+- The finish check no longer sends the agent back over an edit to documentation alone, where nothing can be run.
+- `bun scripts/measure-latency.ts` shows what Keyser itself adds to each step, and where the time went in a past
+  session.
+
 ## 0.6.0
 
 - The desktop app can sign in with a ChatGPT or Claude plan, not only with an API key. The first screen and

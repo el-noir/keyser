@@ -76,3 +76,22 @@ test("points survive reopening, and newer ones are dropped by a restore", () => 
   store.forgetConversation();
   expect(store.list()[0]!.messages).toBeUndefined();
 });
+
+test("a record taken in the background is the same record, and an unchanged folder is not stored twice", async () => {
+  const cwd = tmp();
+  const store = SnapshotStore.open(join(tmp(), "s"), cwd)!;
+  writeFileSync(join(cwd, "a.txt"), "one\n");
+  // Asked for together, taken in order.
+  const [start, again] = await Promise.all([store.takeLater({ kind: "run", label: "first", messages: 0 }), store.takeLater({ kind: "tools", label: "write a.txt" })]);
+  expect([start!.id, again!.id]).toEqual([1, 2]);
+  expect(again!.commit).toBe(start!.commit);
+
+  writeFileSync(join(cwd, "a.txt"), "two\n");
+  const later = (await store.takeLater({ kind: "tools", label: "run something" }))!;
+  expect(later.commit).not.toBe(start!.commit);
+  expect(store.changes(start!, later)).toEqual([{ path: "a.txt", status: "changed", added: 1, removed: 1 }]);
+  store.restore(start!);
+  expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("one\n");
+  // After going back the folder is as it was at the start, and a new record of it says so.
+  expect(store.changes(start!, store.take({ kind: "run", label: "next" })!)).toEqual([]);
+});

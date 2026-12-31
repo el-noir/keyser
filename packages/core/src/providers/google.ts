@@ -1,6 +1,6 @@
 // Google Gemini generateContent over fetch (streaming).
 import type { Profile } from "../model/profile.ts";
-import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
+import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
 import { streamSse } from "./http.ts";
 
 type Part = Record<string, unknown>;
@@ -63,7 +63,7 @@ interface Chunk {
 export class GoogleProvider implements Provider {
   constructor(private model: string, private profile: Profile, private opts: { baseUrl: string; apiKey?: string; backoffMs?: number }) {}
 
-  async complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse> {
+  async complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
     const parts: Part[] = [];
     let finish: string | undefined;
     let model = this.model;
@@ -96,6 +96,7 @@ export class GoogleProvider implements Provider {
           if (plain(part) && plain(last)) last!.text = String(last!.text) + String(part.text);
           else parts.push({ ...part });
           if (typeof part.text === "string" && !part.thought) opts.onText?.(part.text);
+          else if (part.thought) opts.onActivity?.({ kind: "thinking" });
         }
         if (cand.finishReason) finish = cand.finishReason;
       },

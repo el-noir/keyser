@@ -56,6 +56,8 @@ export function onlyLooks(command: string): boolean {
   return command.split(/&&|\|\||[;|\n]/).map((part) => part.trim()).filter(Boolean).every((part) => LOOKING.test(part));
 }
 
+/** Files that are read by people and not run: notes and documentation. */
+const PROSE = /\.(md|mdx|markdown|rst|adoc)$|(^|[\\/])(LICENSE|NOTICE|AUTHORS|CHANGELOG)$/i;
 const CHECK_OUTPUT_CAP = 6000;
 
 /** Added to a task that is to be proved test-first, so the model works in that order from the start. */
@@ -116,7 +118,8 @@ export class CompletionGate {
   observe(call: ToolCall, result: ToolResult): void {
     if (call.name === "write" || call.name === "edit") {
       if (result.isError) return;
-      this.unverified.add(String(call.input.path));
+      // Nothing can be run to show that prose is right, so sending the model back over it only costs a round.
+      if (!PROSE.test(String(call.input.path))) this.unverified.add(String(call.input.path));
       this.dirty = true;
       this.changedThisRun = true;
       for (const command of this.reds.keys()) this.reds.set(command, true);
