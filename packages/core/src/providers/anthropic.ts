@@ -1,7 +1,7 @@
 // Anthropic Messages API through the official SDK. The SDK owns retries, credentials and stream assembly.
 import Anthropic from "@anthropic-ai/sdk";
 import type { Profile } from "../model/profile.ts";
-import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall } from "../types.ts";
+import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall } from "../types.ts";
 
 type Block = Record<string, unknown> & { type: string };
 type WireMessage = { role: "user" | "assistant"; content: Block[] };
@@ -96,7 +96,7 @@ export class AnthropicProvider implements Provider {
     });
   }
 
-  async complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse> {
+  async complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
     const body = buildAnthropicBody(this.model, this.profile, req);
     if (this.isOAuth) {
       body.betas = [OAUTH_BETA, ...((body.betas as string[]) ?? [])];
@@ -107,15 +107,23 @@ export class AnthropicProvider implements Provider {
     const useBeta = Array.isArray(body.betas);
     try {
       // The body is built as plain data from the profile, so it is cast at this one boundary.
-      const onText = opts.onText;
+      const { onText, onActivity } = opts;
+      // A block is announced when it starts, long before a thought ends or a file's contents have all arrived.
+      const started = (event: { type: string; content_block?: { type: string; name?: string } }) => {
+        if (event.type !== "content_block_start" || !event.content_block) return;
+        if (event.content_block.type === "thinking") onActivity?.({ kind: "thinking" });
+        else if (event.content_block.type === "tool_use") onActivity?.({ kind: "tool", name: String(event.content_block.name) });
+      };
       let finalMessage: Promise<unknown>;
       if (useBeta) {
         const stream = this.client.beta.messages.stream(body as never, { signal: opts.signal });
         if (onText) stream.on("text", (delta) => onText(delta));
+        if (onActivity) stream.on("streamEvent", started);
         finalMessage = stream.finalMessage();
       } else {
         const stream = this.client.messages.stream(body as never, { signal: opts.signal });
         if (onText) stream.on("text", (delta) => onText(delta));
+        if (onActivity) stream.on("streamEvent", started);
         finalMessage = stream.finalMessage();
       }
       const final = (await finalMessage) as {

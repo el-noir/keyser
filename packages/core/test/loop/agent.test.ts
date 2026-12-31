@@ -274,3 +274,37 @@ test("onStep reports each message and each step that can change something, and r
   expect(agent.rewindTo(0)).toBe(true);
   expect(agent.messages).toHaveLength(0);
 });
+
+test("the model is asked while the folder is still being recorded, and no tool runs before the record is done", async () => {
+  const cwd = tmp();
+  const order: string[] = [];
+  let recorded!: () => void;
+  const record = new Promise<void>((resolve) => (recorded = resolve));
+  const provider = new ScriptedProvider([{ calls: [{ name: "write", input: { path: "a.txt", content: "x" } }] }, { text: "done" }], (turn) => {
+    order.push(`model ${turn}`);
+    // The first answer is back before the record is. The write must wait for it.
+    if (turn === 1) setTimeout(() => (order.push("recorded"), recorded()), 30);
+  });
+  const p = profile();
+  const agent = new Agent({
+    provider, profile: p, model: "t/x", system: "S", tools: toolsFor(p), cwd, spillDir: join(cwd, ".spill"),
+    onStep: (s) => (s.kind === "run" ? record : void order.push("tools")),
+    onToolResult: () => order.push(existsSync(join(cwd, "a.txt")) ? "written" : "missing"),
+  });
+  expect((await agent.run("write it")).status).toBe("done");
+  expect(order).toEqual(["model 1", "recorded", "tools", "written", "model 2"]);
+});
+
+test("a message typed after the answer, while the folder is still being recorded, is answered in the same run", async () => {
+  const cwd = tmp();
+  let recorded!: () => void;
+  const record = new Promise<void>((resolve) => (recorded = resolve));
+  const p = profile();
+  const provider = new ScriptedProvider([{ text: "one" }, { text: "two" }], (turn) => {
+    if (turn === 1) setTimeout(() => (agent.steer("and again"), recorded()), 30);
+  });
+  const agent: Agent = new Agent({ provider, profile: p, model: "t/x", system: "S", tools: toolsFor(p), cwd, spillDir: join(cwd, ".spill"), onStep: (s) => (s.kind === "run" ? record : undefined) });
+  expect((await agent.run("hello")).status).toBe("done");
+  expect(provider.requests).toHaveLength(2);
+  expect(provider.requests[1]!.messages.at(-1)).toMatchObject({ role: "user", text: "and again" });
+});

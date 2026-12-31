@@ -1,6 +1,6 @@
 // OpenAI Responses API over fetch. Used with an API key, or with a ChatGPT sign-in where the user's plan pays.
 import type { Profile } from "../model/profile.ts";
-import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
+import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
 import { streamSse } from "./http.ts";
 
 type Item = Record<string, unknown>;
@@ -73,7 +73,7 @@ interface ResponseObject {
 export class ResponsesProvider implements Provider {
   constructor(private model: string, private profile: Profile, private opts: ResponsesOptions) {}
 
-  async complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse> {
+  async complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
     const token = typeof this.opts.token === "function" ? await this.opts.token() : this.opts.token;
     let final: ResponseObject | undefined;
     let kind = "";
@@ -88,8 +88,10 @@ export class ResponsesProvider implements Provider {
           noRetry: this.opts.planUsage ? [429] : undefined,
         },
         (data) => {
-          const ev = data as { type?: string; delta?: string; response?: ResponseObject; code?: string; message?: string };
+          const ev = data as { type?: string; delta?: string; response?: ResponseObject; code?: string; message?: string; item?: { type?: string; name?: string } };
           if (ev.type === "response.output_text.delta" && ev.delta) opts.onText?.(ev.delta);
+          else if (ev.type === "response.output_item.added" && ev.item?.type === "reasoning") opts.onActivity?.({ kind: "thinking" });
+          else if (ev.type === "response.output_item.added" && ev.item?.type === "function_call" && ev.item.name) opts.onActivity?.({ kind: "tool", name: ev.item.name });
           else if (ev.type === "response.completed" || ev.type === "response.incomplete" || ev.type === "response.failed") {
             final = ev.response;
             kind = ev.type;

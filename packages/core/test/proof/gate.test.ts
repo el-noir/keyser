@@ -137,3 +137,14 @@ describe("fail first", () => {
     expect(off.seen).toEqual([]);
   });
 });
+
+test("an edit to documentation alone does not send the model back: nothing can be run to prove prose", async () => {
+  const t = make([{ calls: [{ name: "write", input: { path: "docs/NOTES.md", content: "new" } }] }, { text: "done" }]);
+  const r = await t.agent.run("fix the wording");
+  expect(t.provider.requests).toHaveLength(2);
+  expect(r.unverified).toBeUndefined();
+  // Code changed in the same run is still held to the rule.
+  const both = make([{ calls: [{ name: "write", input: { path: "README.md", content: "new" } }, edit] }, { text: "done" }, { text: "Unverified." }]);
+  await both.agent.run("change both");
+  expect(both.provider.requests).toHaveLength(3);
+});

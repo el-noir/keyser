@@ -40,6 +40,9 @@ test("a change is asked about, made, shown with its receipt, and taken back", as
   expect(text("price.js")).toContain("p * q");
   expect(a.events.some((e) => e.type === "step" && e.step.state === "ok" && e.step.path === "price.js")).toBe(true);
   expect(a.items().find((i) => i.kind === "receipt")).toMatchObject({ receipt: { files: [{ path: "price.js", status: "changed" }] } });
+  // The app is told what is going on before there is anything to show, so it never sits silent.
+  const doing = a.events.flatMap((e) => (e.type === "activity" ? [e.text] : []));
+  expect(doing.slice(0, 2)).toEqual(["Waiting for the model", "Writing a change"]);
 
   const undone = await a.call<{ lines: string[] }>("undo");
   expect(undone.lines.join()).toContain("price.js");

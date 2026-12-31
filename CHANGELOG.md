@@ -7,6 +7,17 @@
 - The desktop app shows an Update button at the side and in Settings when a newer version is out. On Windows it runs the new installer, on Linux it replaces the AppImage, and on a Mac it downloads the disk image and opens it.
 - Installing the desktop app also gives you the `keyser` command in your terminal. On Windows the installer puts it on your PATH and removing the app takes it away again; on a Mac and Linux the app puts it in `~/.local/bin`. A `keyser` that is already there and as new is left alone.
 - When the app uses a Claude sign-in it found in Claude Code, it now says so, and you can sign in with a different account instead.
+- Faster, most of all on Windows. Without ripgrep installed, a search of the project now asks git for the files and
+  reads several at a time, which leaves ignored folders such as build output alone. The folder is recorded for undo
+  while the model is already being asked, not before, and a folder that has not changed is not recorded twice. A
+  message that changes nothing no longer builds a receipt.
+- The desktop app says what is going on while there is nothing to show yet: waiting for the model, thinking, or
+  writing a file or a command.
+- Claude Opus 5.5 and 5.6 and Claude Sonnet 5.6 run at their own default effort, medium, when you have chosen none.
+  Before, Keyser asked for high. Choose another with `keyser effort`, `/effort` or the app's effort menu.
+- The finish check no longer sends the agent back over an edit to documentation alone, where nothing can be run.
+- `bun scripts/measure-latency.ts` shows what Keyser itself adds to each step, and where the time went in a past
+  session.
 - The desktop app's first start is a guided setup: connect a model, open a project, give it a first task. The model
   now comes before the folder, what already works on your computer is listed first, the models most people use are
   offered on top, and a model that fails its test message can be tried again or kept. The first task you pick is sent

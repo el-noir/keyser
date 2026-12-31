@@ -93,7 +93,8 @@ keeps working, up to three times. The session shows a line each time that happen
 the reply carries an "Unverified" warning.
 
 Without a command, a lighter rule is on by default: the agent is sent back once if it changed files and then ran
-nothing, or if its last command failed. `--no-gate` turns the check off for one run, and `keyser config set gate off`
+nothing, or if its last command failed. An edit to documentation alone (`.md`, `.rst`, `.adoc`) does not count:
+nothing can be run to prove prose. `--no-gate` turns the check off for one run, and `keyser config set gate off`
 turns it off until you set it back to `on`.
 
 ## Long sessions

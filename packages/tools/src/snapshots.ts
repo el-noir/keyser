@@ -1,7 +1,7 @@
 // Snapshots: the whole project folder is recorded before each step that can change it, so anything the agent did,
 // with its file tools or with a command, can be put back. The record is a git repository of keyser's own, kept outside
 // the project. It never reads the project's git settings, so nothing in the folder can make it run a program.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -62,13 +62,38 @@ export class SnapshotStore {
     }
   }
 
+  /** Our own settings only: no monitors, hooks, filters or line-ending changes, and no cleanup that could drop a snapshot. */
+  private argv(args: string[]): string[] {
+    return ["--git-dir", this.gitDir, "--work-tree", this.cwd, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "gc.auto=0", "-c", "core.quotepath=false", "-c", "user.name=keyser", "-c", "user.email=keyser@localhost", "-c", "commit.gpgsign=false", ...args];
+  }
+
+  private env() {
+    return { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: this.globalConfig, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+  }
+
   private git(args: string[], timeout: number, input?: string) {
-    return spawnSync(
-      "git",
-      // Our own settings only: no monitors, hooks, filters or line-ending changes, and no cleanup that could drop a snapshot.
-      ["--git-dir", this.gitDir, "--work-tree", this.cwd, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "gc.auto=0", "-c", "core.quotepath=false", "-c", "user.name=keyser", "-c", "user.email=keyser@localhost", "-c", "commit.gpgsign=false", ...args],
-      { cwd: this.cwd, encoding: "utf8", timeout, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...(input === undefined ? {} : { input }), env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: this.globalConfig, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } },
-    );
+    return spawnSync("git", this.argv(args), { cwd: this.cwd, encoding: "utf8", timeout, windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...(input === undefined ? {} : { input }), env: this.env() });
+  }
+
+  /** The same command without holding the program still, so a model call can be on its way meanwhile. */
+  private run(args: string[], timeout = LATER_MS): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const child = spawn("git", this.argv(args), { cwd: this.cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: this.env() });
+      let out = "";
+      let err = "";
+      const timer = setTimeout(() => child.kill(), timeout);
+      child.stdout.setEncoding("utf8").on("data", (text: string) => (out += text));
+      child.stderr.setEncoding("utf8").on("data", (text: string) => (err += text));
+      child.on("error", (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolve(out);
+        else reject(new Error(err.trim().split("\n")[0] || `git ${args[0]} ${code === null ? "took too long" : "failed"}`));
+      });
+    });
   }
 
   private must(args: string[], timeout = LATER_MS): string {
@@ -85,23 +110,62 @@ export class SnapshotStore {
     return [...this.points];
   }
 
+  /** The folder's state at the newest record, so a folder that has not changed since is not recorded twice. */
+  private newest: { tree: string; commit: string } | undefined;
+
+  private add(point: { kind: Snapshot["kind"]; label: string; messages?: number }, commit: string): Snapshot {
+    const snapshot: Snapshot = { id: (this.points.at(-1)?.id ?? 0) + 1, kind: point.kind, label: point.label.trim().split("\n")[0]!.slice(0, 120), time: new Date().toISOString(), commit, ...(point.messages === undefined ? {} : { messages: point.messages }) };
+    this.points.push(snapshot);
+    this.save();
+    return snapshot;
+  }
+
+  private stop(e: unknown): undefined {
+    this.broken = `Snapshots are off for this session: ${e instanceof Error ? e.message : String(e)}. /undo covers file edits only.`;
+    return undefined;
+  }
+
   /** Records the folder as it is now. Returns undefined, and stops for the session, if the folder is too large or git fails. */
   take(point: { kind: Snapshot["kind"]; label: string; messages?: number }): Snapshot | undefined {
     if (this.broken) return undefined;
     try {
       this.must(["add", "-A", "--", "."], this.points.length ? LATER_MS : FIRST_MS);
       const tree = this.must(["write-tree"]).trim();
-      const commit = this.must(["commit-tree", tree, "-m", point.kind]).trim();
-      const id = (this.points.at(-1)?.id ?? 0) + 1;
-      this.must(["update-ref", `refs/keyser/${id}`, commit]);
-      const snapshot: Snapshot = { id, kind: point.kind, label: point.label.trim().split("\n")[0]!.slice(0, 120), time: new Date().toISOString(), commit, ...(point.messages === undefined ? {} : { messages: point.messages }) };
-      this.points.push(snapshot);
-      this.save();
-      return snapshot;
+      if (this.newest?.tree !== tree) {
+        const commit = this.must(["commit-tree", tree, "-m", point.kind]).trim();
+        this.must(["update-ref", `refs/keyser/${(this.points.at(-1)?.id ?? 0) + 1}`, commit]);
+        this.newest = { tree, commit };
+      }
+      return this.add(point, this.newest.commit);
     } catch (e) {
-      this.broken = `Snapshots are off for this session: ${e instanceof Error ? e.message : String(e)}. /undo covers file edits only.`;
-      return undefined;
+      return this.stop(e);
     }
+  }
+
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /**
+   * The same record, taken while the program carries on. Records are taken one after the other, in the order asked.
+   * Nothing may change the folder until the promise settles.
+   */
+  takeLater(point: { kind: Snapshot["kind"]; label: string; messages?: number }): Promise<Snapshot | undefined> {
+    const taken = this.queue.then(async () => {
+      if (this.broken) return undefined;
+      try {
+        await this.run(["add", "-A", "--", "."], this.points.length ? LATER_MS : FIRST_MS);
+        const tree = (await this.run(["write-tree"])).trim();
+        if (this.newest?.tree !== tree) {
+          const commit = (await this.run(["commit-tree", tree, "-m", point.kind])).trim();
+          await this.run(["update-ref", `refs/keyser/${(this.points.at(-1)?.id ?? 0) + 1}`, commit]);
+          this.newest = { tree, commit };
+        }
+        return this.add(point, this.newest.commit);
+      } catch (e) {
+        return this.stop(e);
+      }
+    });
+    this.queue = taken;
+    return taken;
   }
 
   /** What differs between two recorded states, or between one and the folder as it is now. */

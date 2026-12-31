@@ -22,6 +22,9 @@ const TITLES: Record<AskView["kind"], string> = {
   question: "Keyser has a question",
 };
 
+/** What is on its way while the model is still writing a step that changes something. */
+const WRITING: Record<string, string> = { write: "Writing a file", edit: "Writing a change", bash: "Writing a command" };
+
 /** The heart of a receipt. Only what keyser saw for itself, never what the model said. */
 export function shortReceipt(r: Receipt): ReceiptView["short"] {
   const named = (command: string) => (command.length > 60 ? "The test" : command.replace(/\s+/g, " "));
@@ -113,7 +116,10 @@ function start(session: Session, version: string): Promise<number> {
       emit({ type: "ask", ask: { id, ...view } });
     });
 
+  // Said once each: a provider may report the same thing with every piece of a long thought.
+  let doing = "";
   session.ui.onText = (delta) => {
+    doing = "";
     // Two answers with nothing shown between them, as after a note from the person, are two paragraphs and not one.
     const at = session.agent.messages.length;
     if (textAt >= 0 && at !== textAt) pending += "\n\n";
@@ -121,7 +127,14 @@ function start(session: Session, version: string): Promise<number> {
     pending += delta;
     timer ??= setTimeout(flush, 30);
   };
+  session.ui.onActivity = (activity) => {
+    const text = activity.kind === "waiting" ? "Waiting for the model" : activity.kind === "thinking" ? "Thinking" : (WRITING[activity.name] ?? "Preparing the next step");
+    if (text === doing) return;
+    doing = text;
+    emit({ type: "activity", text });
+  };
   session.ui.onToolCall = (name, input) => {
+    doing = "";
     const step = stepFor(++count, name, input);
     steps.push(step);
     item({ kind: "step", step });

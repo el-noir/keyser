@@ -62,6 +62,13 @@ export const test = base.extend<{ desk: Desk }>({
         const app = await _electron.launch({ args: [...args, ...(process.getuid?.() === 0 || (process.env.CI && !PACKAGED) ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
         apps.push(app);
         const page = await app.firstWindow();
+        // An answer can be on the screen a moment before its turn is over. A person who closes the window in that
+        // moment is asked first, so a test that closes it waits for the turn to end, as long as one is ending.
+        const close = app.close.bind(app);
+        app.close = async () => {
+          await page.getByRole("button", { name: "Stop" }).waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          return close();
+        };
         page.on("pageerror", (e) => console.log("page error:", e.message));
         page.on("console", (m) => m.type() === "error" && console.log("console:", m.text()));
         return { app, page };

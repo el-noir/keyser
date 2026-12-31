@@ -93,8 +93,18 @@ export interface ModelResponse {
   detail?: string;
 }
 
+/** What the model is doing before there is anything to show: reasoning, or writing a tool call that has not arrived yet. */
+export type Activity = { kind: "waiting" } | { kind: "thinking" } | { kind: "tool"; name: string };
+
+export interface CompleteOptions {
+  signal?: AbortSignal;
+  onText?: (delta: string) => void;
+  /** Called as the reply takes shape, so a screen need not sit silent through a long thought or a large file. */
+  onActivity?: (activity: Activity) => void;
+}
+
 export interface Provider {
-  complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse>;
+  complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse>;
 }
 
 /** A provider failure that will not get better by retrying the same request. */
