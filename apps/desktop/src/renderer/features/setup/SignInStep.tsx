@@ -31,7 +31,7 @@ export function FoundStep({ provider, onContinue, onOther, onBack }: { provider:
       <p>{provider.borrowedFrom} on this computer is signed in to a Claude plan, and Keyser can use that sign-in. Nothing opens in your browser. You can also sign in with another account, which Keyser then uses instead.</p>
       <div className="choices" onKeyDown={arrows}>
         <button className="choice" autoFocus onClick={onContinue}><span>Continue with the {provider.borrowedFrom} sign-in</span></button>
-        <button className="choice" onClick={onOther}><span>Sign in with a different account</span><span className="dim">opens your browser</span></button>
+        <button className="choice" onClick={onOther}><span>Sign in with a different account</span><span className="dim hint">opens your browser</span></button>
       </div>
       <div className="foot"><button className="button" onClick={onBack}>Back</button></div>
     </>
