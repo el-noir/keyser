@@ -3,6 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
+import { badgeHtml } from "./badge.ts";
 import { readTrace, type Receipt, type TraceEvent } from "./receipt.ts";
 
 /** Things that look like credentials, blanked before the page is written. Best effort: read the page before sharing it. */
@@ -114,6 +115,7 @@ button:hover{border-color:var(--accent)}input[type=range]{flex:1;accent-color:va
 main{max-width:920px;margin:0 auto;padding:18px 20px 80px}
 .receipt{border:1px solid var(--line);border-left:4px solid var(--ok);background:var(--panel);border-radius:10px;padding:12px 16px;margin-bottom:18px;white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
 .receipt.bad{border-left-color:var(--warn)}
+#badge{margin:-8px 0 18px}
 .step{border:1px solid var(--line);background:var(--panel);border-radius:10px;margin:10px 0;overflow:hidden}
 .step.hidden{display:none}.step.now{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .head{display:flex;gap:10px;align-items:baseline;padding:8px 14px;cursor:pointer}
@@ -126,13 +128,14 @@ pre.out{color:var(--dim)}.user pre,.agent pre{font:inherit;max-height:none}
 </style></head><body>
 <header><h1>__TITLE__</h1><div class="meta">__META__</div>
 <div class="bar"><button id="play">▶ Play</button><button id="prev">←</button><button id="next">→</button><input id="scrub" type="range" min="0" value="0"><span id="pos"></span></div></header>
-<main><div id="receipt"></div><div id="steps"></div></main>
+<main><div id="receipt"></div><div id="badge"></div><div id="steps"></div></main>
 <footer>Keys: space plays, ← → step. Things that looked like passwords or keys were hidden; read it through before you share it.</footer>
 <script>
 const DATA=__DATA__;
 const steps=DATA.steps,box=document.getElementById("steps"),scrub=document.getElementById("scrub"),pos=document.getElementById("pos");
 const clock=ms=>{const s=Math.round(ms/1000);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
 if(DATA.receipt){const r=document.getElementById("receipt");r.className="receipt"+(DATA.receiptOk?"":" bad");r.textContent=DATA.receipt}
+if(DATA.badge){document.getElementById("badge").innerHTML=DATA.badge}
 const els=steps.map((s,i)=>{const d=document.createElement("div");d.className="step "+s.kind+(s.failed?" failed":"")+(s.kind==="tool"?" closed":"");
 const h=document.createElement("div");h.className="head";
 for(const [c,t] of [["tag",s.kind==="tool"?"did":s.kind],["title",s.title+(s.kind==="tool"&&s.body?": "+s.body.split("\\n")[0].slice(0,120):"")],["time",clock(s.at)]]){const e=document.createElement("span");e.className=c;e.textContent=t;h.appendChild(e)}
@@ -160,7 +163,7 @@ export function replayHtml(events: TraceEvent[], receipt?: { text: string; resul
   const first = steps.find((s) => s.kind === "user")?.body?.split("\n")[0]?.slice(0, 80) ?? "Session";
   const end = events.findLast((e) => e.type === "end");
   const meta = [String(session?.model ?? ""), events[0]?.t.slice(0, 16).replace("T", " ") + " UTC", `${steps.length} steps`, typeof end?.cost_usd === "number" ? `$${end.cost_usd.toFixed(4)}` : ""].filter(Boolean).join(" · ");
-  const data = JSON.stringify({ steps, ...(receipt ? { receipt: redact(receipt.text), receiptOk: receipt.result !== "unverified" } : {}) }).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, " ");
+  const data = JSON.stringify({ steps, ...(receipt ? { receipt: redact(receipt.text), receiptOk: receipt.result !== "unverified", badge: badgeHtml(receipt.result) } : {}) }).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, " ");
   return PAGE.replaceAll("__TITLE__", () => escapeHtml(`Session replay: ${redact(first)}`)).replace("__META__", () => escapeHtml(meta)).replace("__DATA__", () => data);
 }
 

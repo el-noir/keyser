@@ -12,9 +12,11 @@ Start working:
   keyser run --prompt-file <path> The same from a file; never asks, never reads stdin
   keyser fix "the bug"            Fix a bug test-first: a test must fail before the change and pass after it
   keyser best "the task" -n 3     Try it several ways side by side and keep the attempt that proves itself
+  keyser overnight tasks.md       Work through a list of tasks with nobody watching, and leave a report with proof
 
 Proof and history:
   keyser receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
+                                  (--md ends with a "Proved by Keyser" badge when it is proved; --no-badge leaves it out)
   keyser replay [-o file.html]    Save the last session here as one web page that plays it back, to share
 
 Security testing, for systems you have permission to test:
@@ -62,9 +64,9 @@ Options:
   --allow-net                 Let sandboxed commands use the network
   --allow-write <dir>         Also let the agent write here (repeatable)
   --check <command>           The agent may only finish once this passes, such as "bun test"
-  --gate                      Without a check command: send the agent back if it changed files and proved nothing
   --fail-first                Only accept work once a command failed before the change and passed after it
-  --no-gate                   Turn the check off for this run
+  --no-gate                   Turn the finish check off for this run. It is on by default: the agent is sent
+                              back if it changed files and then proved nothing
   --no-scope                  Ignore this folder's security engagement for this run
   --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto

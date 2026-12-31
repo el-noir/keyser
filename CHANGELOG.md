@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The finish check is on by default. When the agent changes files and then runs nothing, or its last command
+  failed, it is sent back once before it may call the work done. A `check` command still replaces the built-in
+  rule, `--no-gate` turns it off for one run, and `keyser config set gate off` turns it off for good.
+- `keyser overnight tasks.md` works through a list of tasks with nobody watching. A task that fails is put back
+  and tried again, a provider's limit is waited out, a task that hangs is stopped, and the budget for the night
+  is kept. After a restart, `keyser overnight` carries on where it stopped. A step your permission setting would
+  ask about is refused, not taken. The report has a receipt for each finished task.
+- Shared receipts carry a badge: `keyser receipt --md` and the replay page show "Proved by Keyser" for work
+  proved test-first and "Checked by Keyser" for work that passed a check. Unproved work gets none.
 - The repository is laid out in more, smaller parts: web, browser, language servers, MCP and security testing are
   packages of their own; model profiles, themes and pictures are folders at the root (`profiles/`, `themes/`,
   `assets/`); the docs are grouped into guides, reference and architecture. Nothing changes for users.

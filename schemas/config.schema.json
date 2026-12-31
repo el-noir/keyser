@@ -33,6 +33,7 @@
       "description": "A command that must pass before the agent may call its work done. Ignored in a project file.",
       "examples": ["bun test", "npm test", "cargo test"]
     },
+    "gate": { "enum": ["on", "off"], "description": "The finish check: the agent is sent back if it changed files and then proved nothing. On unless set to off. A project file may only set on." },
     "web": { "enum": ["on", "off"], "description": "Whether the agent may search the web and read web pages. On unless set to off." },
     "lsp": { "enum": ["on", "off"], "description": "Whether language servers may be started for type errors after edits. A project file may only set off." },
     "animations": { "enum": ["on", "off"], "description": "Whether the interface moves. On unless set to off." },

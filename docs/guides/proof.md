@@ -76,6 +76,19 @@ or `/replay [file]` in a session. The page is one file with no outside links: it
 with each command, its output and the receipt. Text that looks like a key or a password is hidden when the page is
 written. Read it through before you share it, because a pattern check cannot know every secret.
 
+## The badge
+
+`keyser receipt --md` ends with a badge when the work was proved, and the replay page shows the same badge:
+
+| Receipt | Badge |
+| --- | --- |
+| `PROVED, test first` | ![Proved by Keyser](../../assets/badges/proved.svg) |
+| `CHECKED` | ![Checked by Keyser](../../assets/badges/checked.svg) |
+| `NOT PROVED` | none |
+
+It links to Keyser. The badge is a picture anyone could paste, so it proves nothing by itself: the receipt under
+it is the proof, and the replay shows every step behind the receipt. `--no-badge` leaves it out.
+
 ## Try it several ways
 
 ```sh

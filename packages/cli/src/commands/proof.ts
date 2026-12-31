@@ -19,7 +19,7 @@ export function writeReplay(traceDir: string, file: string): string {
 const NONE = "No session has been recorded for this folder yet. Run a task here first.";
 
 export async function receipt(args: string[]): Promise<number> {
-  const { values } = parseArgs({ args, options: { md: { type: "boolean", default: false }, json: { type: "boolean", default: false }, cwd: { type: "string" } } });
+  const { values } = parseArgs({ args, options: { md: { type: "boolean", default: false }, "no-badge": { type: "boolean", default: false }, json: { type: "boolean", default: false }, cwd: { type: "string" } } });
   const traces = tracesFor(resolve(values.cwd ?? process.cwd()));
   if (!traces.length) throw new UsageError(NONE);
   // The saved receipt knows what commands changed as well; an older trace is read afresh.
@@ -27,7 +27,7 @@ export async function receipt(args: string[]): Promise<number> {
     const saved = join(dir, "receipt.json");
     const found = existsSync(saved) ? (JSON.parse(readFileSync(saved, "utf8")) as Receipt) : buildReceipt(readTrace(dir));
     if (!found) continue;
-    process.stdout.write(values.json ? JSON.stringify(found, null, 2) + "\n" : values.md ? receiptMarkdown(found) : receiptText(found) + "\n");
+    process.stdout.write(values.json ? JSON.stringify(found, null, 2) + "\n" : values.md ? receiptMarkdown(found, !values["no-badge"]) : receiptText(found) + "\n");
     // A script can tell proved work from unproved by the exit code.
     return found.result === "unverified" ? 1 : 0;
   }
