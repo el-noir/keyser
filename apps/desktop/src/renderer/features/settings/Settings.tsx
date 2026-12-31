@@ -55,7 +55,7 @@ export function Settings() {
           <div>Colours</div>
           <MenuButton className="button" label="Colours" items={THEMES.map((t) => ({ label: t.label, chosen: t.value === theme, act: () => void setTheme(t.value) }))}>{THEMES.find((t) => t.value === theme)?.label}<CaretDown size={11} /></MenuButton>
         </div>
-        <p className="dim" style={{ marginTop: 26 }}>Keyser for desktop {boot?.version}{state && `, with Keyser ${state.version}`}</p>
+        <p className="dim" style={{ marginTop: 26 }}>Keyser for desktop {boot?.version} (beta){state && `, with Keyser ${state.version}`}</p>
       </div>
     </main>
   );

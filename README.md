@@ -76,11 +76,19 @@ with the changed part of each line marked. `/theme` changes the colours.
 The pictures are the program's real output with a stand-in model behind it. Colours follow your terminal's own
 palette unless you pick a theme. [The session](docs/guides/session.md) describes every key and command.
 
-## The desktop app
+## The desktop app (beta)
 
 The same agent in a window: chats in tabs, with files, a code editor, terminals, a browser and your changes side by
-side. It reads and saves the same keys, settings and conversations as the terminal. It is new and not in a release yet;
-[the desktop app](docs/guides/desktop.md) says how to build it and what each part does.
+side. It reads and saves the same keys, settings and conversations as the terminal. It carries
+everything it needs, so the terminal version is not required.
+
+| System | File |
+| --- | --- |
+| Windows, 64-bit | [keyser-desktop-windows-x64.exe](https://github.com/el-noir/keyser/releases/latest/download/keyser-desktop-windows-x64.exe) |
+| Mac with Apple silicon | [keyser-desktop-mac-arm64.dmg](https://github.com/el-noir/keyser/releases/latest/download/keyser-desktop-mac-arm64.dmg) |
+| Linux, 64-bit | [keyser-desktop-linux-x86_64.AppImage](https://github.com/el-noir/keyser/releases/latest/download/keyser-desktop-linux-x86_64.AppImage) |
+
+[The desktop app](docs/guides/desktop.md) covers the first start and what each part does.
 
 ![The desktop app: a chat at work, the file it changed, a terminal and the project's files](assets/desktop.png)
 

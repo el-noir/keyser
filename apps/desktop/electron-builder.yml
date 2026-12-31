@@ -16,17 +16,23 @@ npmRebuild: false
 extraResources:
   - from: engine
     to: engine
-artifactName: Keyser-${version}-${os}-${arch}.${ext}
+# The names stay the same from release to release, so a link to the latest one keeps working.
 win:
+  artifactName: keyser-desktop-windows-${arch}.${ext}
   target: nsis
 nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
 mac:
+  artifactName: keyser-desktop-mac-${arch}.${ext}
+  # Signed with no certificate. Without any signature at all, a downloaded app is reported as damaged and cannot be opened.
+  identity: "-"
+  hardenedRuntime: false
   target: dmg
   category: public.app-category.developer-tools
 linux:
+  artifactName: keyser-desktop-linux-${arch}.${ext}
   target: AppImage
   category: Development
   executableName: keyser-desktop

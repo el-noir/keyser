@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
-- A desktop app for Windows, macOS and Linux, in `apps/desktop`: chats in tabs, with files, an editor, terminals, a
-  browser, your changes and the history side by side. It uses the same keys, settings and conversations as the terminal.
+- A desktop app for Windows, macOS and Linux, as a beta: chats in tabs, with files, an editor, terminals, a browser,
+  your changes and the history side by side. It uses the same keys, settings and conversations as the terminal, and
+  carries its own copy of Keyser, so nothing else has to be installed. Pick `keyser-desktop-windows-x64.exe` for
+  Windows, `keyser-desktop-mac-arm64.dmg` for a Mac with Apple silicon, or `keyser-desktop-linux-x86_64.AppImage` for
+  Linux. [The guide](https://github.com/el-noir/keyser/blob/main/docs/guides/desktop.md) covers the first start.
 - `keyser serve`, which lets an app drive the agent over standard input and output.
 
 ## 0.4.0
