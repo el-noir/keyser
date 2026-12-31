@@ -26,7 +26,7 @@ export interface Desk {
   /** The home folder the app and the keyser program see. */
   home: string;
   /** Opens the app on the project, or with nothing open. */
-  start: (options?: { empty?: boolean }) => Promise<{ app: ElectronApplication; page: Page }>;
+  start: (options?: { empty?: boolean; args?: string[] }) => Promise<{ app: ElectronApplication; page: Page }>;
 }
 
 export const test = base.extend<{ desk: Desk }>({
@@ -57,9 +57,9 @@ export const test = base.extend<{ desk: Desk }>({
         git("add", "-A");
         git("commit", "-q", "-m", "start");
       },
-      start: async ({ empty } = {}) => {
+      start: async ({ empty, args = [] } = {}) => {
         // An installed app starts as a person would start it. The bare Electron on a build machine has no sandbox set up.
-        const app = await _electron.launch({ args: [...(process.getuid?.() === 0 || (process.env.CI && !PACKAGED) ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
+        const app = await _electron.launch({ args: [...args, ...(process.getuid?.() === 0 || (process.env.CI && !PACKAGED) ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
         apps.push(app);
         const page = await app.firstWindow();
         page.on("pageerror", (e) => console.log("page error:", e.message));

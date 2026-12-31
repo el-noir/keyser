@@ -1,4 +1,7 @@
 .change-list { flex: 1; min-height: 0; overflow: auto; padding-bottom: 16px; }
-.change > .head { width: 100%; }
-.change > .head:hover { background: var(--hover); }
-.change .code-lines { margin-bottom: 8px; }
+.head.summary { border-bottom: 1px solid var(--line); padding-right: 14px; }
+.change > .head { width: 100%; position: sticky; top: 0; z-index: 1; background: var(--editor); padding-left: 9px; }
+.change > .head::after { content: ""; position: absolute; inset: 0; pointer-events: none; transition: background var(--quick); }
+.change > .head:hover::after { background: var(--hover); }
+.change .code-lines { margin-bottom: 10px; }
+.change + .change { border-top: 1px solid var(--line); }

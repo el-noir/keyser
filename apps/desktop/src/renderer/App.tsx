@@ -58,6 +58,7 @@ function useShortcuts() {
       const panes = usePanes.getState();
       const act: Record<string, (() => void) | undefined> = {
         p: () => useApp.setState({ finder: !app.finder }),
+        k: () => useApp.setState({ finder: !app.finder }),
         t: () => useChats.getState().open(),
         b: () => toggleDock("files"),
         "`": () => panes.openTerminal(),

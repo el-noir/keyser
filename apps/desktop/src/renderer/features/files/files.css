@@ -1,11 +1,15 @@
-.tree { flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px; }
-.tree-row { height: 25px; width: 100%; display: flex; align-items: center; gap: 7px; padding-right: 12px; white-space: nowrap; color: var(--text-2); }
-.tree-row:hover { background: var(--hover); }
+.tree { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 12px; outline: none; }
+.tree-row { height: 26px; width: 100%; display: flex; align-items: center; gap: 7px; padding-right: 8px; white-space: nowrap; color: var(--text-2); border-radius: var(--r-1); position: relative; }
+/* A faint line for each folder a row is inside, so depth reads without counting spaces. */
+.tree-row::before { content: ""; position: absolute; left: 13px; top: 0; bottom: 0; width: calc(var(--depth, 0) * 15px); background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 15px); opacity: 0.75; pointer-events: none; }
+.tree-row:hover { background: var(--hover); color: var(--text); }
 .tree-row[aria-selected="true"] { background: var(--selected); color: var(--text); }
+.tree:focus-visible .tree-row[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--focus); }
 .tree-row .caret { width: 11px; flex: none; color: var(--text-3); }
-.tree-row .mark { margin-left: auto; padding-left: 6px; font: 12px var(--code); }
+.tree-row .mark { margin-left: auto; padding-left: 6px; font: 600 11px var(--code); width: 20px; text-align: center; }
 .tree-row.M { color: var(--changed); }
 .tree-row.A { color: var(--added); }
 .tree-row.D { color: var(--removed); }
-.tree-row input { flex: 1; min-width: 0; height: 21px; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--editor); user-select: text; }
+.tree-row.naming:hover { background: none; }
+.tree-row input { flex: 1; min-width: 0; height: 22px; padding: 0 5px; border: 1px solid var(--focus); border-radius: var(--r-1); background: var(--editor); user-select: text; }
 .tree-row input:focus { outline: none; }

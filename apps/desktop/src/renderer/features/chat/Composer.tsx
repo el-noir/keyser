@@ -1,4 +1,4 @@
-import { ArrowUp, CaretDown, Paperclip, Stop } from "@phosphor-icons/react";
+import { ArrowUp, CaretDown, Paperclip, Stop, X } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AskMode } from "@protocol/messages.ts";
 import { FileIcon } from "@/components/FileIcon.tsx";
@@ -7,6 +7,7 @@ import { find } from "@/lib/fuzzy.ts";
 import { folderOf, modelName, nameOf } from "@/lib/words.ts";
 import { attempt, useApp } from "@/state/app.ts";
 import { ask, send, useChats, type Chat } from "@/state/chats.ts";
+import { useProjectFiles } from "./projectFiles.ts";
 
 const MODES: Record<AskMode, string> = { ask: "Asks first", "auto-edit": "Edits freely", "full-auto": "Never asks" };
 
@@ -14,6 +15,11 @@ const MODES: Record<AskMode, string> = { ask: "Asks first", "auto-edit": "Edits 
 export function mentionAt(text: string, cursor: number): { start: number; query: string } | undefined {
   const found = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, cursor));
   return found ? { start: cursor - found[1]!.length - 1, query: found[1]! } : undefined;
+}
+
+/** The project files named with an @ in a message, each once. */
+export function mentioned(text: string, files: Set<string>): string[] {
+  return [...new Set([...text.matchAll(/(?:^|\s)@(\S+)/g)].map((m) => m[1]!))].filter((path) => files.has(path));
 }
 
 export function Composer({ chat, typedAt }: { chat: Chat; typedAt: React.RefObject<number> }) {
@@ -53,6 +59,12 @@ export function Composer({ chat, typedAt }: { chat: Chat; typedAt: React.RefObje
     setCursor(text.length);
     ref.current?.focus();
   };
+  const known = useProjectFiles((s) => s.files);
+  const added = useMemo(() => (draft.includes("@") ? mentioned(draft, known) : []), [draft, known]);
+  const drop = (path: string) => {
+    set(draft.replace(new RegExp(`(^|\\s)@${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s|$)\\s?`), "$1"));
+    ref.current?.focus();
+  };
   const working = talk.since !== null;
   const go = () => {
     if (!draft.trim()) return;
@@ -61,13 +73,18 @@ export function Composer({ chat, typedAt }: { chat: Chat; typedAt: React.RefObje
   };
   const placeholder = talk.asks[0] ? (talk.asks[0].kind === "question" ? "Or answer in your own words" : "Or tell Keyser what to do instead") : working ? "Add something while Keyser works" : talk.turns.length ? "Reply, or type @ to add a file" : "What should Keyser do? Type @ to add a file";
   return (
-    <div className="card composer">
+    <div className={`card composer${working ? " busy" : ""}`}>
       {mention && found.length > 0 && (
         <ul className="mentions" role="listbox" aria-label="Files">
           {found.map((path, i) => <li key={path} role="option" aria-selected={i === at} onMouseMove={() => setAt(i)} onMouseDown={(e) => {
             e.preventDefault();
             take(path);
           }}><FileIcon name={nameOf(path)} />{nameOf(path)}<span className="dim cut">{folderOf(path)}</span></li>)}
+        </ul>
+      )}
+      {added.length > 0 && (
+        <ul className="chips" aria-label="Files added">
+          {added.map((path) => <li key={path} title={path}><FileIcon name={nameOf(path)} /><span className="cut">{nameOf(path)}</span><button aria-label={`Remove ${nameOf(path)}`} onClick={() => drop(path)}><X size={11} /></button></li>)}
         </ul>
       )}
       <textarea ref={ref} data-composer rows={1} aria-label="Message" placeholder={placeholder} value={draft} onChange={(e) => {
@@ -97,6 +114,7 @@ export function Composer({ chat, typedAt }: { chat: Chat; typedAt: React.RefObje
         <button className="icon-button" aria-label="Add a file" title="Add a file" style={{ width: 28, height: 28, marginLeft: -6 }} onClick={startMention}><Paperclip size={16} /></button>
         {talk.state && <Choices chat={chat} />}
         <span className="space" />
+        {draft.trim() && <span className="keys"><kbd>Enter</kbd> to send, <kbd>Shift+Enter</kbd> for a new line</span>}
         {working && !draft.trim() ? <button className="send" aria-label="Stop" title="Stop (Esc)" onClick={() => void attempt(ask(chat, "stop"))}><Stop size={13} weight="fill" /></button>
           : <button className="send" aria-label="Send" disabled={!draft.trim()} onClick={go}><ArrowUp size={16} /></button>}
       </div>

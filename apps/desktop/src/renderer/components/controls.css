@@ -1,24 +1,48 @@
-.button { height: 30px; padding: 0 12px; border-radius: 6px; display: inline-flex; align-items: center; gap: 9px; background: var(--selected); font-weight: 500; white-space: nowrap; flex: none; }
+.button { height: 30px; padding: 0 12px; border-radius: var(--r-2); display: inline-flex; align-items: center; gap: 9px; background: var(--selected); box-shadow: inset 0 0 0 1px var(--ring); font-weight: 500; white-space: nowrap; flex: none; transition: filter var(--quick), transform var(--quick); }
 .button:hover { filter: brightness(1.12); }
-.button.main { background: var(--button); color: var(--button-text); }
+.button:active { transform: scale(0.98); }
+.button.main { background: var(--button); color: var(--button-text); box-shadow: none; }
 .button.main:hover { filter: brightness(0.93); }
-.button:disabled { opacity: 0.45; filter: none; }
-.icon-button { width: 24px; height: 24px; border-radius: 5px; display: grid; place-items: center; color: var(--text-3); flex: none; }
-.icon-button:hover, .icon-button[aria-pressed="true"] { background: var(--selected); color: var(--text); }
-.field { height: 34px; width: 100%; padding: 0 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--editor); user-select: text; }
+.button:disabled { opacity: 0.45; filter: none; transform: none; }
+.icon-button { width: 24px; height: 24px; border-radius: var(--r-1); display: grid; place-items: center; color: var(--text-3); flex: none; transition: background var(--quick), color var(--quick); }
+.icon-button:hover, .icon-button[aria-pressed="true"], .icon-button[aria-haspopup][aria-expanded="true"] { background: var(--selected); color: var(--text); }
+.icon-button:active { background: var(--pressed); }
+.icon-button:disabled { opacity: 0.35; background: none; color: var(--text-3); }
+.field { height: 34px; width: 100%; padding: 0 11px; border-radius: var(--r-2); border: 1px solid var(--line); background: var(--editor); user-select: text; transition: border-color var(--quick); }
 .field:focus { outline: none; border-color: var(--text-3); }
-.menu { position: fixed; z-index: 40; min-width: 210px; max-width: 380px; max-height: min(440px, 80vh); overflow: auto; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow); padding: 6px; }
-.menu .field { margin-bottom: 6px; }
-.menu-item { width: 100%; min-height: 32px; border-radius: 5px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; }
+.keys { display: inline-flex; gap: 3px; margin-left: auto; padding-left: 14px; flex: none; }
+.keys kbd, kbd.key { min-width: 19px; height: 19px; padding: 0 5px; border-radius: var(--r-1); background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); display: inline-grid; place-items: center; font: 11px var(--ui); color: var(--text-2); opacity: 1; }
+
+.menu { position: fixed; z-index: 40; min-width: 210px; max-width: 380px; max-height: min(440px, 80vh); overflow: auto; background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-3); box-shadow: var(--shadow); padding: 5px; animation: drop var(--calm) var(--ease); transform-origin: top left; }
+.menu.up { animation-name: rise; transform-origin: bottom left; }
+.menu .field { margin-bottom: 5px; }
+.menu-item { width: 100%; min-height: 30px; border-radius: var(--r-1); display: flex; align-items: center; gap: 10px; padding: 5px 10px; }
 .menu-item:focus, .menu-item:hover { background: var(--selected); outline: none; }
 .menu-item small { display: block; color: var(--text-3); font-size: 12.3px; }
 .menu-item .tick { margin-left: auto; color: var(--text-2); }
 .menu-item.danger { color: var(--removed); }
-.menu-line { height: 1px; background: var(--line); margin: 6px 4px; }
+.menu-line { height: 1px; background: var(--line); margin: 5px -5px; }
 .menu-title { padding: 6px 10px 3px; color: var(--text-3); font-size: 12.3px; }
-.veil { position: fixed; inset: 0; z-index: 50; background: #0007; display: grid; place-items: center; -webkit-app-region: no-drag; }
-.dialog { width: min(440px, 90vw); background: var(--raised); border: 1px solid var(--line-strong); border-radius: 9px; box-shadow: var(--shadow); padding: 20px; }
-.dialog h2 { font-size: 15.5px; font-weight: 600; }
-.dialog p { color: var(--text-2); margin: 6px 0 18px; line-height: 1.5; }
+
+.veil { position: fixed; inset: 0; z-index: 50; background: #0000005c; display: grid; place-items: center; -webkit-app-region: no-drag; animation: appear var(--calm); }
+:root[data-theme="light"] .veil { background: #00000038; }
+.dialog { width: min(440px, 90vw); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-4); box-shadow: var(--shadow); padding: 22px 22px 18px; animation: rise var(--calm) var(--ease); }
+.dialog h2 { font-size: 15.5px; font-weight: 600; letter-spacing: -0.012em; }
+.dialog p { color: var(--text-2); margin: 7px 0 20px; line-height: 1.5; user-select: text; }
 .dialog div { display: flex; gap: 8px; justify-content: flex-end; }
-.message { position: fixed; z-index: 60; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: 70vw; background: var(--button); color: var(--button-text); border-radius: 7px; padding: 9px 14px; box-shadow: var(--shadow); user-select: text; }
+.message { position: fixed; z-index: 60; left: 50%; bottom: 26px; translate: -50% 0; max-width: min(560px, 80vw); background: var(--raised); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--r-3); padding: 7px 7px 7px 14px; box-shadow: var(--shadow); user-select: text; display: flex; align-items: center; gap: 10px; animation: rise var(--calm) var(--ease); line-height: 1.45; }
+
+.tip { position: fixed; z-index: 70; pointer-events: none; background: var(--raised); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--r-2); box-shadow: var(--shadow-small); padding: 4px 8px; font-size: 12.3px; white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; animation: appear var(--quick); }
+.tip .keys { padding-left: 9px; }
+.tip .keys kbd { min-width: 17px; height: 17px; font-size: 10.5px; }
+
+/* A switch says on or off at a glance, where a menu would make people open it to see. */
+.switch { width: 34px; height: 20px; border-radius: 10px; background: var(--line-strong); position: relative; flex: none; transition: background var(--calm); }
+.switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--chat); transition: translate var(--calm) var(--ease); }
+.switch[aria-checked="true"] { background: var(--button); }
+.switch[aria-checked="true"]::after { translate: 14px 0; }
+.segments { display: inline-flex; padding: 2px; border-radius: var(--r-2); background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); flex: none; }
+.segments button { height: 26px; padding: 0 11px; border-radius: var(--r-1); color: var(--text-2); display: flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; }
+.segments button:hover { color: var(--text); }
+.segments button[aria-checked="true"] { background: var(--selected); color: var(--text); box-shadow: var(--shadow-small); }
+:root[data-theme="light"] .segments button[aria-checked="true"], :root[data-theme="light"] .menu, :root[data-theme="light"] .dialog, :root[data-theme="light"] .tip, :root[data-theme="light"] .message { background: #fff; }

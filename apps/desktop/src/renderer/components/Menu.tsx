@@ -2,10 +2,11 @@ import { Check } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { arrows } from "@/lib/keys.ts";
+import { Keys } from "./Tips.tsx";
 import "./controls.css";
 
 export type MenuItem =
-  | { label: string; detail?: string; icon?: ReactNode; chosen?: boolean; danger?: boolean; act: () => void }
+  | { label: string; detail?: string; icon?: ReactNode; chosen?: boolean; danger?: boolean; keys?: string; act: () => void }
   | { title: string }
   | "line";
 
@@ -39,16 +40,26 @@ export function Menu({ items, place, search, onClose }: { items: MenuItem[]; pla
     const away = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
+    // The focus can be somewhere else by now, and Escape must still close what is in the way.
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || ref.current?.contains(e.target as Node)) return;
+      e.stopPropagation();
+      onClose();
+    };
     addEventListener("mousedown", away, true);
+    addEventListener("keydown", escape, true);
     addEventListener("blur", onClose);
+    addEventListener("resize", onClose);
     return () => {
       removeEventListener("mousedown", away, true);
+      removeEventListener("keydown", escape, true);
       removeEventListener("blur", onClose);
+      removeEventListener("resize", onClose);
     };
   }, []);
 
   return createPortal(
-    <div ref={ref} className="menu" role="menu" style={at ?? { left: 0, top: 0, visibility: "hidden" }} onKeyDown={(e) => {
+    <div ref={ref} className={`menu${place.up ? " up" : ""}`} role="menu" style={at ?? { left: 0, top: 0, visibility: "hidden" }} onKeyDown={(e) => {
       e.stopPropagation();
       if (e.key === "Escape") close();
       else if (e.target instanceof HTMLInputElement && (e.key === "ArrowDown" || e.key === "Enter")) {
@@ -56,6 +67,11 @@ export function Menu({ items, place, search, onClose }: { items: MenuItem[]; pla
         if (e.key === "Enter") first?.click();
         else first?.focus();
         e.preventDefault();
+      } else if (e.key.length === 1 && !search && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // A letter goes to the next choice that starts with it.
+        const all = [...ref.current!.querySelectorAll<HTMLElement>("button")];
+        const from = all.indexOf(document.activeElement as HTMLElement);
+        [...all.slice(from + 1), ...all.slice(0, from + 1)].find((b) => b.textContent?.trim().toLowerCase().startsWith(e.key.toLowerCase()))?.focus();
       } else arrows(e);
     }}>
       {search && <input className="field" placeholder={search} value={query} onChange={(e) => setQuery(e.target.value)} />}
@@ -67,6 +83,7 @@ export function Menu({ items, place, search, onClose }: { items: MenuItem[]; pla
           }}>
             {item.icon}
             <span className="cut">{item.label}{item.detail && <small style={{ whiteSpace: "normal" }}>{item.detail}</small>}</span>
+            {item.keys && <Keys keys={item.keys} />}
             {item.chosen && <Check className="tick" size={14} />}
           </button>
         ))}
