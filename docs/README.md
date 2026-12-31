@@ -18,6 +18,7 @@ and `architecture/` for how the code is laid out.
 | [The browser](guides/browser.md) | Driving the Chrome or Edge already installed |
 | [Code checks and helpers](guides/code.md) | Type errors after edits, code lookups, helper agents |
 | [Proof](guides/proof.md) | The proof receipt, `keyser fix`, whole-folder undo and replay |
+| [Plain words](guides/plain-words.md) | For people who do not write code: everyday words, each command explained before you say yes, the receipt in plain words |
 | [Overnight](guides/overnight.md) | A list of tasks worked through with nobody watching: retries, limits, restarts, the budget, the report |
 | [Security testing](guides/security-testing.md) | Authorised engagements: scope, findings, evidence and reports |
 

@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { buildReceipt, readTrace, receiptMarkdown, receiptText, type Receipt } from "../proof/receipt.ts";
 import { replayHtml, tracesFor } from "../proof/replay.ts";
 import { UsageError } from "../io/usage.ts";
+import { loadSettings } from "../config/settings.ts";
 
 /** Writes the replay page for one trace and returns where it went. */
 export function writeReplay(traceDir: string, file: string): string {
@@ -19,15 +20,18 @@ export function writeReplay(traceDir: string, file: string): string {
 const NONE = "No session has been recorded for this folder yet. Run a task here first.";
 
 export async function receipt(args: string[]): Promise<number> {
-  const { values } = parseArgs({ args, options: { md: { type: "boolean", default: false }, "no-badge": { type: "boolean", default: false }, json: { type: "boolean", default: false }, cwd: { type: "string" } } });
-  const traces = tracesFor(resolve(values.cwd ?? process.cwd()));
+  const { values } = parseArgs({ args, options: { md: { type: "boolean", default: false }, "no-badge": { type: "boolean", default: false }, json: { type: "boolean", default: false }, words: { type: "string" }, cwd: { type: "string" } } });
+  if (values.words !== undefined && values.words !== "plain" && values.words !== "technical") throw new UsageError("--words must be plain or technical.");
+  const cwd = resolve(values.cwd ?? process.cwd());
+  const plain = (values.words ?? loadSettings(cwd).values.words) === "plain";
+  const traces = tracesFor(cwd);
   if (!traces.length) throw new UsageError(NONE);
   // The saved receipt knows what commands changed as well; an older trace is read afresh.
   for (const dir of traces) {
     const saved = join(dir, "receipt.json");
     const found = existsSync(saved) ? (JSON.parse(readFileSync(saved, "utf8")) as Receipt) : buildReceipt(readTrace(dir));
     if (!found) continue;
-    process.stdout.write(values.json ? JSON.stringify(found, null, 2) + "\n" : values.md ? receiptMarkdown(found, !values["no-badge"]) : receiptText(found) + "\n");
+    process.stdout.write(values.json ? JSON.stringify(found, null, 2) + "\n" : values.md ? receiptMarkdown(found, !values["no-badge"]) : receiptText(found, plain) + "\n");
     // A script can tell proved work from unproved by the exit code.
     return found.result === "unverified" ? 1 : 0;
   }

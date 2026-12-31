@@ -109,3 +109,19 @@ test("undo steps back through what commands changed, redo returns it, and rewind
   expect(back).toMatchObject({ conversation: true, empty: true, lines: ["restored a.txt"] });
   expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("v1");
 });
+
+test("the receipt in plain words says the same thing without the jargon, and never more than was shown", () => {
+  const proved = receiptText(buildReceipt(fixRun())!, true);
+  expect(proved).toContain("PROVED: the problem was shown to exist, and then shown to be gone.");
+  expect(proved).toContain("2 files changed");
+  expect(proved).toContain("A test of the problem failed before the change and passed after it.");
+  expect(proved).toContain("The test was: node t.js");
+  expect(proved).toContain("None of this is the AI model's own word.");
+  expect(proved).toContain("$0.03, 6 steps, 4 seconds");
+  const edited = [ev("session", { model: "m" }), ev("user", { text: "do it" }), ...call(1, "edit", { path: "a.ts" }), ev("end", { status: "done", turns: 1, cost_usd: null, duration_ms: 10 })];
+  const unproved = receiptText(buildReceipt(edited)!, true);
+  expect(unproved).toContain("NOT PROVED: nothing shows that this change works yet.");
+  expect(unproved).toContain("Nothing was run after the last change.");
+  expect(unproved).not.toContain("AI model's own word");
+  expect(unproved).toContain("Treat this as untested.");
+});

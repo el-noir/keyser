@@ -9,6 +9,7 @@ import { arrived, caret, comet, fade, motion, setMotion, shimmer, spinner, wants
 import { ProofMeter } from "../components/proofmeter.ts";
 import { WELCOME_MS, welcome } from "../components/welcome.ts";
 import type { TuiHost } from "./host.ts";
+import { explainCall } from "./plainwords.ts";
 import { COMMANDS, confirmUnprotected, parseCommand, type CommandContext } from "./slash.ts";
 import { TaskPanel, type PanelMode } from "../components/taskpanel.ts";
 import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow, magenta, setEdge, setTheme } from "../style/theme.ts";
@@ -303,6 +304,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       ...(isCommand ? [`  ${dim("$")} ${bold(String(call.input.command ?? "").trim())}`] : diff.slice(0, 10).map((d) => `  ${(d.sign === "+" ? green : red)(`${d.sign} ${d.text}`)}`)),
       ...(diff.length > 10 ? [dim(`  … ${diff.length - 10} more lines`)] : []),
       "",
+      // Looked up from the command itself, never the model's own account of it.
+      ...(session.words === "plain" ? [bold("In plain words"), ...explainCall(call.name, call.input, diff).map((line) => (line.startsWith("Careful:") ? yellow(`  ${line}`) : `  ${line}`)), ""] : []),
       dim(why),
     ]);
     working("Waiting for your answer");

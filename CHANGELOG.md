@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Plain words, for people who do not write code: `keyser config set words plain`, `--words plain` or `/words`.
+  The agent writes in everyday words, each command is explained before you are asked about it (looked up from
+  the command itself, not taken from the model, with deleting, forced pushes and the like called out), and the
+  receipt says in plain words what was shown and what was not.
 - Worker agents: the agent can hand independent parts of a job to up to four workers that run side by side, each
   editing and running commands in its own copy of the project. Their changes are brought back file by file;
   changes to the same file in different lines are combined, and a clash is reported and never overwritten.
