@@ -24,6 +24,8 @@ export function callParts(name: string, input: Record<string, unknown>): [verb: 
       return ["Edit", oneLine(input.path)];
     case "search":
       return ["Search", `${oneLine(input.pattern ?? input.glob ?? "")}${input.path ? ` in ${oneLine(input.path)}` : ""}`];
+    case "remember":
+      return ["Remember", `${input.about === "user" ? "about you" : "about this project"}: ${oneLine(input.note)}`];
     case "bash":
       return ["Run", `${oneLine(input.command)}${input.background === true ? "  (in the background)" : ""}`];
     case "job":
