@@ -1,13 +1,13 @@
 // Drives `keyser serve` the way the desktop app does: requests in, replies and events out.
 import { lineReader, toLine } from "../../packages/protocol/src/lines.ts";
-import type { AskView, ChatEvent, FromEngine, Item } from "../../packages/protocol/src/messages.ts";
+import type { AccountEvent, AskView, ChatEvent, FromEngine, Item } from "../../packages/protocol/src/messages.ts";
 import type { desk } from "./keyser.ts";
 
 const WAIT_MS = 15_000;
 
 export function app(d: ReturnType<typeof desk>, args: string[], env: Record<string, string> = {}) {
   const proc = Bun.spawn(d.argv(["serve", ...args]), { cwd: d.project, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: d.env(env) });
-  const events: ChatEvent[] = [];
+  const events: (ChatEvent | AccountEvent)[] = [];
   const replies = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   let wake: (() => void)[] = [];
   let id = 0;

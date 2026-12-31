@@ -1,7 +1,7 @@
 // Everything that runs for one opened folder. Closing the window, or opening another folder in it, ends all of it.
 import { realpath, stat } from "node:fs/promises";
 import type { Events } from "@shared/api.ts";
-import type { AccountMethods, ChatMethods } from "@protocol/messages.ts";
+import type { AccountEvent, AccountMethods, ChatMethods } from "@protocol/messages.ts";
 import { Engine } from "./engine.ts";
 import { Watcher } from "./files.ts";
 import { Terminals } from "./terminals.ts";
@@ -11,7 +11,7 @@ export type Tell = <K extends keyof Events>(event: K, value: Events[K]) => void;
 export class Project {
   readonly terminals: Terminals;
   readonly watcher: Watcher;
-  #account: Engine | undefined;
+  #account: Engine<AccountEvent> | undefined;
   #chats = new Map<string, Engine>();
   #working = new Set<string>();
   #count = 0;
@@ -33,7 +33,10 @@ export class Project {
   }
 
   account(method: keyof AccountMethods, params: unknown): Promise<unknown> {
-    this.#account ??= new Engine(["account"], this.root, () => (this.#account = undefined));
+    this.#account ??= new Engine<AccountEvent>(["account"], this.root, (event) => {
+      if (event.type === "failed") this.#account = undefined;
+      else this.tell("account", { event });
+    });
     return this.#account.call(method, params);
   }
 

@@ -4,7 +4,7 @@ import type { SettingRow } from "@protocol/messages.ts";
 import type { Theme } from "@shared/api.ts";
 import { MenuButton } from "@/components/Menu.tsx";
 import { modelName } from "@/lib/words.ts";
-import { account, attempt, refreshAccount, setTheme, useApp } from "@/state/app.ts";
+import { account, attempt, refreshAccount, say, setTheme, useApp } from "@/state/app.ts";
 import "./settings.css";
 
 const THEMES: { value: Theme; label: string }[] = [{ value: "system", label: "Same as this computer" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }];
@@ -38,6 +38,7 @@ export function Settings() {
           <div key={p.id} className="setting">
             <div><div>{p.name}</div><div className="dim">{p.note}</div></div>
             {p.signIn === "key" && /saved/.test(p.note) && <button className="button" onClick={() => useApp.setState({ confirm: { title: `Remove the ${p.name} key?`, detail: "Keyser forgets it. The key itself keeps working until you delete it with the provider.", buttons: [{ label: "Remove", act: () => void attempt(account("removeKey", { provider: p.id })).then(refreshAccount) }, { label: "Cancel" }] } })}>Remove key</button>}
+            {p.plan && <button className="button" onClick={() => useApp.setState({ confirm: { title: `Sign out of ${p.name}?`, detail: "Keyser forgets this sign-in on this computer. New chats will need a model again.", buttons: [{ label: "Sign out", act: () => void attempt(account("signOut", { provider: p.id })).then((note) => { void refreshAccount(); if (typeof note === "string" && note) say(note); }) }, { label: "Cancel" }] } })}>Sign out</button>}
           </div>
         ))}
 

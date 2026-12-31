@@ -41,6 +41,19 @@ The files are not signed with a paid certificate, so each system asks once befor
 Drag a pane's tab to move it, split the area or put panes together. Each project remembers what was open. Terminals are
 not brought back.
 
+## Signing in
+
+The first screen, and **Settings > Model > Change**, let you pick who answers. You can paste an API key, or sign in with a
+plan in your browser:
+
+- **ChatGPT plan**: the browser opens, you approve, and it finishes on its own.
+- **Claude plan**: the browser opens, you approve, and you paste back the code Anthropic shows. This is Keyser's own
+  sign-in, the same as `keyser login claude` in the terminal. Anthropic's terms do not allow signing in to a Claude plan
+  from programs other than its own, and an account that does so can be limited; an API key (the "Anthropic (Claude)" entry)
+  carries no such risk.
+
+A plan you sign in to here works in the terminal too, and the other way round. Sign out again under **Settings**.
+
 ## Keys
 
 | Key | What it does |

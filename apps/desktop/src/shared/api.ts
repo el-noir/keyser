@@ -1,5 +1,5 @@
 // What the window may ask the main process for, and what it is told. The preload script exposes exactly this.
-import type { AccountMethods, ChatEvent, ChatMethods } from "@protocol/messages.ts";
+import type { AccountEvent, AccountMethods, ChatEvent, ChatMethods } from "@protocol/messages.ts";
 
 export type Theme = "system" | "dark" | "light";
 
@@ -102,6 +102,8 @@ export interface Methods {
 
 export interface Events {
   chat: { chat: string; event: ChatEvent };
+  /** The account side wants the browser opened, or has something to report. */
+  account: { event: AccountEvent };
   /** Something changed inside these watched folders. */
   disk: { folders: string[] };
   terminal: { id: string; data: string };

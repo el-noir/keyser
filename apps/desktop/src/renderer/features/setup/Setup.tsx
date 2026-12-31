@@ -28,12 +28,22 @@ export function Setup() {
   const pick = (provider: ProviderRow) => {
     if (provider.ready) return go({ at: "model", provider });
     if (provider.signIn === "key") return go({ at: "key", provider });
-    if (provider.signIn === "browser") {
-      go({ at: "browser", provider });
-      return void run(account("signIn", { provider: provider.id }), () => void refreshAccount().then(() => go({ at: "model", provider })));
-    }
+    if (provider.signIn === "browser") return startSignIn(provider);
     setTrouble(`${provider.name} is not running on this computer. Start it, then choose it again.`);
     void refreshAccount();
+  };
+  const toModel = (provider: ProviderRow) => void refreshAccount().then(() => go({ at: "model", provider }));
+  const startSignIn = (provider: ProviderRow) => {
+    useApp.setState({ signInUrl: "" });
+    go({ at: "browser", provider });
+    // A plan that shows a code only opens the page here; the person pastes the code to finish. The rest finishes on its own.
+    if (provider.needsCode) return void run(account("signIn", { provider: provider.id }), () => {});
+    void run(account("signIn", { provider: provider.id }), () => toModel(provider));
+  };
+  const leaveSignIn = () => {
+    void account("cancelSignIn").catch(() => {});
+    useApp.setState({ signInUrl: "" });
+    go({ at: "provider" });
   };
   return (
     <main className="setup">
@@ -53,21 +63,45 @@ export function Setup() {
           void refreshAccount();
           go({ at: "model", provider: step.provider });
         })} />}
-        {step.at === "browser" && (
-          <>
-            <h1>Sign in with your browser</h1>
-            <p>Your browser has opened {step.provider.name}. Come back here when you have signed in.</p>
-          </>
-        )}
+        {step.at === "browser" && <BrowserStep provider={step.provider} onCode={(code) => run(account("submitCode", { code }), () => toModel(step.provider))} />}
         {step.at === "model" && <ModelList provider={step.provider} onUse={(model) => run(account("useModel", { model }), () => void finishSetup())} onTrouble={setTrouble} />}
         {trouble && <div className="trouble" role="alert">{trouble}</div>}
         <div className="foot">
-          {(step.at === "browser" || step.at === "model") && <button className="button" onClick={() => go({ at: "provider" })}>Back</button>}
+          {step.at === "browser" && <button className="button" onClick={leaveSignIn}>Back</button>}
+          {step.at === "model" && <button className="button" onClick={() => go({ at: "provider" })}>Back</button>}
           {step.at === "model" && step.provider.signIn === "key" && <button className="button" onClick={() => go({ at: "key", provider: step.provider })}>Change the key</button>}
           {step.at === "provider" && state?.model && <button className="button" onClick={() => useApp.setState({ setup: false })}>Cancel</button>}
         </div>
       </div>
     </main>
+  );
+}
+
+function BrowserStep({ provider, onCode }: { provider: ProviderRow; onCode: (code: string) => void }) {
+  const url = useApp((s) => s.signInUrl);
+  return (
+    <>
+      <h1>Sign in with your browser</h1>
+      <p>Keyser has opened the sign-in for {provider.name} in your browser.{provider.needsCode ? " Approve it there, then paste the code it shows below." : " Come back here once you have signed in."}</p>
+      {url && <p className="dim">If it did not open, use <a href={url} onClick={(e) => { e.preventDefault(); void window.keyser.call("openLink", { url }); }}>this link</a>.</p>}
+      {provider.about?.map((line, i) => <p key={i} className="dim">{line}</p>)}
+      {provider.needsCode && <CodeForm onCode={onCode} />}
+    </>
+  );
+}
+
+function CodeForm({ onCode }: { onCode: (code: string) => void }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form style={{ marginTop: 14 }} onSubmit={(e) => {
+      e.preventDefault();
+      setBusy(true);
+      Promise.resolve(onCode(code.trim())).finally(() => setBusy(false));
+    }}>
+      <input className="field mono" autoFocus autoComplete="off" aria-label="Authorization code" placeholder="Paste the code here" value={code} onChange={(e) => setCode(e.target.value)} />
+      <div className="foot"><button className="button main" disabled={!code.trim() || busy}>{busy ? "Signing in…" : "Finish signing in"}</button></div>
+    </form>
   );
 }
 
