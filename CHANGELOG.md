@@ -13,6 +13,10 @@
 - The finish check no longer sends the agent back over an edit to documentation alone, where nothing can be run.
 - `bun scripts/measure-latency.ts` shows what Keyser itself adds to each step, and where the time went in a past
   session.
+- The desktop app's first start is a guided setup: connect a model, open a project, give it a first task. The model
+  now comes before the folder, what already works on your computer is listed first, the models most people use are
+  offered on top, and a model that fails its test message can be tried again or kept. The first task you pick is sent
+  for you.
 
 ## 0.6.0
 

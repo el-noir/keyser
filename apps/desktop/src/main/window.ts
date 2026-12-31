@@ -1,7 +1,10 @@
 // One window, with one project in it.
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { BrowserWindow, dialog, nativeTheme, shell, type TitleBarOverlayOptions } from "electron";
+import type { AccountEvent, AccountMethods } from "@protocol/messages.ts";
 import type { Events } from "@shared/api.ts";
+import { Engine } from "./engine.ts";
 import { Project } from "./project.ts";
 import { HOME, isHome } from "./page.ts";
 import * as store from "./store.ts";
@@ -22,6 +25,8 @@ export class AppWindow {
   readonly window: BrowserWindow;
   project: Project | undefined;
   unsaved = 0;
+  /** Keys, sign-ins and models before any folder is open, so a new person can connect a model first. */
+  #lobby: Engine<AccountEvent> | undefined;
 
   constructor() {
     const { width, height, maximized } = store.load().size;
@@ -46,6 +51,7 @@ export class AppWindow {
       AppWindow.all.delete(this);
       this.project?.close();
       this.project = undefined;
+      this.#lobby?.close();
     });
   }
 
@@ -63,9 +69,21 @@ export class AppWindow {
     if (!this.window.isDestroyed()) this.window.webContents.send("event", event, value);
   };
 
+  /** The account side of the open project, or one that belongs to no project while none is open. */
+  account(method: keyof AccountMethods, params: unknown): Promise<unknown> {
+    if (this.project) return this.project.account(method, params);
+    this.#lobby ??= new Engine<AccountEvent>(["account"], homedir(), (event) => {
+      if (event.type === "failed") this.#lobby = undefined;
+      else this.tell("account", { event });
+    });
+    return this.#lobby.call(method, params);
+  }
+
   async open(folder: string) {
     const next = await Project.open(folder, this.tell);
     this.project?.close();
+    this.#lobby?.close();
+    this.#lobby = undefined;
     this.project = next;
     this.unsaved = 0;
     this.window.setTitle(`${store.describe(next.root).name} - Keyser`);
