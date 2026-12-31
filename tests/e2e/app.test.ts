@@ -121,3 +121,16 @@ test("a conversation that cannot open says why", async () => {
   expect((await a.next("failed")).message).toContain("No model is chosen");
   expect(await a.close()).toBe(1);
 }, SLOW);
+
+test("closing the app in the middle of work keeps the conversation", async () => {
+  d.file("a.txt", "one\n");
+  const a = app(d, ARGS);
+  await a.next("ready");
+  await a.call("send", { text: task("clean up the notes", [{ name: "bash", input: { command: "echo hi" } }, "Done."]) });
+  await a.asked();
+  await a.close();
+  const chats = app(d, ["account"]);
+  const [past] = await chats.call<PastChat[]>("chats", { folder: d.project });
+  expect(past?.title).toBe("clean up the notes");
+  await chats.close();
+}, SLOW);

@@ -1,0 +1,73 @@
+// Runs the keyser program and talks to it in JSON lines. The app holds no agent of its own: what it can do, how it asks
+// and what it saves are the same as in the terminal.
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { app } from "electron";
+import { lineReader, toLine } from "@protocol/lines.ts";
+import type { ChatEvent, FromEngine } from "@protocol/messages.ts";
+import { environment } from "./environment.ts";
+
+/** The packaged app carries the program. While developing, it runs from this repository's source. */
+function program(): string[] {
+  if (app.isPackaged) return [join(process.resourcesPath, "engine", process.platform === "win32" ? "keyser.exe" : "keyser")];
+  const source = join(app.getAppPath(), "..", "..", "packages", "cli", "src", "main.ts");
+  return [process.env.KEYSER_BUN ?? "bun", source];
+}
+
+export class Engine {
+  #child: ChildProcessWithoutNullStreams;
+  #waiting = new Map<number, { resolve: (value: unknown) => void; reject: (e: Error) => void }>();
+  #count = 0;
+  #log = "";
+  #closing = false;
+  #ended = false;
+
+  constructor(args: string[], folder: string, onEvent: (event: ChatEvent) => void = () => {}) {
+    const [command = "", ...first] = program();
+    this.#child = spawn(command, [...first, "serve", ...args], { cwd: folder, env: environment(), windowsHide: true });
+    const read = lineReader<FromEngine>((message) => {
+      if ("event" in message) return onEvent(message.event);
+      const call = this.#waiting.get(message.id);
+      this.#waiting.delete(message.id);
+      if ("error" in message) call?.reject(new Error(message.error));
+      else call?.resolve(message.result);
+    }, (line) => this.#keep(line));
+    this.#child.stdout.setEncoding("utf8").on("data", read);
+    this.#child.stderr.setEncoding("utf8").on("data", (text: string) => this.#keep(text));
+    // Writing to a program that has just ended fails here. The end itself is handled below.
+    this.#child.stdin.on("error", () => {});
+    const ended = (why: string) => {
+      if (this.#ended) return;
+      this.#ended = true;
+      for (const { reject } of this.#waiting.values()) reject(new Error(why));
+      this.#waiting.clear();
+      if (!this.#closing) onEvent({ type: "failed", message: why });
+    };
+    this.#child.on("error", (e) => ended((e as NodeJS.ErrnoException).code === "ENOENT" ? `The Keyser engine could not be started: ${existsSync(folder) ? `${command} was not found` : `the folder ${folder} is gone`}.` : `The Keyser engine could not be started: ${e.message}`));
+    this.#child.on("close", (code) => ended(`The Keyser engine stopped${code ? ` (code ${code})` : ""}.${this.#log.trim() ? ` It said: ${this.#log.trim().split("\n").slice(-3).join(" ")}` : ""}`));
+  }
+
+  /** Only the end of what it printed, for the message when it stops by itself. */
+  #keep(text: string) {
+    this.#log = (this.#log + text).slice(-2000);
+  }
+
+  call(method: string, params?: unknown): Promise<unknown> {
+    if (this.#ended) return Promise.reject(new Error("The Keyser engine is not running."));
+    return new Promise((resolve, reject) => {
+      const id = ++this.#count;
+      this.#waiting.set(id, { resolve, reject });
+      this.#child.stdin.write(toLine({ id, method, params }));
+    });
+  }
+
+  /** Lets it save and stop by itself, and ends it if it does not. */
+  close() {
+    if (this.#closing || this.#ended) return;
+    this.#closing = true;
+    this.#child.stdin.end();
+    const timer = setTimeout(() => this.#child.kill(), 3000);
+    this.#child.once("close", () => clearTimeout(timer));
+  }
+}

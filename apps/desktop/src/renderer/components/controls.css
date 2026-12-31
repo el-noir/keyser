@@ -1,0 +1,24 @@
+.button { height: 30px; padding: 0 12px; border-radius: 6px; display: inline-flex; align-items: center; gap: 9px; background: var(--selected); font-weight: 500; white-space: nowrap; flex: none; }
+.button:hover { filter: brightness(1.12); }
+.button.main { background: var(--button); color: var(--button-text); }
+.button.main:hover { filter: brightness(0.93); }
+.button:disabled { opacity: 0.45; filter: none; }
+.icon-button { width: 24px; height: 24px; border-radius: 5px; display: grid; place-items: center; color: var(--text-3); flex: none; }
+.icon-button:hover, .icon-button[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+.field { height: 34px; width: 100%; padding: 0 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--editor); user-select: text; }
+.field:focus { outline: none; border-color: var(--text-3); }
+.menu { position: fixed; z-index: 40; min-width: 210px; max-width: 380px; max-height: min(440px, 80vh); overflow: auto; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow); padding: 6px; }
+.menu .field { margin-bottom: 6px; }
+.menu-item { width: 100%; min-height: 32px; border-radius: 5px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; }
+.menu-item:focus, .menu-item:hover { background: var(--selected); outline: none; }
+.menu-item small { display: block; color: var(--text-3); font-size: 12.3px; }
+.menu-item .tick { margin-left: auto; color: var(--text-2); }
+.menu-item.danger { color: var(--removed); }
+.menu-line { height: 1px; background: var(--line); margin: 6px 4px; }
+.menu-title { padding: 6px 10px 3px; color: var(--text-3); font-size: 12.3px; }
+.veil { position: fixed; inset: 0; z-index: 50; background: #0007; display: grid; place-items: center; -webkit-app-region: no-drag; }
+.dialog { width: min(440px, 90vw); background: var(--raised); border: 1px solid var(--line-strong); border-radius: 9px; box-shadow: var(--shadow); padding: 20px; }
+.dialog h2 { font-size: 15.5px; font-weight: 600; }
+.dialog p { color: var(--text-2); margin: 6px 0 18px; line-height: 1.5; }
+.dialog div { display: flex; gap: 8px; justify-content: flex-end; }
+.message { position: fixed; z-index: 60; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: 70vw; background: var(--button); color: var(--button-text); border-radius: 7px; padding: 9px 14px; box-shadow: var(--shadow); user-select: text; }

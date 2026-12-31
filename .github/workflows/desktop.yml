@@ -1,0 +1,57 @@
+name: desktop
+# Checks the desktop app, builds its installer on each system and drives the packaged app the way a person would.
+on:
+  push:
+    branches: [main, dev]
+    paths: ["apps/desktop/**", "packages/**", "profiles/**", "themes/**", "skills/**", "bun.lock", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["apps/desktop/**", "packages/**", "profiles/**", "themes/**", "skills/**", "bun.lock", ".github/workflows/desktop.yml"]
+permissions:
+  contents: read
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, program: dist/win-unpacked/Keyser.exe, installer: "*.exe" }
+          - { os: ubuntu-latest, name: linux, program: dist/linux-unpacked/keyser-desktop, installer: "*.AppImage" }
+          - { os: macos-latest, name: mac, program: dist/mac-arm64/Keyser.app/Contents/MacOS/Keyser, installer: "*.dmg" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: bun install --frozen-lockfile
+      - name: Fetch Electron
+        run: node node_modules/electron/install.js
+      - name: Types, unit tests and build
+        run: bun run check
+      - name: Build the installer
+        run: bun run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          GH_TOKEN: ${{ github.token }}
+      - name: Drive the packaged app
+        run: |
+          export KEYSER_APP_PROGRAM="$PWD/${{ matrix.program }}"
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a bunx playwright test; else bunx playwright test; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keyser-desktop-${{ matrix.name }}
+          path: |
+            apps/desktop/dist/${{ matrix.installer }}
+            apps/desktop/test-results/
+          retention-days: 14

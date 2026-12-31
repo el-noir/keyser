@@ -1,0 +1,117 @@
+// What the window may ask the main process for, and what it is told. The preload script exposes exactly this.
+import type { AccountMethods, ChatEvent, ChatMethods } from "@protocol/messages.ts";
+
+export type Theme = "system" | "dark" | "light";
+
+export interface ProjectInfo {
+  /** The folder's full path. */
+  root: string;
+  name: string;
+}
+
+export interface Boot {
+  platform: NodeJS.Platform;
+  version: string;
+  theme: Theme;
+  dark: boolean;
+  project: ProjectInfo | null;
+  recent: ProjectInfo[];
+}
+
+export interface Entry {
+  name: string;
+  /** Relative to the project, always with forward slashes. */
+  path: string;
+  folder: boolean;
+}
+
+export type FileContent =
+  | { kind: "text"; text: string; stamp: number }
+  | { kind: "picture"; url: string }
+  | { kind: "other"; why: string };
+
+export type GitMark = "M" | "A" | "D";
+
+export interface GitFile {
+  path: string;
+  mark: GitMark;
+  added: number;
+  removed: number;
+}
+
+export interface GitState {
+  /** False when the folder is not in a git repository, or git is not installed. */
+  repo: boolean;
+  branch: string;
+  files: GitFile[];
+}
+
+export interface DiffRow {
+  sign: "+" | "-" | " ";
+  /** Line number in the new file, or in the old one for a removed line. */
+  line: number;
+  text: string;
+}
+
+/** Runs of lines that belong together. */
+export type Diff = DiffRow[][];
+
+export interface Methods {
+  boot: { params: undefined; result: Boot };
+  setTheme: { params: { theme: Theme }; result: null };
+  /** Shows the system's folder picker. Null when the person closed it. */
+  pickFolder: { params: undefined; result: ProjectInfo | null };
+  openFolder: { params: { root: string }; result: ProjectInfo };
+  newWindow: { params: undefined; result: null };
+  forgetFolder: { params: { root: string }; result: ProjectInfo[] };
+  openLink: { params: { url: string }; result: null };
+  /** Shows a file of the project in the system's file manager. */
+  reveal: { params: { path: string }; result: null };
+  /** Files with changes that are not saved, so closing the window can ask first. */
+  unsaved: { params: { count: number }; result: null };
+
+  account: { params: { method: keyof AccountMethods; params?: unknown }; result: unknown };
+
+  chatOpen: { params: { session?: string }; result: string };
+  chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };
+  chatClose: { params: { chat: string }; result: null };
+
+  list: { params: { folder: string }; result: Entry[] };
+  /** Every file worth offering by name: what git knows about, or a walk that skips the usual build folders. */
+  allFiles: { params: undefined; result: string[] };
+  read: { params: { path: string }; result: FileContent };
+  /** Saves a file. Fails when it changed on disk after `stamp`, unless `stamp` is left out. */
+  write: { params: { path: string; text: string; stamp?: number }; result: number };
+  create: { params: { path: string; folder: boolean }; result: null };
+  rename: { params: { from: string; to: string }; result: null };
+  /** Moves a file or folder to the system's bin. */
+  trash: { params: { path: string }; result: null };
+  /** The folders to watch from now on. Changes arrive as `disk` events. */
+  watch: { params: { folders: string[] }; result: null };
+
+  gitState: { params: undefined; result: GitState };
+  gitDiff: { params: { path: string }; result: Diff };
+  /** The file as it was at the last commit, or null when it is new. */
+  gitBefore: { params: { path: string }; result: string | null };
+
+  terminalOpen: { params: { cols: number; rows: number }; result: { id: string; shell: string } };
+  terminalWrite: { params: { id: string; data: string }; result: null };
+  terminalSize: { params: { id: string; cols: number; rows: number }; result: null };
+  terminalClose: { params: { id: string }; result: null };
+}
+
+export interface Events {
+  chat: { chat: string; event: ChatEvent };
+  /** Something changed inside these watched folders. */
+  disk: { folders: string[] };
+  terminal: { id: string; data: string };
+  terminalEnd: { id: string; code: number };
+  dark: { dark: boolean };
+  /** A page in the browser pane asked for a new window. */
+  popup: { url: string };
+}
+
+export interface Bridge {
+  call: <K extends keyof Methods>(method: K, ...params: Methods[K]["params"] extends undefined ? [] : [Methods[K]["params"]]) => Promise<Methods[K]["result"]>;
+  on: <K extends keyof Events>(event: K, use: (value: Events[K]) => void) => () => void;
+}

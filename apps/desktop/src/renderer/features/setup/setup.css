@@ -1,0 +1,10 @@
+.setup { height: 100%; overflow: auto; background: var(--chat); display: grid; justify-items: center; align-content: safe center; padding: 40px 24px; }
+.setup > div { width: min(480px, 100%); }
+.setup h1 { font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
+.setup p { color: var(--text-2); margin: 5px 0 18px; line-height: 1.5; }
+.setup .foot { display: flex; gap: 8px; margin-top: 14px; }
+.choices { border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 340px; padding: 5px; }
+.choice { width: 100%; min-height: 36px; border-radius: 5px; padding: 6px 11px; display: flex; align-items: center; gap: 10px; }
+.choice:hover, .choice:focus { background: var(--selected); outline: none; }
+.choice .dim { margin-left: auto; font-size: 12.8px; }
+.trouble { color: var(--removed); margin-top: 11px; line-height: 1.5; user-select: text; }

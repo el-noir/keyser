@@ -76,6 +76,14 @@ with the changed part of each line marked. `/theme` changes the colours.
 The pictures are the program's real output with a stand-in model behind it. Colours follow your terminal's own
 palette unless you pick a theme. [The session](docs/guides/session.md) describes every key and command.
 
+## The desktop app
+
+The same agent in a window: chats in tabs, with files, a code editor, terminals, a browser and your changes side by
+side. It reads and saves the same keys, settings and conversations as the terminal. It is new and not in a release yet;
+[the desktop app](docs/guides/desktop.md) says how to build it and what each part does.
+
+![The desktop app: a chat at work, the file it changed, a terminal and the project's files](assets/desktop.png)
+
 ## Layout
 
 | Folder | What it holds |
@@ -89,6 +97,8 @@ palette unless you pick a theme. [The session](docs/guides/session.md) describes
 | [`packages/security/`](packages/security) | Authorised security testing: scope, the lock on commands, findings, evidence, reports |
 | [`packages/tui/`](packages/tui) | The full-screen session: screen and commands, components, first-time setup, themes and motion |
 | [`packages/cli/`](packages/cli) | The `keyser` command, one file per command |
+| [`packages/protocol/`](packages/protocol) | The messages an app and `keyser serve` exchange |
+| [`apps/desktop/`](apps/desktop) | The desktop app for Windows, macOS and Linux |
 | [`profiles/`](profiles) | Model families and providers as data. A new model or endpoint is usually a JSON change |
 | [`themes/`](themes) | The colours of the named themes, one file each |
 | [`skills/`](skills) | The skills that come inside every copy of Keyser: code review, debugging, commit messages, release notes, security review. Add one with a Markdown file |

@@ -95,6 +95,9 @@ export interface Step {
 
 export interface ReceiptView {
   result: "fail-first" | "proved" | "unverified";
+  /** What shows that the work is right, or that nothing does, in one or two lines. */
+  short: { label: string; text: string }[];
+  /** The whole receipt, in the words the person chose in the settings. */
   rows: { label: string; lines: string[] }[];
   files: { path: string; status: "new" | "changed" | "removed"; added: number; removed: number }[];
   costUsd: number | null;

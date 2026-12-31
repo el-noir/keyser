@@ -11,6 +11,12 @@ import { checkModelName, effortsFor, listFailure, listModels } from "../provider
 import { listSessions } from "../session/store.ts";
 import { serve } from "./wire.ts";
 
+/** Names as their makers write them. The terminal uses the ids, because people type them there. */
+const TITLES: Record<string, string> = {
+  anthropic: "Anthropic (Claude)", openai: "OpenAI (GPT)", chatgpt: "ChatGPT plan", claude: "Claude plan", gemini: "Google Gemini", openrouter: "OpenRouter", deepseek: "DeepSeek", groq: "Groq", xai: "xAI (Grok)",
+  mistral: "Mistral", together: "Together AI", fireworks: "Fireworks", cerebras: "Cerebras", ollama: "Ollama", lmstudio: "LM Studio",
+};
+
 const provider = (id: string) => {
   const entry = loadProviders()[id];
   if (!entry) throw new Error(`There is no provider "${id}".`);
@@ -20,7 +26,7 @@ const provider = (id: string) => {
 async function providerRows(): Promise<ProviderRow[]> {
   const rows = await Promise.all(Object.entries(loadProviders()).filter(([id]) => !TWINS.includes(id)).map(async ([id, entry]): Promise<ProviderRow | undefined> => {
     const status = providerStatus(id, entry);
-    const name = NAMES[id] ?? id;
+    const name = TITLES[id] ?? NAMES[id] ?? id;
     if (!entry.keyEnv && !entry.auth && LOCAL.test(entry.baseUrl ?? "")) {
       const up = await localServerUp(entry);
       return { id, name, ready: up, note: up ? "running on this computer" : "local server, not running", signIn: "none" };
@@ -46,7 +52,7 @@ export async function serveAccount(version: string): Promise<number> {
       if (rejected) {
         // A key that worked before is not lost to a mistyped new one.
         saveKey(id, before.source === "saved" ? before.apiKey : undefined);
-        throw new Error(`${NAMES[id] ?? id} did not accept that key, so it was not saved. It said: ${rejected}`);
+        throw new Error(`${TITLES[id] ?? NAMES[id] ?? id} did not accept that key, so it was not saved. It said: ${rejected}`);
       }
       return null;
     },

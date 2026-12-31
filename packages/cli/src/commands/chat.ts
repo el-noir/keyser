@@ -96,7 +96,7 @@ export function savedSettingRows(folder: string): { key: string; label: string; 
   const onOff = (on: string, off: string) => [{ value: "on", description: on }, { value: "off", description: off }];
   return [
     { key: "approvals", label: "When to ask", value: saved.approvals ?? "auto-edit", choices: [{ value: "ask", description: "Before every change and command" }, { value: "auto-edit", description: "Edit freely, ask before commands that nothing holds in" }, { value: "full-auto", description: "Never ask" }] },
-    { key: "words", label: "Words", value: saved.words ?? "technical", choices: [{ value: "technical", description: "Short and exact, for people who write code" }, { value: "plain", description: "Everyday words, for people who do not" }] },
+    { key: "words", label: "Words", value: saved.words ?? "technical", choices: [{ value: "technical", description: "Short and exact, for people who write code" }, { value: "plain", description: "Everyday words, for people who do not write code" }] },
     { key: "gate", label: "Finish check", value: saved.gate ?? "on", choices: onOff("Send the agent back if it changed files and proved nothing", "Let the agent decide when it is done") },
     { key: "web", label: "Web", value: saved.web ?? "on", choices: onOff("The agent may search the web and read pages", "The agent stays off the web") },
     { key: "memory", label: "Memory", value: saved.memory ?? "on", choices: onOff("Keep notes between conversations", "Start fresh every time") },

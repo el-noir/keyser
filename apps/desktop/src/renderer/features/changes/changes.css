@@ -1,0 +1,4 @@
+.change-list { flex: 1; min-height: 0; overflow: auto; padding-bottom: 16px; }
+.change > .head { width: 100%; }
+.change > .head:hover { background: var(--hover); }
+.change .code-lines { margin-bottom: 8px; }

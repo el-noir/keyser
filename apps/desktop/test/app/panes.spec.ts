@@ -1,0 +1,52 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { expect, test } from "./support/app.ts";
+
+test("a terminal runs in the project, and the browser opens what it serves", async ({ desk }) => {
+  desk.file("readme.md", "# shop\n");
+  const server = createServer((_, res) => void res.writeHead(200, { "content-type": "text/html" }).end("<title>Harbour Goods</title><h1>Your cart</h1>"));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  desk.file("dev.mjs", `import { writeFileSync } from "node:fs";\nconsole.log("Local: http://localhost:${port}/");\nwriteFileSync("said.txt", process.cwd());\n`);
+  const { app, page } = await desk.start();
+  await page.getByRole("button", { name: "Terminal", exact: true }).click();
+  const terminal = page.locator(".xterm-rows");
+  await expect(terminal).toContainText(/\S/);
+  await page.keyboard.type("node dev.mjs");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => {
+    try {
+      return desk.read("said.txt");
+    } catch {
+      return "";
+    }
+  }).toContain("shop");
+  await expect(page.locator(".pane-tab.terminal")).toContainText("node dev.mjs");
+  await page.getByRole("button", { name: "Browser", exact: true }).click();
+  await page.getByRole("button", { name: `localhost:${port}` }).click();
+  await expect(page.locator(".pane-tab.browser")).toContainText("Harbour Goods");
+
+  // The page is on its own: no bridge to the app, and no Node.
+  const inside = await app.evaluate(async ({ webContents }) => {
+    const web = webContents.getAllWebContents().find((w) => w.getType() === "webview")!;
+    return web.executeJavaScript("[typeof window.keyser, typeof require, typeof process, document.querySelector('h1').textContent]") as Promise<string[]>;
+  });
+  expect(inside).toEqual(["undefined", "undefined", "undefined", "Your cart"]);
+  server.close();
+});
+
+test("changes list every file that differs from the last commit", async ({ desk }) => {
+  desk.file("src/a.ts", "export const a = 1;\n");
+  desk.file("old.txt", "old\n");
+  desk.commit();
+  desk.file("src/a.ts", "export const a = 2;\n");
+  desk.file("src/new.ts", "export const fresh = true;\nexport const more = 1;\n");
+  const { page } = await desk.start();
+  await page.getByRole("button", { name: "Changes" }).click();
+  const changes = page.locator(".change-list");
+  await expect(changes).toContainText("a.ts");
+  await expect(changes.locator(".code-line.minus")).toContainText("a = 1");
+  await expect(changes.locator(".code-line.plus").first()).toContainText("a = 2");
+  await expect(page.getByText("2 files on main")).toBeVisible();
+  await expect(changes).toContainText("export const fresh = true;");
+});

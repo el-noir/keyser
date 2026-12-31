@@ -6,7 +6,7 @@ import { modeChoices, questionFor } from "@agent-harness/tui/session/approvals.t
 import { explainCall } from "@agent-harness/tui/session/plainwords.ts";
 import { diffLines, todoRows } from "@agent-harness/tui/components/toolcard.ts";
 import { hostFor } from "../commands/chat.ts";
-import { receiptRows } from "../proof/receipt.ts";
+import { receiptRows, type Receipt } from "../proof/receipt.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { finish, stepFor, transcript } from "./transcript.ts";
 import { serve } from "./wire.ts";
@@ -20,11 +20,24 @@ const TITLES: Record<AskView["kind"], string> = {
   question: "Keyser has a question",
 };
 
+/** The heart of a receipt. Only what keyser saw for itself, never what the model said. */
+export function shortReceipt(r: Receipt): ReceiptView["short"] {
+  const named = (command: string) => (command.length > 60 ? "The test" : command.replace(/\s+/g, " "));
+  if (r.result === "fail-first") {
+    const command = r.proof?.command ?? r.check?.command ?? "The test";
+    return [{ label: "Before the change", text: `${named(command)} failed, so the problem was real` }, { label: "After the change", text: `${named(command)} passes` }];
+  }
+  if (r.result === "proved") return [{ label: "Checked", text: `${named(r.check?.after === "passed" ? r.check.command : (r.ran.findLast((c) => c.passed)?.command ?? "A command"))} passes after the change` }];
+  return [{ label: "Not tested", text: r.why ? `${r.why[0]!.toUpperCase()}${r.why.slice(1)}` : "Nothing shows yet that this works" }];
+}
+
 function receiptView(session: Session): ReceiptView | undefined {
   const r = session.receipt();
   return r && {
     result: r.result,
-    rows: receiptRows(r, session.words === "plain"),
+    short: shortReceipt(r),
+    // The app has an Undo button where the terminal has a command.
+    rows: receiptRows(r, session.words === "plain").map(({ label, lines }) => ({ label, lines: lines.map((l) => l.replace(" /undo takes the changes back.", "")) })),
     files: r.files.map((f) => ({ path: f.path, status: f.status, added: f.added ?? 0, removed: f.removed ?? 0 })),
     costUsd: r.costUsd,
     seconds: r.seconds,
@@ -35,6 +48,7 @@ function start(session: Session, version: string): Promise<number> {
   const host = hostFor(session, version);
   let fresh = !session.resumed;
   let turn: AbortController | undefined;
+  let running: Promise<void> | undefined;
   let steps: Step[] = [];
   let count = 0;
   let asks = 0;
@@ -195,7 +209,7 @@ function start(session: Session, version: string): Promise<number> {
         session.agent.steer(text);
         host.heard(text);
         item({ kind: "user", text, waiting: true });
-      } else void run(text);
+      } else running = run(text);
       return null;
     },
     stop: () => {
@@ -251,8 +265,11 @@ function start(session: Session, version: string): Promise<number> {
     replay: ({ path }) => host.replay!(path),
   });
   wire.emit({ type: "ready", state: state(), items: session.resumed ? transcript(session.agent.messages, session.resumed.said, session.resumed.title) : [] });
-  return wire.closed.then(() => {
+  return wire.closed.then(async () => {
+    // Closing stops the work. What was said and done so far is saved, so the conversation can be opened again.
     turn?.abort(new Error("the app closed"));
+    for (const close of [...waiting.values()]) close(undefined);
+    await running;
     return 0;
   });
 }

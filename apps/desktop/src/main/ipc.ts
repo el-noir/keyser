@@ -1,0 +1,100 @@
+// Answers what the window asks for. Every request is checked here: who sent it, and that its project is open.
+import { app, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from "electron";
+import type { Methods } from "@shared/api.ts";
+import * as files from "./files.ts";
+import { gitBefore, gitDiff, gitState } from "./git.ts";
+import { isHome } from "./page.ts";
+import { inside } from "./paths.ts";
+import type { Project } from "./project.ts";
+import * as store from "./store.ts";
+import { AppWindow, openOutside } from "./window.ts";
+
+type Handlers = { [K in keyof Methods]: (params: Methods[K]["params"], from: AppWindow) => Promise<Methods[K]["result"]> | Methods[K]["result"] };
+
+const project = (from: AppWindow): Project => {
+  if (!from.project) throw new Error("Open a folder first.");
+  return from.project;
+};
+
+const done = async (work: unknown): Promise<null> => {
+  await work;
+  return null;
+};
+
+const handlers: Handlers = {
+  boot: (_, from) => ({
+    platform: process.platform,
+    version: app.getVersion(),
+    theme: store.load().theme,
+    dark: nativeTheme.shouldUseDarkColors,
+    project: from.project ? store.describe(from.project.root) : null,
+    recent: store.recent(),
+  }),
+  setTheme: ({ theme }) => {
+    nativeTheme.themeSource = theme;
+    return done(store.save({ theme }));
+  },
+  pickFolder: async (_, from) => {
+    const picked = await dialog.showOpenDialog(from.window, { title: "Open a project folder", properties: ["openDirectory", "createDirectory"] });
+    const folder = picked.filePaths[0];
+    return folder ? from.open(folder) : null;
+  },
+  openFolder: ({ root }, from) => {
+    // The page may only reopen a folder the person has picked before.
+    if (!store.load().recent.includes(root)) throw new Error("Pick this folder with Open folder first.");
+    return from.open(root);
+  },
+  newWindow: () => done(new AppWindow().load()),
+  forgetFolder: ({ root }) => {
+    store.forget(root);
+    return store.recent();
+  },
+  openLink: ({ url }) => done(openOutside(url)),
+  reveal: async ({ path }, from) => done(shell.showItemInFolder(await inside(project(from).root, path))),
+  unsaved: ({ count }, from) => {
+    from.unsaved = Number(count) || 0;
+    return null;
+  },
+
+  account: ({ method, params }, from) => project(from).account(method, params),
+  chatOpen: ({ session }, from) => project(from).openChat(session),
+  chatCall: ({ chat, method, params }, from) => project(from).callChat(chat, method, params),
+  chatClose: ({ chat }, from) => done(project(from).closeChat(chat)),
+
+  list: ({ folder }, from) => files.list(project(from).root, folder),
+  allFiles: (_, from) => files.allFiles(project(from).root),
+  read: ({ path }, from) => files.read(project(from).root, path),
+  write: ({ path, text, stamp }, from) => files.write(project(from).root, path, text, stamp),
+  create: ({ path, folder }, from) => done(files.create(project(from).root, path, folder)),
+  rename: ({ from: a, to }, from) => done(files.move(project(from).root, a, to)),
+  trash: async ({ path }, from) => {
+    const { root } = project(from);
+    const full = await inside(root, path);
+    if (full === root) throw new Error("The project folder itself cannot be deleted from here.");
+    return done(shell.trashItem(full));
+  },
+  watch: ({ folders }, from) => done(project(from).watcher.set(folders)),
+
+  gitState: (_, from) => gitState(project(from).root),
+  gitDiff: ({ path }, from) => gitDiff(project(from).root, path),
+  gitBefore: ({ path }, from) => gitBefore(project(from).root, path),
+
+  terminalOpen: ({ cols, rows }, from) => project(from).terminals.open(cols, rows),
+  terminalWrite: ({ id, data }, from) => done(from.project?.terminals.write(id, data)),
+  terminalSize: ({ id, cols, rows }, from) => done(from.project?.terminals.resize(id, cols, rows)),
+  terminalClose: ({ id }, from) => done(from.project?.terminals.close(id)),
+};
+
+export function answerWindows() {
+  ipcMain.handle("call", async (event: IpcMainInvokeEvent, method: string, params: unknown) => {
+    try {
+      const from = AppWindow.of(event.sender);
+      if (!from || event.senderFrame !== event.sender.mainFrame || !isHome(event.senderFrame.url)) throw new Error("This page may not use the app.");
+      if (!Object.hasOwn(handlers, method)) throw new Error(`There is no "${method}".`);
+      return { result: await (handlers as unknown as Record<string, (p: unknown, from: AppWindow) => unknown>)[method]!(params, from) };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+}
+
