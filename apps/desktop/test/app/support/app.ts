@@ -63,7 +63,11 @@ export const test = base.extend<{ desk: Desk }>({
         return { app, page };
       },
     });
-    for (const app of apps) await app.close().catch(() => {});
+    for (const app of apps) {
+      // A test may end while a chat is still finishing its turn. Nobody is there to answer "Close this window?".
+      await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0)).catch(() => {});
+      await app.close().catch(() => {});
+    }
     model.stop();
     rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   },
