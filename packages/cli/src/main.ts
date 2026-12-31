@@ -13,6 +13,8 @@ import { best } from "./commands/best.ts";
 import { receipt, replay } from "./commands/proof.ts";
 import { evidence, findings, report, scope } from "./commands/scope.ts";
 import { BRIDGE_WORD, runBridge } from "@agent-harness/security/bridge.ts";
+import { serveAccount } from "./serve/account.ts";
+import { serveChat } from "./serve/chat.ts";
 import { firstRun, setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
 import { loadSettings } from "./config/settings.ts";
@@ -117,6 +119,9 @@ async function main(argv: string[]): Promise<number> {
     case "overnight":
       return overnight(rest);
   }
+  // For apps such as the desktop one, which speak JSON lines (packages/protocol). Not in the help: nobody types it.
+  if (command === "serve" && rest[0] === "account") return serveAccount(pkg.version);
+  if (command === "serve" && rest[0] === "chat") return serveChat(rest.slice(1), pkg.version);
   // No command: `keyser -p "..."` answers once, anything else opens a session, with the words as its first message.
   if (argv.some((arg) => HEADLESS_FLAGS.includes(arg))) return run(argv, { memory: true });
   // One word that is nearly a command is far more likely a slip than a message for the agent.

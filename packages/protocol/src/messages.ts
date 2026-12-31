@@ -1,0 +1,175 @@
+// What an app and the keyser program say to each other. The app starts `keyser serve account` once, and
+// `keyser serve chat` for every open conversation, then speaks JSON lines over standard input and output.
+
+export type AskMode = "ask" | "auto-edit" | "full-auto";
+
+/** One request from the app. Each gets exactly one Reply with the same id. */
+export interface Request<M extends string = string> {
+  id: number;
+  method: M;
+  params?: unknown;
+}
+
+export type Reply = { id: number; result: unknown } | { id: number; error: string };
+
+/** A line the app gets: an answer to a request, or something that happened. */
+export type FromEngine = Reply | { event: ChatEvent };
+
+// ---- Accounts: providers, models, past conversations ----
+
+export interface ProviderRow {
+  id: string;
+  name: string;
+  /** Its state in words, such as "key saved" or "local server, not running". */
+  note: string;
+  ready: boolean;
+  /** How to sign in from the app: paste a key, use the browser, or nothing to do here. */
+  signIn: "key" | "browser" | "none";
+  /** Where the provider hands out keys. */
+  keyPage?: string;
+}
+
+export interface PastChat {
+  id: string;
+  title: string;
+  /** ISO time of the last save. */
+  updated: string;
+}
+
+export interface AccountMethods {
+  state: { params: undefined; result: { version: string; model: string | undefined; providers: ProviderRow[] } };
+  /** Checks the key with the provider and saves it. Fails with the provider's own words when it is refused. */
+  saveKey: { params: { provider: string; key: string }; result: null };
+  removeKey: { params: { provider: string }; result: null };
+  /** Signs in through the browser. The answer comes when the person has finished there. */
+  signIn: { params: { provider: string }; result: null };
+  models: { params: { provider: string }; result: string[] };
+  /** Sends the model one test message and makes it the default. */
+  useModel: { params: { model: string; untested?: boolean }; result: null };
+  chats: { params: { folder: string }; result: PastChat[] };
+  settings: { params: { folder: string }; result: SettingRow[] };
+  saveSetting: { params: { key: string; value: string | null }; result: null };
+}
+
+export interface SettingRow {
+  key: string;
+  label: string;
+  value: string;
+  choices: { value: string; description: string }[];
+}
+
+// ---- One conversation ----
+
+export interface ChatState {
+  id: string;
+  title: string;
+  model: string;
+  effort: string | null;
+  efforts: string[];
+  mode: AskMode;
+  modes: { value: AskMode; label: string; description: string }[];
+  /** How commands are held, in words. */
+  safety: string;
+  sandboxed: boolean;
+  /** Dollars used by this conversation while it has been open, or null where the price is not known. */
+  spent: number | null;
+}
+
+export interface DiffLine {
+  sign: "+" | "-";
+  text: string;
+}
+
+/** One thing the agent did. */
+export interface Step {
+  n: number;
+  tool: string;
+  verb: string;
+  what: string;
+  /** The file it read or changed, as the agent wrote it. */
+  path?: string;
+  diff?: DiffLine[];
+  state: "running" | "ok" | "failed";
+  output?: string;
+}
+
+export interface ReceiptView {
+  result: "fail-first" | "proved" | "unverified";
+  rows: { label: string; lines: string[] }[];
+  files: { path: string; status: "new" | "changed" | "removed"; added: number; removed: number }[];
+  costUsd: number | null;
+  seconds: number;
+}
+
+/** What has been said and done, in order. A saved conversation is turned back into these. */
+export type Item =
+  | { kind: "user"; text: string; waiting?: boolean }
+  | { kind: "text"; text: string }
+  | { kind: "step"; step: Step }
+  | { kind: "note"; text: string; tone: "quiet" | "warning" | "error" }
+  | { kind: "receipt"; receipt: ReceiptView };
+
+export interface AskView {
+  id: number;
+  /** "question" is the agent asking something of its own; every other kind asks for a yes. */
+  kind: "command" | "change" | "note" | "outside" | "site" | "question";
+  title: string;
+  /** The command, address, note or question itself. */
+  body: string;
+  /** What it does in everyday words, looked up from the command and never the model's own account. */
+  plain: string[];
+  why: string;
+  diff?: DiffLine[];
+  /** The command prefix or site that can be allowed from now on. */
+  remember?: string;
+  canStopAsking: boolean;
+  /** The agent's suggested answers, for a question. */
+  options: string[];
+}
+
+export type AskAnswer = { choice: "yes" | "remember" | "session" | "no" } | { choice: "instead"; text: string } | { choice: "option"; text: string };
+
+export interface HistoryPoint {
+  id: number;
+  label: string;
+  time: string;
+  /** False when only the files can go back. */
+  conversation: boolean;
+}
+
+export type ChatEvent =
+  | { type: "ready"; state: ChatState; items: Item[] }
+  | { type: "state"; state: ChatState }
+  | { type: "item"; item: Item }
+  | { type: "delta"; text: string }
+  | { type: "step"; step: Step }
+  | { type: "plan"; steps: { mark: " " | "~" | "x"; text: string }[] }
+  | { type: "activity"; text: string }
+  | { type: "ask"; ask: AskView }
+  /** The question is gone: it was answered, or the work was stopped. */
+  | { type: "asked"; id: number }
+  | { type: "working"; since: number }
+  | { type: "idle"; status: string }
+  /** The conversation could not be opened at all. */
+  | { type: "failed"; message: string };
+
+export interface ChatMethods {
+  /** Starts work, or adds to the work in progress when the agent is already busy. */
+  send: { params: { text: string }; result: null };
+  stop: { params: undefined; result: null };
+  answer: { params: { id: number; answer: AskAnswer }; result: null };
+  setMode: { params: { mode: AskMode }; result: null };
+  setModel: { params: { model: string }; result: null };
+  setEffort: { params: { level: string | null }; result: null };
+  models: { params: undefined; result: string[] };
+  history: { params: undefined; result: { points: HistoryPoint[]; note?: string } };
+  /** Puts the folder and the conversation back to just before a message was sent. Returns that message. */
+  goBack: { params: { point: number }; result: { text: string; lines: string[]; conversation: boolean } };
+  undo: { params: undefined; result: { title: string; lines: string[] } | null };
+  redo: { params: undefined; result: { title: string; lines: string[] } | null };
+  /** Writes the session as one web page and returns its path. */
+  replay: { params: { path: string }; result: string };
+}
+
+export type Params<M, K extends keyof M> = M[K] extends { params: infer P } ? P : never;
+export type Result<M, K extends keyof M> = M[K] extends { result: infer R } ? R : never;

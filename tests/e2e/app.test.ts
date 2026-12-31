@@ -1,0 +1,123 @@
+// The protocol the desktop app speaks, against the real program and a stand-in model.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { PastChat, ProviderRow } from "../../packages/protocol/src/messages.ts";
+import { app } from "../support/app.ts";
+import { desk } from "../support/keyser.ts";
+import { task } from "../support/standin.ts";
+
+let d: ReturnType<typeof desk>;
+beforeEach(() => {
+  d = desk();
+});
+afterEach(() => d.close());
+const SLOW = 40_000;
+const ARGS = ["chat", "--model", "lab/small", "--sandbox", "off", "--no-gate"];
+const text = (name: string) => readFileSync(join(d.project, name), "utf8");
+
+test("a change is asked about, made, shown with its receipt, and taken back", async () => {
+  d.file("price.js", "export const total = (p, q) => p;\n");
+  d.file("AGENTS.md", "Always be brief.\n");
+  const a = app(d, [...ARGS, "--approvals", "ask"]);
+  const ready = await a.next("ready");
+  expect(ready.state).toMatchObject({ model: "lab/small", mode: "ask", sandboxed: false });
+  expect(ready.items).toEqual([]);
+
+  await a.call("send", { text: task("fix the total", [{ name: "edit", input: { path: "price.js", old: "=> p;", new: "=> p * q;" } }, "Fixed."]) });
+  const ask = await a.asked();
+  expect(ask).toMatchObject({ kind: "change", body: "price.js", canStopAsking: true });
+  expect(ask.diff).toEqual([{ sign: "-", text: "=> p;" }, { sign: "+", text: "=> p * q;" }]);
+  expect(text("price.js")).toContain("=> p;");
+  await expect(a.call("undo")).rejects.toThrow("Stop the agent first");
+  await a.call("answer", { id: ask.id, answer: { choice: "yes" } });
+  expect((await a.next("idle")).status).toBe("done");
+  expect(text("price.js")).toContain("p * q");
+  expect(a.events.some((e) => e.type === "step" && e.step.state === "ok" && e.step.path === "price.js")).toBe(true);
+  expect(a.items().find((i) => i.kind === "receipt")).toMatchObject({ receipt: { files: [{ path: "price.js", status: "changed" }] } });
+
+  const undone = await a.call<{ lines: string[] }>("undo");
+  expect(undone.lines.join()).toContain("price.js");
+  expect(text("price.js")).toContain("=> p;");
+  await a.close();
+
+  // Opened again, the conversation shows what was typed and not what keyser put around it.
+  const chats = app(d, ["account"]);
+  const [past] = await chats.call<PastChat[]>("chats", { folder: d.project });
+  expect(past!.title).toBe("fix the total");
+  await chats.close();
+  const b = app(d, [...ARGS, "--session", past!.id]);
+  const again = await b.next("ready");
+  const said = again.items.filter((i) => i.kind === "user");
+  expect(said).toHaveLength(1);
+  expect(said[0]!.kind === "user" && said[0]!.text.startsWith("fix the total")).toBe(true);
+  expect(again.items.some((i) => i.kind === "step" && i.step.state === "ok")).toBe(true);
+  await b.close();
+}, SLOW);
+
+test("a command waits for a yes, an answer that was not offered is a no, and stop closes the question", async () => {
+  const a = app(d, ARGS);
+  await a.next("ready");
+  const chained = "echo one > one.txt && echo two > two.txt";
+  await a.call("send", { text: task("run it", [{ name: "bash", input: { command: chained } }, "Skipped."]) });
+  const first = await a.asked();
+  // A chained command cannot be remembered, so nothing is offered and nothing is kept.
+  expect(first.kind).toBe("command");
+  expect(first.remember).toBeUndefined();
+  await a.call("answer", { id: first.id, answer: { choice: "remember" } });
+  await a.next("idle");
+  expect(existsSync(join(d.project, "one.txt"))).toBe(false);
+
+  await a.call("send", { text: task("again", [{ name: "bash", input: { command: "echo hi" } }, "Never said."]) });
+  const second = await a.asked();
+  expect(second.remember).toBe("echo hi");
+  await a.call("stop");
+  expect((await a.next("asked")).id).toBe(second.id);
+  expect((await a.next("idle")).status).toBe("aborted");
+  await expect(a.call("answer", { id: second.id, answer: { choice: "yes" } })).rejects.toThrow("no longer open");
+  await a.close();
+}, SLOW);
+
+test("going back to a message returns the files, the conversation and the words", async () => {
+  d.file("a.txt", "one\n");
+  const a = app(d, ARGS);
+  await a.next("ready");
+  await a.call("send", { text: task("first", [{ name: "write", input: { path: "a.txt", content: "two\n" } }, "Done."]) });
+  await a.next("idle");
+  await a.call("send", { text: task("second", [{ name: "write", input: { path: "b.txt", content: "new\n" } }, "Done."]) });
+  await a.next("idle");
+  const { points } = await a.call<{ points: { id: number; label: string }[] }>("history");
+  expect(points.map((p) => p.label)).toEqual(["second", "first"]);
+  const back = await a.call<{ text: string }>("goBack", { point: points[0]!.id });
+  expect(back.text.startsWith("second")).toBe(true);
+  expect(existsSync(join(d.project, "b.txt"))).toBe(false);
+  expect(text("a.txt")).toBe("two\n");
+  const now = await a.next("ready");
+  expect(now.items.filter((i) => i.kind === "user")).toHaveLength(1);
+  await a.close();
+}, SLOW);
+
+test("the account side lists providers, refuses a bad key and saves a tested model", async () => {
+  // A provider that wants a key, and turns down every key but one.
+  const guard = Bun.serve({ port: 0, fetch: (req) => (req.headers.get("authorization") === "Bearer good-key" ? Response.json({ data: [{ id: "m1" }] }) : new Response('{"error":{"message":"bad key"}}', { status: 401 })) });
+  writeFileSync(join(d.home, "providers.json"), JSON.stringify({ lab: { wire: "openai", baseUrl: d.model.url }, locked: { wire: "openai", baseUrl: `http://127.0.0.1:${guard.port}/`, keyEnv: "LOCKED_KEY" } }));
+  const a = app(d, ["account"]);
+  const before = await a.call<{ model?: string; providers: ProviderRow[] }>("state");
+  expect(before.model).toBeUndefined();
+  expect(before.providers.find((p) => p.id === "locked")).toMatchObject({ ready: false, signIn: "key" });
+  await expect(a.call("saveKey", { provider: "locked", key: "wrong" })).rejects.toThrow("bad key");
+  await a.call("saveKey", { provider: "locked", key: "good-key" });
+  await expect(a.call("saveKey", { provider: "locked", key: "wrong" })).rejects.toThrow("bad key");
+  expect(await a.call<string[]>("models", { provider: "locked" })).toEqual(["m1"]);
+  await a.call("useModel", { model: "lab/small" });
+  expect((await a.call<{ model?: string }>("state")).model).toBe("lab/small");
+  await expect(a.call("nonsense")).rejects.toThrow("does not know");
+  await a.close();
+  guard.stop(true);
+}, SLOW);
+
+test("a conversation that cannot open says why", async () => {
+  const a = app(d, ["chat"]);
+  expect((await a.next("failed")).message).toContain("No model is chosen");
+  expect(await a.close()).toBe(1);
+}, SLOW);

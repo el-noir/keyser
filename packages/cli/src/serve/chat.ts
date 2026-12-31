@@ -1,0 +1,268 @@
+// `keyser serve chat`: one conversation, driven by an app instead of a terminal. It uses the same session, the same
+// rules for asking and the same undo as the full-screen interface.
+import type { AskAnswer, AskView, ChatEvent, ChatMethods, ChatState, Item, ReceiptView, Step } from "@agent-harness/protocol/messages.ts";
+import type { ToolCall } from "@agent-harness/core/types.ts";
+import { modeChoices, questionFor } from "@agent-harness/tui/session/approvals.ts";
+import { explainCall } from "@agent-harness/tui/session/plainwords.ts";
+import { diffLines, todoRows } from "@agent-harness/tui/components/toolcard.ts";
+import { hostFor } from "../commands/chat.ts";
+import { receiptRows } from "../proof/receipt.ts";
+import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
+import { finish, stepFor, transcript } from "./transcript.ts";
+import { serve } from "./wire.ts";
+
+const TITLES: Record<AskView["kind"], string> = {
+  command: "Run this command?",
+  change: "Make this change?",
+  note: "Remember this?",
+  outside: "Use this outside tool?",
+  site: "Open this web page?",
+  question: "Keyser has a question",
+};
+
+function receiptView(session: Session): ReceiptView | undefined {
+  const r = session.receipt();
+  return r && {
+    result: r.result,
+    rows: receiptRows(r, session.words === "plain"),
+    files: r.files.map((f) => ({ path: f.path, status: f.status, added: f.added ?? 0, removed: f.removed ?? 0 })),
+    costUsd: r.costUsd,
+    seconds: r.seconds,
+  };
+}
+
+function start(session: Session, version: string): Promise<number> {
+  const host = hostFor(session, version);
+  let fresh = !session.resumed;
+  let turn: AbortController | undefined;
+  let steps: Step[] = [];
+  let count = 0;
+  let asks = 0;
+  const always = new Set<string>();
+  const waiting = new Map<number, (answer: AskAnswer | undefined) => void>();
+  const spent = new Map<object, number | null>();
+  /** Text being streamed goes out in small batches, so a fast model does not flood the app. */
+  let pending = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const state = (): ChatState => ({
+    id: host.id(),
+    title: host.title(),
+    model: session.model,
+    effort: session.effort ?? null,
+    efforts: session.efforts.levels,
+    mode: session.approvals,
+    modes: modeChoices(session.commandsSandboxed),
+    safety: session.ownRules ?? session.sandboxNote,
+    sandboxed: session.commandsSandboxed,
+    spent: [...spent.values()].some((v) => v === null) ? null : [...spent.values()].reduce<number>((n, v) => n + (v ?? 0), 0),
+  });
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (pending) wire.emit({ type: "delta", text: pending });
+    pending = "";
+  };
+  const emit = (event: ChatEvent) => {
+    flush();
+    wire.emit(event);
+  };
+  const item = (it: Item) => emit({ type: "item", item: it });
+  const note = (text: string, tone: "quiet" | "warning" | "error" = "quiet") => item({ kind: "note", text, tone });
+  const changed = () => emit({ type: "state", state: state() });
+  const idle = (what: string) => {
+    if (turn) throw new Error(`Stop the agent first, then ${what}.`);
+  };
+
+  /** Puts a question on the screen and waits. Undefined when the work was stopped instead. */
+  const put = (view: Omit<AskView, "id">) =>
+    new Promise<AskAnswer | undefined>((resolve) => {
+      const id = ++asks;
+      waiting.set(id, (answer) => {
+        waiting.delete(id);
+        emit({ type: "asked", id });
+        resolve(answer);
+      });
+      emit({ type: "ask", ask: { id, ...view } });
+    });
+
+  session.ui.onText = (delta) => {
+    pending += delta;
+    timer ??= setTimeout(flush, 30);
+  };
+  session.ui.onToolCall = (name, input) => {
+    const step = stepFor(++count, name, input);
+    steps.push(step);
+    item({ kind: "step", step });
+    if (name === "todo") emit({ type: "plan", steps: todoRows(input.items) });
+  };
+  session.ui.onToolResult = (result) => {
+    const at = steps.findIndex((s) => s.state === "running" && s.tool === result.name);
+    if (at < 0) return;
+    steps[at] = finish(steps[at]!, result);
+    emit({ type: "step", step: steps[at]! });
+  };
+  session.ui.onGate = (verdict) => {
+    if (verdict === "checking") emit({ type: "activity", text: session.check ? `Checking the work: ${session.check}` : "Checking the work" });
+    else if (!verdict.pass) note(gateLine(verdict), "warning");
+  };
+  session.ui.onNotice = (text) => note(text, "warning");
+  session.ui.onCompact = (result) => {
+    if (result === "working") emit({ type: "activity", text: "Summarising the conversation to make room" });
+    else note(compactLine(result));
+  };
+  session.ui.ask = async (question, options) => {
+    const answer = await put({ kind: "question", title: TITLES.question, body: question, plain: [], why: "", canStopAsking: false, options });
+    return answer && "text" in answer ? answer.text : undefined;
+  };
+  session.ui.approve = async (call: ToolCall) => {
+    const asked = questionFor(call, { mode: session.approvals, sandboxed: session.commandsSandboxed, webSeen: session.webSeen, privateUnheld: session.privateUnheld, allowed: host.allowed(), allowedSites: host.allowedSites(), always });
+    if (!asked) return true;
+    const diff = diffLines(call.name, call.input);
+    const body = asked.kind === "command" ? call.input.command : asked.kind === "site" ? call.input.url : asked.kind === "note" ? call.input.note : asked.kind === "outside" ? `${call.input.name}\n${call.input.args ?? ""}` : call.input.path;
+    const answer = await put({
+      kind: asked.kind,
+      title: TITLES[asked.kind],
+      body: String(body ?? "").trim(),
+      plain: asked.kind === "command" || asked.kind === "change" ? explainCall(call.name, call.input, diff) : [],
+      why: asked.why,
+      ...(diff.length ? { diff: diff.slice(0, 200) } : {}),
+      ...(asked.remember ? { remember: asked.remember } : {}),
+      canStopAsking: asked.canStopAsking,
+      options: [],
+    });
+    if (!answer) return "";
+    // Only what was offered counts. An answer the question did not allow is a no.
+    if (answer.choice === "yes") return true;
+    if (answer.choice === "remember" && asked.remember) {
+      if (asked.kind === "site") host.setAllowedSites([...new Set([...host.allowedSites(), asked.remember])]);
+      else host.setAllowed([...new Set([...host.allowed(), asked.remember])]);
+      return true;
+    }
+    if (answer.choice === "session" && asked.canStopAsking) {
+      always.add(asked.key);
+      return true;
+    }
+    if (answer.choice === "instead" && answer.text.trim()) {
+      host.heard(answer.text);
+      item({ kind: "user", text: answer.text });
+      return `The user said: ${answer.text}`;
+    }
+    return "";
+  };
+
+  const run = async (text: string) => {
+    turn = new AbortController();
+    steps = [];
+    item({ kind: "user", text });
+    emit({ type: "working", since: Date.now() });
+    const agent = session.agent;
+    let status = "error";
+    try {
+      const result = await agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      fresh = false;
+      status = result.status;
+      spent.set(agent, result.summary.cost_usd);
+      if (status === "aborted") note("Stopped. The conversation is kept, so you can carry on.");
+      else if (result.error) note(result.error, "error");
+      else if (status === "max_turns") note(`Stopped after ${result.summary.turns} model calls, the limit in your settings. Send "continue" to carry on.`, "warning");
+      if (result.unverified) note(unverifiedLine(result.unverified), "warning");
+    } catch (e) {
+      note(e instanceof Error ? e.message : String(e), "error");
+    }
+    for (const step of steps) if (step.state === "running") emit({ type: "step", step: { ...step, state: "failed" } });
+    try {
+      const receipt = receiptView(session);
+      if (receipt) item({ kind: "receipt", receipt });
+    } catch {
+      // A receipt that cannot be built takes nothing away from the work.
+    }
+    for (const close of [...waiting.values()]) close(undefined);
+    turn = undefined;
+    try {
+      host.save(text);
+    } catch (e) {
+      note(`This conversation could not be saved: ${e instanceof Error ? e.message : String(e)}`, "error");
+    }
+    changed();
+    emit({ type: "idle", status });
+  };
+
+  const wire = serve<ChatMethods>({
+    send: ({ text }) => {
+      if (!text.trim()) return null;
+      if (turn) {
+        session.agent.steer(text);
+        host.heard(text);
+        item({ kind: "user", text, waiting: true });
+      } else void run(text);
+      return null;
+    },
+    stop: () => {
+      turn?.abort(new Error("interrupted"));
+      for (const close of [...waiting.values()]) close(undefined);
+      return null;
+    },
+    answer: ({ id, answer }) => {
+      const resolve = waiting.get(id);
+      if (!resolve) throw new Error("That question is no longer open.");
+      resolve(answer);
+      return null;
+    },
+    setMode: ({ mode }) => {
+      if (!modeChoices(true).some((m) => m.value === mode)) throw new Error(`There is no mode "${mode}".`);
+      session.approvals = mode;
+      changed();
+      return null;
+    },
+    setModel: async ({ model }) => {
+      idle("change the model");
+      await host.setModel(model);
+      changed();
+      if (session.effortNote) note(session.effortNote);
+      return null;
+    },
+    setEffort: async ({ level }) => {
+      idle("change the effort");
+      await host.setEffort(level);
+      changed();
+      return null;
+    },
+    models: async () => (await host.models()).map((m) => m.id),
+    history: () => {
+      const why = host.historyNote?.();
+      return { points: host.rewindPoints?.() ?? [], ...(why ? { note: why } : {}) };
+    },
+    goBack: async ({ point }) => {
+      idle("go back");
+      const back = await host.rewind!(point);
+      if (back.empty) fresh = true;
+      emit({ type: "ready", state: state(), items: transcript(session.agent.messages, host.said(), host.title()) });
+      return { text: back.text, lines: back.lines, conversation: back.conversation };
+    },
+    undo: () => {
+      idle("undo");
+      return host.undo?.() ?? null;
+    },
+    redo: () => {
+      idle("redo");
+      return host.redo?.() ?? null;
+    },
+    replay: ({ path }) => host.replay!(path),
+  });
+  wire.emit({ type: "ready", state: state(), items: session.resumed ? transcript(session.agent.messages, session.resumed.said, session.resumed.title) : [] });
+  return wire.closed.then(() => {
+    turn?.abort(new Error("the app closed"));
+    return 0;
+  });
+}
+
+export async function serveChat(args: string[], version: string): Promise<number> {
+  try {
+    return await withSession(args, (session) => start(session, version), undefined, { checkpoints: true, interactive: true, memory: true, served: true });
+  } catch (e) {
+    // The app is listening for lines, so the reason goes to it and not only to the log.
+    process.stdout.write(JSON.stringify({ event: { type: "failed", message: e instanceof Error ? e.message : String(e) } satisfies ChatEvent }) + "\n");
+    return 1;
+  }
+}

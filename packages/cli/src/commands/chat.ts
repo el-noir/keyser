@@ -10,7 +10,7 @@ import { providerStatus } from "./accounts.ts";
 import { loadAllowed, loadAllowedSites, saveAllowed, saveAllowedSites } from "../config/allowed.ts";
 import { loadSettings, saveUserSetting, type SettingKey } from "../config/settings.ts";
 import type { Message } from "@agent-harness/core/types.ts";
-import type { SettingRow } from "@agent-harness/tui/session/host.ts";
+import type { SettingRow, TuiHost } from "@agent-harness/tui/session/host.ts";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { UsageError } from "../io/usage.ts";
@@ -90,6 +90,20 @@ function settingRows(session: Session): SettingRow[] {
   ];
 }
 
+/** The saved settings an app offers outside any conversation, each with its choices. How a terminal looks is left out. */
+export function savedSettingRows(folder: string): { key: string; label: string; value: string; choices: { value: string; description: string }[] }[] {
+  const saved = loadSettings(folder).values;
+  const onOff = (on: string, off: string) => [{ value: "on", description: on }, { value: "off", description: off }];
+  return [
+    { key: "approvals", label: "When to ask", value: saved.approvals ?? "auto-edit", choices: [{ value: "ask", description: "Before every change and command" }, { value: "auto-edit", description: "Edit freely, ask before commands that nothing holds in" }, { value: "full-auto", description: "Never ask" }] },
+    { key: "words", label: "Words", value: saved.words ?? "technical", choices: [{ value: "technical", description: "Short and exact, for people who write code" }, { value: "plain", description: "Everyday words, for people who do not" }] },
+    { key: "gate", label: "Finish check", value: saved.gate ?? "on", choices: onOff("Send the agent back if it changed files and proved nothing", "Let the agent decide when it is done") },
+    { key: "web", label: "Web", value: saved.web ?? "on", choices: onOff("The agent may search the web and read pages", "The agent stays off the web") },
+    { key: "memory", label: "Memory", value: saved.memory ?? "on", choices: onOff("Keep notes between conversations", "Start fresh every time") },
+    { key: "sandbox", label: "Sandbox", value: saved.sandbox ?? "auto", choices: [{ value: "auto", description: "Hold commands in where this system can" }, { value: "on", description: "Refuse to run without a sandbox" }, { value: "off", description: "Run commands unconfined" }] },
+  ];
+}
+
 /** What changed in the folder, for /diff: git's summary when this is a repository. */
 export function changes(cwd: string): string {
   // This git runs outside the sandbox, in a folder whose own git settings the agent, or whoever made the folder, can
@@ -100,10 +114,29 @@ export function changes(cwd: string): string {
   return [state.stdout.trimEnd(), git("diff", "--no-ext-diff", "--no-textconv", "--stat").stdout.trimEnd()].filter(Boolean).join("\n\n");
 }
 
-function full(session: Session, version: string): Promise<number> {
+const full = (session: Session, version: string): Promise<number> => runTui(hostFor(session, version));
+
+/** What an interface needs to know about the conversation it shows, beyond what the terminal does. */
+export interface ConversationHost extends TuiHost {
+  /** The id the conversation is saved under now. Going back to an earlier message starts a new one. */
+  id: () => string;
+  title: () => string;
+  /** Everything the person typed in this conversation, in order. */
+  said: () => string[];
+  /** Notes something the person typed while the agent worked, which `save` is not told about. */
+  heard: (text: string) => void;
+}
+
+/** Everything an interface can do with a session. The terminal and the desktop app are both built on this. */
+export function hostFor(session: Session, version: string): ConversationHost {
   let id = session.id;
   let title = session.resumed?.title ?? "";
-  return runTui({
+  let said = [...(session.resumed?.said ?? [])];
+  return {
+    id: () => id,
+    title: () => title,
+    said: () => said,
+    heard: (text) => void said.push(text),
     session,
     version,
     animations: loadSettings(session.cwd).values.animations !== "off",
@@ -116,13 +149,15 @@ function full(session: Session, version: string): Promise<number> {
     compactLine,
     save: (text) => {
       title ||= titleOf(text === INIT_PROMPT ? "Write AGENTS.md" : text);
-      saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
+      if (!said.includes(text)) said.push(text);
+      saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages, said });
     },
     newSession: async () => {
       const next = newSessionId();
       await session.start({ checkpointsFor: next });
       id = next;
       title = "";
+      said = [];
     },
     sessions: () => listSessions(session.cwd).filter((s) => s.id !== id),
     resume: async (wanted) => {
@@ -131,6 +166,7 @@ function full(session: Session, version: string): Promise<number> {
       await session.start({ model: saved.model, messages: saved.messages, checkpointsFor: saved.id });
       id = saved.id;
       title = saved.title;
+      said = [...(saved.said ?? [])];
       return saved.title;
     },
     models: () => usableModels(session.model.split("/")[0]!),
@@ -202,7 +238,7 @@ function full(session: Session, version: string): Promise<number> {
     skills: () => session.skillList,
     ...(session.private ? { private: session.private.lines } : {}),
     ...(session.memory ? { memory: () => memoryText(session.memory!), remember: (note: string, user: boolean) => addNote(session.memory![user ? "user" : "project"], user ? "user" : "project", note) } : {}),
-  });
+  };
 }
 
 /**
