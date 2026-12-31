@@ -139,3 +139,38 @@ test("closing the app in the middle of work keeps the conversation", async () =>
   expect(past?.title).toBe("clean up the notes");
   await chats.close();
 }, SLOW);
+
+test("the app signs in to a Claude plan in the browser, pastes the code, and signs out", async () => {
+  // A stand-in for Anthropic's token endpoint, so no real sign-in is made.
+  const anthropic = Bun.serve({ port: 0, fetch: async (req) => {
+    const body = (await req.json()) as { code?: string };
+    if (!body.code) return Response.json({ error: "invalid_request" }, { status: 400 });
+    return Response.json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 3600, subscriptionType: "max" });
+  } });
+  const env = {
+    KEYSER_CLAUDE_AUTH_URL: `http://127.0.0.1:${anthropic.port}/authorize`,
+    KEYSER_CLAUDE_TOKEN_URL: `http://127.0.0.1:${anthropic.port}/token`,
+    KEYSER_CLAUDE_REDIRECT_URI: "http://127.0.0.1/callback",
+    KEYSER_CLAUDE_CLIENT_ID: "test-client",
+  };
+  const a = app(d, ["account"], env);
+  const claude = (await a.call<{ providers: ProviderRow[] }>("state")).providers.find((p) => p.id === "claude")!;
+  expect(claude).toMatchObject({ ready: false, signIn: "browser", needsCode: true, plan: true });
+  expect(claude.about!.join(" ")).toContain("Anthropic's terms");
+
+  // Signing in opens the browser (an event the app turns into an open link), then waits for the code.
+  await a.call("signIn", { provider: "claude" });
+  const opened = a.events.find((e) => e.type === "browser");
+  expect(opened?.type === "browser" && opened.url.includes(`127.0.0.1:${anthropic.port}`)).toBe(true);
+  await a.call("submitCode", { code: "the-code" });
+  expect((await a.call<{ providers: ProviderRow[] }>("state")).providers.find((p) => p.id === "claude")).toMatchObject({ ready: true, signIn: "none" });
+
+  // Signing out forgets it, and a cancelled sign-in leaves no code waiting.
+  expect(await a.call("signOut", { provider: "claude" })).toBeNull();
+  expect((await a.call<{ providers: ProviderRow[] }>("state")).providers.find((p) => p.id === "claude")!.ready).toBe(false);
+  await a.call("signIn", { provider: "claude" });
+  await a.call("cancelSignIn");
+  expect(await refusal(a.call("submitCode", { code: "x" }))).toContain("no Claude sign-in");
+  await a.close();
+  anthropic.stop(true);
+}, SLOW);
