@@ -20,6 +20,7 @@
     "ask",
     "todo",
     "task",
+    "workers",
     "skill",
     "tool_search",
     "tool_call"

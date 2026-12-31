@@ -17,6 +17,7 @@ import { BrowserSession } from "@agent-harness/browser/tool.ts";
 import { JobManager } from "@agent-harness/tools/jobs.ts";
 import { LspHub } from "@agent-harness/lsp/client.ts";
 import { HELPER_TOOLS, type HelperRunner } from "@agent-harness/tools/task.ts";
+import { WORKER_ENV, workerRunner } from "./workers.ts";
 import { McpHub } from "@agent-harness/mcp/hub.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
 import { loadMcpConfig, lspTrusted, skillDirs, trustLsp } from "../config/mcp.ts";
@@ -437,6 +438,21 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         agent.charge({ input: s.input_tokens - s.cache_read_tokens - s.cache_write_tokens, output: s.output_tokens, cacheRead: s.cache_read_tokens, cacheWrite: s.cache_write_tokens });
         return { text: result.text, status: result.status, turns: s.turns, ...(result.error ? { error: result.error } : {}) };
       };
+      // Workers do real work in copies of the folder. A worker gets none of its own, and a security engagement's
+      // lock belongs to the folder itself, so there are none while one is in force.
+      const workers = process.env[WORKER_ENV] || engagement ? undefined : workerRunner({
+        cwd,
+        dir: join(traceDir, "workers"),
+        flags: () => [
+          "--model", model, "--max-turns", "80", "--sandbox", sandboxMode,
+          // A worker cannot ask. Its edits stay in its copy until they are brought back, which the user's yes to the call covers.
+          "--approvals", (live?.approvals ?? approvals) === "full-auto" ? "full-auto" : "auto-edit",
+          ...(effort ? ["--effort", effort] : []), ...(values.profile ? ["--profile", resolve(values.profile)] : []), ...(values["base-url"] ? ["--base-url", values["base-url"]] : []),
+          ...(values["allow-net"] ? ["--allow-net"] : []), ...(web ? [] : ["--no-web"]),
+        ],
+        charge: (usage) => agent.charge(usage),
+        onProgress: (line) => ui.onNotice?.(line),
+      });
       const snapshots = storeFor(checkpointsFor);
       const agentGate = new CompletionGate({ ...(gateOn && check ? { check } : {}), rule: gateOn && !check, failFirst });
       const agent: Agent = new Agent({
@@ -447,6 +463,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         tools: [
           ...toolsFor(target.profile, sessionTools({
             ...shared, helper,
+            ...(workers ? { workers } : {}),
             ...(mcp ? { mcp } : {}),
             ...(browser ? { browser } : {}),
             onTodos: (items) => ui.onTodos?.(items),

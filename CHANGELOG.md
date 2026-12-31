@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Worker agents: the agent can hand independent parts of a job to up to four workers that run side by side, each
+  editing and running commands in its own copy of the project. Their changes are brought back file by file;
+  changes to the same file in different lines are combined, and a clash is reported and never overwritten.
 - The finish check is on by default. When the agent changes files and then runs nothing, or its last command
   failed, it is sent back once before it may call the work done. A `check` command still replaces the built-in
   rule, `--no-gate` turns it off for one run, and `keyser config set gate off` turns it off for good.
