@@ -7,7 +7,8 @@ import { createSandbox, detectBackend } from "@agent-harness/core/sandbox/sandbo
 import { exec } from "@agent-harness/core/tools/bash.ts";
 import type { Profile } from "@agent-harness/core/model/profile.ts";
 import { EvidenceLog, verifyEvidence } from "../src/evidence.ts";
-import { checkExpectation, findingTool, judge, loadFindings, type Finding } from "../src/findings.ts";
+import { callbackTool, checkExpectation, findingTool, judge, judgeCallback, loadFindings, type Finding } from "../src/findings.ts";
+import { callbackAddress, startCallbackListener, type CallbackHit } from "../src/callback.ts";
 import { parseHead, startScopeProxy } from "../src/proxy.ts";
 import { reportHtml, reportMarkdown, reportSarif } from "../src/report.ts";
 import { covers, inScope, loadScope, parseTarget, saveScope, scopePrompt, type Scope } from "../src/scope.ts";
@@ -204,6 +205,102 @@ describe("the report", () => {
   });
 });
 
+describe("proof by callback", () => {
+  const hit = (from = "10.0.0.9"): CallbackHit => ({ token: "t", t: "2027-01-01T00:00:00.000Z", from, method: "GET", path: "/cb/t", agent: "", body: "" });
+
+  test("a listener is opened unasked only for targets on this machine, and otherwise where the user said", () => {
+    expect(callbackAddress(scopeOf(["127.0.0.1:8080", "localhost"]))).toEqual({ host: "127.0.0.1", port: 0 });
+    expect(callbackAddress(scopeOf(["app.test"]))).toBeUndefined();
+    expect(callbackAddress(scopeOf(["app.test", "localhost"]))).toBeUndefined();
+    expect(callbackAddress({ ...scopeOf(["app.test"]), callback: "10.0.0.5:8089" })).toEqual({ host: "10.0.0.5", port: 8089 });
+    expect(callbackAddress({ ...scopeOf(["app.test"]), callback: "tester.lab" })).toEqual({ host: "tester.lab", port: 0 });
+  });
+
+  test("the listener counts a call only on an address it handed out, and says who called", async () => {
+    const dir = tmp();
+    const evidence = join(dir, "evidence.jsonl");
+    const listener = await startCallbackListener({ host: "127.0.0.1", port: 0 }, new EvidenceLog(evidence));
+    try {
+      const a = listener.mint();
+      const b = listener.mint();
+      expect(a.url).toBe(`http://127.0.0.1:${listener.port}/cb/${a.token}`);
+      expect(a.token).not.toBe(b.token);
+      expect((await fetch(`${listener.base}/cb/${"0".repeat(24)}`)).status).toBe(404);
+      expect((await fetch(`${listener.base}/`)).status).toBe(404);
+      expect(await listener.waitFor(a.token, 50)).toEqual([]);
+      const waiting = listener.waitFor(a.token, 5000);
+      expect((await fetch(`${a.url}/x?y=1`, { method: "POST", body: "id=root", headers: { "user-agent": "lab-server" } })).status).toBe(200);
+      expect(await waiting).toMatchObject([{ token: a.token, from: "127.0.0.1", method: "POST", path: `/cb/${a.token}/x?y=1`, agent: "lab-server", body: "id=root" }]);
+      expect(listener.hits(b.token)).toEqual([]);
+      expect(listener.isSelf("localhost", listener.port)).toBe(true);
+      expect(listener.isSelf("127.0.0.1", listener.port + 1)).toBe(false);
+      expect(listener.isSelf("app.test", listener.port)).toBe(false);
+      expect(verifyEvidence(evidence).entries.filter((e) => e.kind === "callback")).toHaveLength(1);
+    } finally {
+      listener.close();
+    }
+  });
+
+  test("confirmed only when the target calls in both runs, not in the control, and the agent could not have made the call", () => {
+    expect(judgeCallback([[hit()], [hit()]], [], true)).toMatchObject({ confirmed: true, verdict: expect.stringContaining("from 10.0.0.9 in 2 of 2 runs") });
+    expect(judgeCallback([[], []], [], true)).toMatchObject({ confirmed: false, verdict: expect.stringContaining("did not call back") });
+    expect(judgeCallback([[hit()], []], [], true)).toMatchObject({ confirmed: false, verdict: expect.stringContaining("only 1 of 2") });
+    expect(judgeCallback([[hit()], [hit()]], [hit()], true)).toMatchObject({ confirmed: false, verdict: expect.stringContaining("control") });
+    expect(judgeCallback([[hit()], [hit()]], [], false)).toMatchObject({ confirmed: false, verdict: expect.stringContaining("nothing stops the proof command from making that call itself") });
+  });
+
+  test("the finding tool fills the address in for each run and judges by the calls; the callback tool is for exploring", async () => {
+    const dir = tmp();
+    const file = join(dir, "findings.json");
+    const listener = await startCallbackListener({ host: "127.0.0.1", port: 0 });
+    // A stand-in for a vulnerable target: it fetches whatever address the "url" parameter names, and nothing else.
+    const lab = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (req) => {
+      const url = new URL(req.url).searchParams.get("url");
+      if (url) await fetch(url).catch(() => {});
+      return new Response("thanks");
+    } });
+    const at = `http://127.0.0.1:${lab.port}`;
+    const ctx = { cwd: dir, profile: { bashTimeoutSec: 20 } as Profile, spillDir: join(dir, "spill") };
+    const base = { severity: "high", target: at, summary: "s", impact: "i", fix: "f", callback_wait_sec: 3 };
+    let sent = 0;
+    const scope = () => scopeOf([`127.0.0.1:${lab.port}`]);
+    const held = findingTool({ file, scope, callback: listener, sent: () => (sent += 2) });
+    try {
+      const real = String(await held.run({ ...base, title: "SSRF in url", proof_command: `curl -s --noproxy '*' '${at}/?url={{CALLBACK}}'`, control_command: `curl -s --noproxy '*' '${at}/?note={{CALLBACK}}'` }, ctx));
+      expect(real).toContain("Confirmed and recorded as F-1: the target called the harness's own listener from 127.0.0.1 in 2 of 2 runs of the proof command and not in the control.");
+      const saved = loadFindings(file)[0]!;
+      expect(saved.callbacks).toHaveLength(2);
+      expect(new Set(saved.callbacks!.map((c) => c.path)).size).toBe(2);
+      expect(saved.observed.proof).toContain("[callback] ");
+      expect(saved.proof.command).toContain("{{CALLBACK}}");
+
+      const none = String(await held.run({ ...base, callback_wait_sec: 1, title: "No call", proof_command: `curl -s --noproxy '*' '${at}/?note={{CALLBACK}}'`, control_command: `curl -s --noproxy '*' '${at}/?other={{CALLBACK}}'` }, ctx));
+      expect(none).toContain("NOT confirmed: the target did not call back during either run");
+      const always = String(await held.run({ ...base, title: "Calls anyway", proof_command: `curl -s --noproxy '*' '${at}/?url={{CALLBACK}}'`, control_command: `curl -s --noproxy '*' '${at}/?url={{CALLBACK}}&x=1'` }, ctx));
+      expect(always).toContain("also called back during the control command");
+      // Where nothing keeps the agent's commands from the listener, a call is not proof.
+      const open = findingTool({ file, scope, callback: listener });
+      expect(String(await open.run({ ...base, title: "Unheld", proof_command: `curl -s --noproxy '*' '${at}/?url={{CALLBACK}}'`, control_command: `curl -s --noproxy '*' '${at}/?note={{CALLBACK}}'` }, ctx))).toContain("nothing stops the proof command from making that call itself");
+
+      await expect(held.run({ ...base, title: "x", proof_command: "curl {{CALLBACK}}", control_command: "curl http://none" }, ctx)).rejects.toThrow("the control command needs {{CALLBACK}} too");
+      await expect(held.run({ ...base, title: "x", proof_command: "echo a", control_command: "echo b" }, ctx)).rejects.toThrow('"expect" is empty');
+      await expect(findingTool({ file, scope }).run({ ...base, title: "x", proof_command: "curl {{CALLBACK}}", control_command: "curl {{CALLBACK}}x" }, ctx)).rejects.toThrow("keyser scope set ... --callback");
+
+      const explore = callbackTool(listener, true);
+      expect(explore.readOnly).toBe(true);
+      const made = String(await explore.run({ action: "new" }, ctx));
+      const [, url, token] = /Address: (\S+)\nToken: (\S+)/.exec(made)!;
+      expect(String(await explore.run({ action: "check", token }, ctx))).toBe("No call has arrived at that address.");
+      await fetch(`${at}/?url=${encodeURIComponent(url!)}`);
+      expect(String(await explore.run({ action: "check", token, wait_sec: 2 }, ctx))).toMatch(/^1 call arrived:\n- \S+ GET \/cb\/[a-f0-9]+ from 127\.0\.0\.1/);
+      await expect(explore.run({ action: "check" }, ctx)).rejects.toThrow("needs the token");
+    } finally {
+      listener.close();
+      lab.stop(true);
+    }
+  }, 60_000);
+});
+
 describe.skipIf(detectBackend() !== "bwrap")("the lock on commands, under bubblewrap", () => {
   test("a command reaches a target, cannot reach anything else even when it ignores the proxy, and keeps its exit code", async () => {
     const lab = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("lab page") });
@@ -228,4 +325,36 @@ describe.skipIf(detectBackend() !== "bwrap")("the lock on commands, under bubble
       other.stop(true);
     }
   }, 60_000);
+
+  test("under the lock a command cannot call the listener itself, and a target that does call confirms the finding", async () => {
+    const dir = tmp();
+    const cwd = join(dir, "work");
+    mkdirSync(cwd);
+    const lab = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (req) => {
+      const url = new URL(req.url).searchParams.get("url");
+      if (url) await fetch(url).catch(() => {});
+      return new Response("thanks");
+    } });
+    // The whole machine is in scope here, the hardest case: the listener's own port is then a "target" too.
+    const scope = () => scopeOf(["127.0.0.1"]);
+    const listener = await startCallbackListener({ host: "127.0.0.1", port: 0 });
+    const proxy = await startScopeProxy(scope, undefined, (host, port) => (listener.isSelf(host, port) ? "that is the harness's own callback listener, which only a target may call" : undefined));
+    const sandbox = { ...createSandbox({ mode: "on", cwd, backend: "bwrap" }), via: { socket: proxy.socket!, port: proxy.port, helper: [process.execPath, join(import.meta.dir, "../src/bridge.ts"), proxy.socket!, String(proxy.port)] } };
+    const ctx = { cwd, profile: { bashTimeoutSec: 30 } as Profile, spillDir: join(dir, "spill"), sandbox };
+    const tool = findingTool({ file: join(dir, "findings.json"), scope, callback: listener, sent: () => proxy.counts().allowed });
+    const at = `http://127.0.0.1:${lab.port}`;
+    const base = { severity: "high", target: at, summary: "s", impact: "i", fix: "f", callback_wait_sec: 3 };
+    try {
+      // The agent calling the address itself, through the proxy or around it: nothing arrives, so nothing is confirmed.
+      const faked = String(await tool.run({ ...base, callback_wait_sec: 1, title: "Faked", proof_command: "curl -sS {{CALLBACK}}; curl -sS --noproxy '*' --max-time 2 {{CALLBACK}}; true", control_command: "echo {{CALLBACK}}" }, ctx));
+      expect(faked).toContain("NOT confirmed");
+      expect(faked).toContain("Blocked by the scope lock: that is the harness's own callback listener");
+      const real = String(await tool.run({ ...base, title: "SSRF in url", proof_command: `curl -sS '${at}/?url={{CALLBACK}}'`, control_command: `curl -sS '${at}/?note={{CALLBACK}}'` }, ctx));
+      expect(real).toContain("Confirmed and recorded as F-2: the target called the harness's own listener from 127.0.0.1 in 2 of 2 runs");
+    } finally {
+      proxy.close();
+      listener.close();
+      lab.stop(true);
+    }
+  }, 90_000);
 });

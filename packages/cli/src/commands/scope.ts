@@ -22,7 +22,8 @@ export function engagementFiles(cwd: string, home = homeDir()) {
 
 const HOW = `Set one up with:
   keyser scope set --name "Acme web test" --target app.acme.test --target 10.0.0.0/24 --authorized-by "Jane Doe, CTO of Acme, signed 12 May"
-Optional: --from and --until (dates or times), --rule "no testing of /payments" (repeatable), --rate 20 (requests a second).`;
+Optional: --from and --until (dates or times), --rule "no testing of /payments" (repeatable), --rate 20 (requests a second),
+--callback 10.0.0.5 (the address the targets can reach this machine at, to prove flaws that only show when the target calls back).`;
 
 const when = (text: string | undefined, flag: string) => {
   if (!text) return undefined;
@@ -35,7 +36,7 @@ export async function scope(args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { name: { type: "string" }, target: { type: "string", multiple: true }, "authorized-by": { type: "string" }, from: { type: "string" }, until: { type: "string" }, rule: { type: "string", multiple: true }, rate: { type: "string" }, cwd: { type: "string" } },
+    options: { name: { type: "string" }, target: { type: "string", multiple: true }, "authorized-by": { type: "string" }, from: { type: "string" }, until: { type: "string" }, rule: { type: "string", multiple: true }, rate: { type: "string" }, callback: { type: "string" }, cwd: { type: "string" } },
   });
   const files = engagementFiles(resolve(values.cwd ?? process.cwd()));
   const current = loadScope(files.scope);
@@ -68,7 +69,9 @@ export async function scope(args: string[]): Promise<number> {
     const from = when(values.from, "--from");
     const until = when(values.until, "--until");
     if (from && until && from >= until) throw new UsageError("--until must be later than --from.");
-    const next: Scope = { name: values.name?.trim() || `Test of ${targetText(list[0]!)}`, targets: list, authorizedBy: values["authorized-by"].trim(), ...(from ? { from } : {}), ...(until ? { until } : {}), rules: (values.rule ?? []).map((r) => r.trim()).filter(Boolean), ratePerSecond: rate, active: true, created: new Date().toISOString() };
+    const callback = values.callback?.trim();
+    if (callback !== undefined && !/^(\[[^\]]+\]|[^:\s/]+)(:\d{1,5})?$/.test(callback)) throw new UsageError("--callback takes the address the targets can reach this machine at, such as 10.0.0.5 or 10.0.0.5:8089. No http:// and no path.");
+    const next: Scope = { ...(callback ? { callback } : {}), name: values.name?.trim() || `Test of ${targetText(list[0]!)}`, targets: list, authorizedBy: values["authorized-by"].trim(), ...(from ? { from } : {}), ...(until ? { until } : {}), rules: (values.rule ?? []).map((r) => r.trim()).filter(Boolean), ratePerSecond: rate, active: true, created: new Date().toISOString() };
     saveScope(files.scope, next);
     say(`${describeScope(next).join("\n")}\n\nSaved. Sessions in this folder are now held to these targets, and what they send is logged in ${files.evidence}`);
     return 0;
