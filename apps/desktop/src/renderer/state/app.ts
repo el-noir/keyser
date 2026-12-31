@@ -31,10 +31,12 @@ interface AppState {
   setup: boolean;
   message: string;
   confirm: Confirm | null;
+  /** The sign-in page the account side last opened, so it can be offered again as a link. */
+  signInUrl: string;
 }
 
 export const useApp = create<AppState>(() => ({
-  boot: null, project: null, recent: [], dark: true, theme: "system", dock: "files", settings: false, finder: false, account: null, setup: false, message: "", confirm: null,
+  boot: null, project: null, recent: [], dark: true, theme: "system", dock: "files", settings: false, finder: false, account: null, setup: false, message: "", confirm: null, signInUrl: "",
 }));
 
 const set = useApp.setState;
@@ -127,6 +129,12 @@ export async function start() {
   window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
   window.keyser.on("disk", ({ folders }) => useFiles.getState().changed(folders));
   window.keyser.on("popup", ({ url }) => usePanes.getState().openBrowser(url));
+  window.keyser.on("account", ({ event }) => {
+    if (event.type === "browser") {
+      set({ signInUrl: event.url });
+      void window.keyser.call("openLink", { url: event.url });
+    }
+  });
   window.addEventListener("focus", () => useFiles.getState().refresh());
   watchLayout();
   if (boot.project) enter(boot.project);

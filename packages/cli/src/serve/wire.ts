@@ -4,14 +4,14 @@ import type { ChatEvent, Request } from "@agent-harness/protocol/messages.ts";
 
 export type Handlers<M> = { [K in keyof M]: (params: M[K] extends { params: infer P } ? P : never) => Promise<M[K] extends { result: infer R } ? R : never> | (M[K] extends { result: infer R } ? R : never) };
 
-export interface Wire {
-  emit: (event: ChatEvent) => void;
+export interface Wire<E = ChatEvent> {
+  emit: (event: E) => void;
   /** Resolves when the app closes its end. */
   closed: Promise<void>;
 }
 
 /** Answers requests until standard input ends. Standard output belongs to the protocol from here on. */
-export function serve<M>(handlers: Handlers<M>): Wire {
+export function serve<M, E = ChatEvent>(handlers: Handlers<M>): Wire<E> {
   const write = process.stdout.write.bind(process.stdout);
   // Anything else that prints would break the line format, so it goes where the app keeps its log.
   process.stdout.write = ((text: string | Uint8Array) => process.stderr.write(text)) as typeof process.stdout.write;

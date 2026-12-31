@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app } from "electron";
 import { lineReader, toLine } from "@protocol/lines.ts";
-import type { ChatEvent, FromEngine } from "@protocol/messages.ts";
+import type { AccountEvent, ChatEvent, FromEngine } from "@protocol/messages.ts";
 import { environment } from "./environment.ts";
 
 /** The packaged app carries the program. While developing, it runs from this repository's source. */
@@ -15,7 +15,7 @@ function program(): string[] {
   return [process.env.KEYSER_BUN ?? "bun", source];
 }
 
-export class Engine {
+export class Engine<E = ChatEvent> {
   #child: ChildProcessWithoutNullStreams;
   #waiting = new Map<number, { resolve: (value: unknown) => void; reject: (e: Error) => void }>();
   #count = 0;
@@ -23,11 +23,11 @@ export class Engine {
   #closing = false;
   #ended = false;
 
-  constructor(args: string[], folder: string, onEvent: (event: ChatEvent) => void = () => {}) {
+  constructor(args: string[], folder: string, onEvent: (event: E) => void = () => {}) {
     const [command = "", ...first] = program();
     this.#child = spawn(command, [...first, "serve", ...args], { cwd: folder, env: environment(), windowsHide: true });
     const read = lineReader<FromEngine>((message) => {
-      if ("event" in message) return onEvent(message.event);
+      if ("event" in message) return onEvent(message.event as E);
       const call = this.#waiting.get(message.id);
       this.#waiting.delete(message.id);
       if ("error" in message) call?.reject(new Error(message.error));
@@ -42,7 +42,7 @@ export class Engine {
       this.#ended = true;
       for (const { reject } of this.#waiting.values()) reject(new Error(why));
       this.#waiting.clear();
-      if (!this.#closing) onEvent({ type: "failed", message: why });
+      if (!this.#closing) onEvent({ type: "failed", message: why } as E);
     };
     this.#child.on("error", (e) => ended((e as NodeJS.ErrnoException).code === "ENOENT" ? `The Keyser engine could not be started: ${existsSync(folder) ? `${command} was not found` : `the folder ${folder} is gone`}.` : `The Keyser engine could not be started: ${e.message}`));
     this.#child.on("close", (code) => ended(`The Keyser engine stopped${code ? ` (code ${code})` : ""}.${this.#log.trim() ? ` It said: ${this.#log.trim().split("\n").slice(-3).join(" ")}` : ""}`));

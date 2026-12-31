@@ -13,7 +13,7 @@ export interface Request<M extends string = string> {
 export type Reply = { id: number; result: unknown } | { id: number; error: string };
 
 /** A line the app gets: an answer to a request, or something that happened. */
-export type FromEngine = Reply | { event: ChatEvent };
+export type FromEngine = Reply | { event: ChatEvent | AccountEvent };
 
 // ---- Accounts: providers, models, past conversations ----
 
@@ -27,7 +27,19 @@ export interface ProviderRow {
   signIn: "key" | "browser" | "none";
   /** Where the provider hands out keys. */
   keyPage?: string;
+  /** Paid by a subscription the person already has, so it can be signed out of once it is in use. */
+  plan?: boolean;
+  /** This browser sign-in shows a code to paste back, rather than finishing on its own (a Claude plan does). */
+  needsCode?: boolean;
+  /** What to know before signing in, such as a line about a provider's terms. */
+  about?: string[];
 }
+
+/** Something the account side reports while a request is still open. */
+export type AccountEvent =
+  /** A sign-in page to open in the person's browser. */
+  | { type: "browser"; url: string }
+  | { type: "failed"; message: string };
 
 export interface PastChat {
   id: string;
@@ -41,8 +53,14 @@ export interface AccountMethods {
   /** Checks the key with the provider and saves it. Fails with the provider's own words when it is refused. */
   saveKey: { params: { provider: string; key: string }; result: null };
   removeKey: { params: { provider: string }; result: null };
-  /** Signs in through the browser. The answer comes when the person has finished there. */
+  /** Signs in through the browser. For a plan that shows a code, the answer comes once the page is open; otherwise when the person has finished there. */
   signIn: { params: { provider: string }; result: null };
+  /** Finishes a browser sign-in that shows a code to paste back, such as a Claude plan. */
+  submitCode: { params: { code: string }; result: null };
+  /** Stops a sign-in or install that is going on. */
+  cancelSignIn: { params: undefined; result: null };
+  /** Forgets a browser or plan sign-in on this computer. Returns a note to show, if any. */
+  signOut: { params: { provider: string }; result: string | null };
   models: { params: { provider: string }; result: string[] };
   /** Sends the model one test message and makes it the default. */
   useModel: { params: { model: string; untested?: boolean }; result: null };

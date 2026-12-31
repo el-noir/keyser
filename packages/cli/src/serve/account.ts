@@ -1,15 +1,17 @@
 // `keyser serve account`: what an app needs outside any conversation. Providers and keys, models, past conversations
 // and settings, all read from and saved to the same places the terminal uses.
-import type { AccountMethods, ProviderRow } from "@agent-harness/protocol/messages.ts";
+import type { AccountEvent, AccountMethods, ProviderRow } from "@agent-harness/protocol/messages.ts";
 import { loadProviders, resolveCredentials, saveKey } from "@agent-harness/core/providers/registry.ts";
-import { keyRejected, providerStatus, signInWithChatgpt } from "../commands/accounts.ts";
+import { keyRejected, providerStatus } from "../commands/accounts.ts";
 import { savedSettingRows } from "../commands/chat.ts";
 import { KEY_PAGES, TWINS, explain } from "../commands/onboard.ts";
 import { LOCAL, NAMES, localServerUp, testModel } from "../commands/setup.ts";
 import { SETTING_KEYS, loadSettings, saveUserSetting, type SettingKey } from "../config/settings.ts";
 import { checkModelName, effortsFor, listFailure, listModels } from "../providers/models.ts";
+import { loadSession as loadClaudeSession } from "@agent-harness/core/auth/claude.ts";
 import { listSessions } from "../session/store.ts";
-import { serve } from "./wire.ts";
+import { CLAUDE_ABOUT, SignIns } from "./signin.ts";
+import { serve, type Wire } from "./wire.ts";
 
 /** Names as their makers write them. The terminal uses the ids, because people type them there. */
 const TITLES: Record<string, string> = {
@@ -31,8 +33,12 @@ async function providerRows(): Promise<ProviderRow[]> {
       const up = await localServerUp(entry);
       return { id, name, ready: up, note: up ? "running on this computer" : "local server, not running", signIn: "none" };
     }
-    if (entry.auth === "chatgpt") return { id, name, ready: status.ready, note: status.ready ? status.text : "sign in with your browser", signIn: "browser" };
-    // A plan sign-in made in the terminal is listed once it works. It is not offered here.
+    if (entry.auth === "chatgpt") return { id, name, ready: status.ready, plan: true, note: status.ready ? status.text : "sign in with your ChatGPT plan", signIn: status.ready ? "none" : "browser" };
+    if (entry.auth === "claude") {
+      // Signing in here is keyser's own browser sign-in, as in the terminal. A sign-in that came from Claude Code is shown but not ours to undo.
+      const own = loadClaudeSession()?.source === "keyser";
+      return { id, name, ready: status.ready, needsCode: true, about: CLAUDE_ABOUT, note: status.ready ? status.text : "sign in with your Claude plan", signIn: status.ready ? "none" : "browser", ...(own || !status.ready ? { plan: true } : {}) };
+    }
     if (entry.auth) return status.ready ? { id, name, ready: true, note: status.text, signIn: "none" } : undefined;
     return { id, name, ready: status.ready, note: status.ready ? status.text.replace("by keyser login", "on this computer") : "needs an API key", signIn: entry.keyEnv ? "key" : "none", ...(KEY_PAGES[id] ? { keyPage: `https://${KEY_PAGES[id]}` } : {}) };
   }));
@@ -40,7 +46,9 @@ async function providerRows(): Promise<ProviderRow[]> {
 }
 
 export async function serveAccount(version: string): Promise<number> {
-  const wire = serve<AccountMethods>({
+  let send: (event: AccountEvent) => void = () => {};
+  const signIns = new SignIns((url) => send({ type: "browser", url }));
+  const wire: Wire<AccountEvent> = serve<AccountMethods, AccountEvent>({
     state: async () => ({ version, model: loadSettings(process.cwd()).values.model, providers: await providerRows() }),
     saveKey: async ({ provider: id, key }) => {
       const entry = provider(id);
@@ -61,11 +69,10 @@ export async function serveAccount(version: string): Promise<number> {
       saveKey(id, undefined);
       return null;
     },
-    signIn: async ({ provider: id }) => {
-      if (provider(id).auth !== "chatgpt") throw new Error(`${id} is not signed in to from here.`);
-      if ((await signInWithChatgpt()) !== 0) throw new Error("You are signed in, but use of the plan was not allowed. Sign in again and allow it, or use an API key.");
-      return null;
-    },
+    signIn: ({ provider: id }) => signIns.start(id),
+    submitCode: ({ code }) => signIns.submitCode(code),
+    cancelSignIn: () => signIns.cancel(),
+    signOut: ({ provider: id }) => signIns.signOut(id),
     models: async ({ provider: id }) => {
       const entry = provider(id);
       const creds = resolveCredentials(id, entry);
@@ -98,6 +105,8 @@ export async function serveAccount(version: string): Promise<number> {
       return null;
     },
   });
+  send = (event) => wire.emit(event);
   await wire.closed;
+  signIns.cancel();
   return 0;
 }

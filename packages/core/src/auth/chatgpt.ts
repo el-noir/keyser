@@ -128,6 +128,8 @@ export interface LoginOptions {
   /** Receives lines that describe each step with every code, token and verifier hidden. */
   debug?: (line: string) => void;
   timeoutMs?: number;
+  /** Ends the wait for the browser, so an app can cancel the sign-in. */
+  signal?: AbortSignal;
 }
 
 /** Thrown when the token endpoint refuses a code, so the caller can tell that apart from every other failure. */
@@ -168,7 +170,7 @@ async function authorize(opts: LoginOptions, env: Env, session: Session, attempt
     if (url.pathname !== CALLBACK_PATH || !(url.searchParams.has("code") || url.searchParams.has("error"))) return new Response("Not found", { status: 404 });
     debug(`callback request ${++hits}: ${redact(url.searchParams)}`);
     settle(url.searchParams);
-    return new Response("Signed in. You can close this tab and return to the terminal.", { headers: { "content-type": "text/plain" } });
+    return new Response("Signed in. You can close this tab and go back to Keyser.", { headers: { "content-type": "text/plain" } });
   };
   // The listener is up before the browser opens. The redirect must name 127.0.0.1, never localhost.
   let server;
@@ -198,7 +200,11 @@ async function authorize(opts: LoginOptions, env: Env, session: Session, attempt
     opts.open(`${issuer(env)}/api/accounts/authorize?${params}`, attempt);
 
     const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Sign-in timed out waiting for the browser.")), opts.timeoutMs ?? 5 * 60_000).unref());
-    const result = await Promise.race([callback, timeout]);
+    const cancelled = new Promise<never>((_, reject) => {
+      if (opts.signal?.aborted) reject(new Error("Sign-in was cancelled."));
+      opts.signal?.addEventListener("abort", () => reject(new Error("Sign-in was cancelled.")), { once: true });
+    });
+    const result = await Promise.race([callback, timeout, cancelled]);
     // State is checked before anything else in the callback is trusted.
     if (result.get("state") !== state) throw new Error("The sign-in response did not match this attempt. Nothing was saved.");
     if (result.get("error")) throw new Error(result.get("error") === "access_denied" ? "Sign-in was declined." : `Sign-in failed: ${result.get("error_description") ?? result.get("error")}`);
