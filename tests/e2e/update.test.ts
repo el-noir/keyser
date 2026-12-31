@@ -52,7 +52,10 @@ beforeAll(async () => {
 }, SLOW);
 afterAll(() => {
   release?.stop(true);
-  rmSync(dir, { recursive: true, force: true });
+  // Windows lets go of a program a moment after it has ended, and a temporary folder left behind breaks nothing.
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } catch {}
 });
 
 test("the app's command is put where a terminal finds it, and taking it away removes only what was put", async () => {
