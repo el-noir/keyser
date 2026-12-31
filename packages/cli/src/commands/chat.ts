@@ -154,6 +154,7 @@ function full(session: Session, version: string): Promise<number> {
         `folder     ${session.cwd}`,
         `asking     ${session.approvals}`,
         `safety     ${session.ownRules ?? session.sandboxNote}`,
+        ...(session.private ? session.private.lines().map((line) => `private    ${line}`) : []),
         `check      ${session.check ?? (session.gateOn ? "on: changed files need something run after them" : "off")}`,
         `session    ${id}`,
         `trace      ${session.traceDir}`,
@@ -199,6 +200,7 @@ function full(session: Session, version: string): Promise<number> {
     setAllowedSites: saveAllowedSites,
     mcpStatus: session.mcpStatus,
     skills: () => session.skillList,
+    ...(session.private ? { private: session.private.lines } : {}),
     ...(session.memory ? { memory: () => memoryText(session.memory!), remember: (note: string, user: boolean) => addNote(session.memory![user ? "user" : "project"], user ? "user" : "project", note) } : {}),
   });
 }
@@ -325,6 +327,8 @@ async function plain(session: Session): Promise<number> {
         } finally {
           session.failFirst(false);
         }
+      } else if (name === "/private") {
+        say(session.private ? session.private.lines().join("\n") : "Private mode is off. Start with: keyser --private");
       } else if (name === "/memory" || name === "/remember") {
         if (!session.memory) return say("Memory is off here.");
         const note = line.slice(name.length).trim();

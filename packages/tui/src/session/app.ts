@@ -283,20 +283,24 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (call.name === "browser") return call.input.action === "open" ? approveSite(call) : true;
     const note = call.name === "remember";
     // A note written after web content waits for the user every time, whatever was said before.
-    const afterWeb = (mode === "full-auto" || note) && Boolean(session.webSeen);
+    // In private mode, where nothing keeps a command off the network, the user reads every one. No earlier yes covers it.
+    const unheld = call.name === "bash" && Boolean(session.privateUnheld);
+    const afterWeb = unheld || ((mode === "full-auto" || note) && Boolean(session.webSeen));
     // Outside tools are remembered one by one: a yes to reading issues is not a yes to closing them.
     const outside = call.name === "tool_call" ? String(call.input.name ?? "") : undefined;
     const key = outside === undefined ? call.name : `tool_call:${outside}`;
-    if ((always.has(key) && !afterWeb) || !needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen)) return true;
-    if (call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
+    if (!unheld && ((always.has(key) && !afterWeb) || !needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen))) return true;
+    if (!unheld && call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
     const [verb, what] = callParts(call.name, call.input);
     const isCommand = call.name === "bash";
     const command = String(call.input.command ?? "");
     const prefix = commandPrefix(command);
     // Offered only where remembering it is safe: one plain command, nothing chained on.
-    const canRemember = isCommand && isAllowed(command, [prefix]);
+    const canRemember = !unheld && isCommand && isAllowed(command, [prefix]);
     const diff = diffLines(call.name, call.input);
-    const why = afterWeb && note
+    const why = unheld
+      ? "Private mode: this system has no sandbox that keeps commands off the network, so a command could send your code anywhere. Read it before you agree."
+      : afterWeb && note
       ? "The agent has read from the web in this conversation. A note is read into every later session, so check that it says nothing the web page wanted said."
       : afterWeb
       ? "The agent has read from the web in this conversation, and this system has no sandbox, so commands wait for you even with asking off."

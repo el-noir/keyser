@@ -147,6 +147,11 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "private",
+    description: "Private mode: where requests went, and what was refused",
+    run: (_arg, { host, say }) => say(host.private ? host.private().join("\n") : "Private mode is off. Start with `keyser --private`, or turn it on for good with: keyser config set private on"),
+  },
+  {
     name: "memory",
     description: "Show what is remembered between sessions",
     run: (_arg, { host, say }) => say(host.memory ? `${host.memory()}\n${dim("/remember <note> adds one. keyser memory forget <words> removes one. The files are plain text you can edit.")}` : "Memory is off here. Turn it on with: keyser config set memory on"),

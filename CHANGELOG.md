@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Private mode, for code that must not leave your machine: `keyser --private`, or `keyser config set private on`.
+  The model must run on this machine (Ollama, LM Studio), the web, the browser and MCP servers are off, commands
+  run with no network, and every request Keyser itself makes is checked. A run ends by saying where its requests
+  went and that nothing went anywhere else. Where no sandbox can hold commands (Windows), every command waits for
+  your yes, and private mode will not start with nobody watching.
 - Memory: Keyser keeps short notes between sessions, about the project and about how you like things done, in
   two plain files you can read and edit. The agent saves them with a `remember` tool and says so each time;
   `keyser memory`, `/memory` and `/remember` are your own way in. Secrets are refused, and a note written after
