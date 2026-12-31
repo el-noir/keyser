@@ -54,7 +54,8 @@ export const test = base.extend<{ desk: Desk }>({
         git("commit", "-q", "-m", "start");
       },
       start: async ({ empty } = {}) => {
-        const app = await _electron.launch({ args: [...(process.getuid?.() === 0 || process.env.CI ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
+        // An installed app starts as a person would start it. The bare Electron on a build machine has no sandbox set up.
+        const app = await _electron.launch({ args: [...(process.getuid?.() === 0 || (process.env.CI && !PACKAGED) ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
         apps.push(app);
         const page = await app.firstWindow();
         page.on("pageerror", (e) => console.log("page error:", e.message));
