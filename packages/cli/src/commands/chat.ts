@@ -21,6 +21,8 @@ import { compactLine, gateLine, unverifiedLine, withSession, type Session } from
 import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
 import { receiptMarkdown, receiptRows, receiptText } from "../proof/receipt.ts";
+import { addNote } from "@agent-harness/tools/memory.ts";
+import { memoryText } from "./memory.ts";
 import { writeReplay } from "./proof.ts";
 
 const HELP = `Type a message and press Enter. Commands:
@@ -29,6 +31,8 @@ const HELP = `Type a message and press Enter. Commands:
   /status                     Show the model, effort and safety in use
   /fix <what is wrong>        Fix a bug test-first: a test must fail before the change and pass after
   /undo, /redo                Put the folder back to before the agent's last step, or bring it back
+  /memory                     Show what is remembered between sessions
+  /remember <note>            Remember something about this project
   /words plain|technical      Everyday words for people who do not write code, or technical words
   /replay [file]              Save this session as one web page that plays it back
   /help                       Show this
@@ -49,7 +53,7 @@ async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined>
 }
 
 export function chat(args: string[], version = ""): Promise<number> {
-  return withSession(args, (session) => (!session.plain && !session.quiet && process.stdin.isTTY && process.stdout.isTTY ? full(session, version) : plain(session)), pick, { checkpoints: true, interactive: true });
+  return withSession(args, (session) => (!session.plain && !session.quiet && process.stdin.isTTY && process.stdout.isTTY ? full(session, version) : plain(session)), pick, { checkpoints: true, interactive: true, memory: true });
 }
 
 /** The conversation as Markdown: what was said, and one line per tool the agent used. Tool output is left out. */
@@ -195,6 +199,7 @@ function full(session: Session, version: string): Promise<number> {
     setAllowedSites: saveAllowedSites,
     mcpStatus: session.mcpStatus,
     skills: () => session.skillList,
+    ...(session.memory ? { memory: () => memoryText(session.memory!), remember: (note: string, user: boolean) => addNote(session.memory![user ? "user" : "project"], user ? "user" : "project", note) } : {}),
   });
 }
 
@@ -320,6 +325,12 @@ async function plain(session: Session): Promise<number> {
         } finally {
           session.failFirst(false);
         }
+      } else if (name === "/memory" || name === "/remember") {
+        if (!session.memory) return say("Memory is off here.");
+        const note = line.slice(name.length).trim();
+        if (name === "/memory" || !note) return say(memoryText(session.memory));
+        const added = addNote(session.memory.project, "project", note);
+        say(added.did === "known" ? "That is already remembered." : `Remembered about this project: ${added.note}`);
       } else if (name === "/words") {
         if (arg !== "plain" && arg !== "technical") return say(`Words are ${session.words}. To change: /words plain, or /words technical`);
         session.setWords(arg);

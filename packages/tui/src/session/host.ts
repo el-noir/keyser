@@ -135,6 +135,10 @@ export interface TuiHost {
   scope?: { name: string; locked: boolean; lines: () => string[]; findings: () => string[] };
   /** One line per MCP server: its tool count, or why it could not start. */
   mcpStatus?: () => Promise<string[]>;
+  /** What is remembered between sessions, as text. Absent where memory is off. */
+  memory?: () => string;
+  /** Saves a note the user typed, about the project or about them. Throws with the reason when it cannot. */
+  remember?: (note: string, user: boolean) => { did: "added" | "replaced" | "known"; note: string };
   /** The skills the agent can load, as "name: description". */
   skills?: () => string[];
   /** The words for a proof check that sent the agent back, and for a reply that was never verified. */

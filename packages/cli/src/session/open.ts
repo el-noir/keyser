@@ -18,6 +18,8 @@ import { JobManager } from "@agent-harness/tools/jobs.ts";
 import { LspHub } from "@agent-harness/lsp/client.ts";
 import { HELPER_TOOLS, type HelperRunner } from "@agent-harness/tools/task.ts";
 import { WORKER_ENV, workerRunner } from "./workers.ts";
+import { memoryBlock, type About, type Added, type MemoryFiles } from "@agent-harness/tools/memory.ts";
+import { memoryFiles } from "../config/memory.ts";
 import { PLAIN_WORDS_NOTE, TECHNICAL_WORDS_NOTE, type Words } from "@agent-harness/tui/session/plainwords.ts";
 import { McpHub } from "@agent-harness/mcp/hub.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
@@ -138,6 +140,8 @@ export interface Session {
   budget: () => { usd: number | undefined; priced: boolean };
   /** Sets or lifts the limit for the tasks that follow in this session. */
   setBudget: (usd: number | undefined) => void;
+  /** The two files of notes kept between sessions. Undefined where memory is off. */
+  memory: MemoryFiles | undefined;
   /** Who the agent writes for: "plain" is everyday words for people who do not write code. */
   words: Words;
   /** Changes who the agent writes for. The agent in use is told at its next message; a later one starts that way. */
@@ -168,7 +172,7 @@ export interface Session {
 }
 
 /** Parses the flags, builds the agent, and hands it to `use`. A failure anywhere still leaves an error summary in the trace directory. */
-export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean; interactive?: boolean } = {}): Promise<number> {
+export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean; interactive?: boolean; memory?: boolean } = {}): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -199,6 +203,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       "fail-first": { type: "boolean", default: false },
       "no-gate": { type: "boolean", default: false },
       "no-web": { type: "boolean", default: false },
+      "no-memory": { type: "boolean", default: false },
       "no-scope": { type: "boolean", default: false },
     },
   });
@@ -230,6 +235,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   let words: Words = (values.words as Words | undefined) ?? settings.values.words ?? "technical";
   const gateOn = !values["no-gate"] && (Boolean(values.check) || values.gate || settings.values.gate !== "off");
   const web = !values["no-web"] && settings.values.web !== "off";
+  // Only where the caller asks for it: `keyser run` is measured, and each run there must stand on its own.
+  const memory = opts.memory && !values["no-memory"] && settings.values.memory !== "off" && !process.env[WORKER_ENV] ? memoryFiles(cwd) : undefined;
   // The model gets a way to ask the user only where the full interface will be there to show the question.
   const canAsk = Boolean(opts.interactive) && !values.plain && !values.quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
   const numberFlag = (name: "max-turns" | "max-cost" | "budget") => {
@@ -472,6 +479,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
           ...toolsFor(target.profile, sessionTools({
             ...shared, helper,
             ...(workers ? { workers } : {}),
+            ...(memory ? { memory: {
+              files: memory,
+              // The full session asks the user instead (see needsApproval). Where nobody is asked, it is refused.
+              refuse: () => (live?.webSeen && !canAsk ? "Not saved: this conversation has read from the web or an outside tool, and a note written after that could carry its instructions into later sessions. Tell the user what you wanted to remember; they can save it with /remember." : undefined),
+              onSaved: (about: About, added: Added) => ui.onNotice?.(`Remembered about ${about === "user" ? "you" : "this project"}: ${added.note.replace(/^\d{4}-\d{2}-\d{2}: /, "")}`),
+            } } : {}),
             ...(mcp ? { mcp } : {}),
             ...(browser ? { browser } : {}),
             onTodos: (items) => ui.onTodos?.(items),
@@ -589,6 +602,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       budget = usd;
       if ("budgetUsd" in session.agent) (session.agent as unknown as Agent).budgetUsd = usd;
     },
+    memory,
     words,
     setWords: (next) => {
       if (next === words) return;
@@ -634,8 +648,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     withInstructions: (task) => {
       // Claude Code reads the project's instruction files itself.
       if (session.ownRules) return task;
-      const instructions = projectInstructions(cwd, homeDir());
-      const sent = instructions ? `${instructions}\n\n${task}` : task;
+      const front = [projectInstructions(cwd, homeDir()), memory ? memoryBlock(memory) : ""].filter(Boolean).join("\n\n");
+      const sent = front ? `${front}\n\n${task}` : task;
       typed.set(sent, task);
       return sent;
     },

@@ -16,6 +16,7 @@
 | `theme` | `terminal`, `night`, `ember`, `ocean`, `daylight`, `mono` | The colours of the interface. `terminal` follows your terminal's own palette; the named themes need a terminal that shows full colour |
 | `diff` | `auto`, `split`, `inline` | How an edit is drawn: old beside new, old above new, or beside when the window is wide enough |
 | `panel` | `auto`, `on`, `off` | The panel of changed files, plan and proof while the agent works. `auto` shows it once there is something in it |
+| `memory` | `on`, `off` | Whether notes from earlier sessions are read in and the agent may save new ones. On unless set to `off`. Also `--no-memory`. See [Memory](../guides/memory.md) |
 | `words` | `plain`, `technical` | Who the agent writes for. `plain` is everyday words for people who do not write code: each command is explained before you are asked, and the receipt is in plain words. `technical` unless set. Also `--words` and `/words`. See [Plain words](../guides/plain-words.md) |
 | `gate` | `on`, `off` | The finish check: the agent is sent back if it changed files and proved nothing. On unless set to `off`. A `check` command replaces the built-in rule. See [The session](../guides/session.md#the-proof-check) |
 | `web` | `on`, `off` | Whether the agent may search the web and read pages. On unless set to `off`. See [The web](../guides/web.md) |
@@ -40,7 +41,7 @@ The first of these that sets a value wins:
 
 The project is the folder that holds `.git`, so the files are found from any subfolder.
 
-A project file may set `sandbox` to `on`, `approvals` to `ask`, `gate` to `on`, `words` to `plain`, and `web` and `lsp` to `off`, and nothing looser. It may not set `check`: that is a command run on your machine, so only you can set it. A repository you cloned cannot switch your sandbox
+A project file may set `sandbox` to `on`, `approvals` to `ask`, `gate` to `on`, `words` to `plain`, and `web`, `lsp` and `memory` to `off`, and nothing looser. It may not set `check`: that is a command run on your machine, so only you can set it. A repository you cloned cannot switch your sandbox
 off: only a flag or your own file can.
 
 ## Your folder

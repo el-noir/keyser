@@ -19,6 +19,9 @@ const FILE_TOOLS = new Set(["write", "edit"]);
 export function needsApproval(mode: ApprovalMode, tool: string, commandsSandboxed: boolean, webSeen = false): boolean {
   // Text from the web can carry instructions aimed at the agent. Where nothing confines commands, one that follows
   // web content waits for the user even with asking turned off.
+  // A note outlives the session. One written after web content could carry that content's instructions into every
+  // later session, so it waits for the user whatever the mode. Otherwise it is like an edit: asked about only in ask mode.
+  if (tool === "remember") return mode === "ask" || webSeen;
   if (mode === "full-auto") return tool === "bash" && !commandsSandboxed && webSeen;
   if (mode === "ask") return true;
   if (FILE_TOOLS.has(tool)) return false;

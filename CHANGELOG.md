@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Memory: Keyser keeps short notes between sessions, about the project and about how you like things done, in
+  two plain files you can read and edit. The agent saves them with a `remember` tool and says so each time;
+  `keyser memory`, `/memory` and `/remember` are your own way in. Secrets are refused, and a note written after
+  the session read from the web waits for your yes. `--no-memory` and `keyser config set memory off` turn it off.
 - Plain words, for people who do not write code: `keyser config set words plain`, `--words plain` or `/words`.
   The agent writes in everyday words, each command is explained before you are asked about it (looked up from
   the command itself, not taken from the model, with deleting, forced pushes and the like called out), and the

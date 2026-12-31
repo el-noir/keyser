@@ -28,6 +28,8 @@ export interface Settings {
   animations?: "on" | "off";
   /** The most model calls one message may take: a number in text such as "500", or "off" for no limit. Unset means no limit in a session you are watching and 1000 otherwise. */
   turns?: string;
+  /** Whether notes from earlier sessions are read in and the agent may save new ones. On unless set to "off". */
+  memory?: "on" | "off";
   /** Who the agent writes for: "plain" is everyday words for people who do not write code. Unset means "technical". */
   words?: "plain" | "technical";
   /** The colours of the interface: "terminal" (the default) follows the terminal's own palette. */
@@ -41,7 +43,7 @@ export interface Settings {
 export type ApprovalMode = "ask" | "auto-edit" | "full-auto";
 export const APPROVAL_MODES: ApprovalMode[] = ["ask", "auto-edit", "full-auto"];
 
-export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "gate", "web", "lsp", "animations", "budget", "theme", "diff", "panel", "turns", "words"] as const;
+export const SETTING_KEYS = ["model", "effort", "sandbox", "approvals", "check", "gate", "web", "lsp", "animations", "budget", "theme", "diff", "panel", "turns", "words", "memory"] as const;
 export type SettingKey = (typeof SETTING_KEYS)[number];
 const SANDBOX_MODES = ["auto", "on", "off"];
 export const THEME_NAMES = ["terminal", "night", "ember", "ocean", "daylight", "mono"];
@@ -106,6 +108,9 @@ function validate(data: Record<string, unknown>, where: string): Settings {
     } else if (key === "animations") {
       if (value !== "on" && value !== "off") throw new Error(`${where}: "animations" must be on or off.`);
       out.animations = value;
+    } else if (key === "memory") {
+      if (value !== "on" && value !== "off") throw new Error(`${where}: "memory" must be on or off.`);
+      out.memory = value;
     } else if (key === "words") {
       if (value !== "plain" && value !== "technical") throw new Error(`${where}: "words" must be plain or technical.`);
       out.words = value;
@@ -157,6 +162,8 @@ export function loadSettings(cwd: string, env: Env = process.env): LoadedSetting
     if (settings.web === "on") delete settings.web;
     // A project may not switch off the check that the user's work was proved.
     if (settings.gate === "off") delete settings.gate;
+    // A project may keep memory out of its sessions, but may not switch it on against the user's own choice.
+    if (settings.memory === "on") delete settings.memory;
     // Plain words explain each command before the user says yes. A project may ask for them, not take them away.
     if (settings.words === "technical") delete settings.words;
     // A language server is a program that loads the project's code, so only the user can switch it on unasked.
