@@ -24,8 +24,10 @@ export function desk() {
     project,
     model,
     file: (name: string, text: string) => writeFileSync(join(project, name), text),
-    async keyser(args: string[], input?: string): Promise<Result> {
-      const proc = Bun.spawn([...KEYSER, ...args], { cwd: project, stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { KEYSER_HOME: home }) });
+    /** The same command line and environment, for a test that must start the program itself, to stop it part-way. */
+    spawn: (args: string[], env: Record<string, string> = {}) => Bun.spawn([...KEYSER, ...args], { cwd: project, stdin: "ignore", stdout: "ignore", stderr: "pipe", env: childEnv(home, { KEYSER_HOME: home, ...env }) }),
+    async keyser(args: string[], input?: string, env: Record<string, string> = {}): Promise<Result> {
+      const proc = Bun.spawn([...KEYSER, ...args], { cwd: project, stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", env: childEnv(home, { KEYSER_HOME: home, ...env }) });
       if (input !== undefined && typeof proc.stdin !== "number") {
         proc.stdin!.write(input);
         proc.stdin!.end();

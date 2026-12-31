@@ -2,10 +2,30 @@
 import { unverifiedLine, withSession } from "../session/open.ts";
 import { UsageError } from "../io/usage.ts";
 import { receiptText } from "../proof/receipt.ts";
+import { isAllowed, isLocalSite, needsApproval, siteAllowed, siteOf } from "@agent-harness/tui/session/approvals.ts";
+import { loadAllowed, loadAllowedSites } from "../config/allowed.ts";
+
+const NOBODY = "Nobody is here to answer: the user's permission setting asks before this step, and this run is unattended. Do the task another way if there is one. If there is not, leave this step out and say so in your final reply.";
 
 export function run(args: string[]): Promise<number> {
-  return withSession(args, async (session) => {
+  // --unattended: for work nobody is watching, such as `keyser overnight`. A step that a session would stop and ask
+  // about under the user's permission setting is refused, with the reason given to the agent, instead of taken.
+  const unattended = args.includes("--unattended");
+  return withSession(args.filter((a) => a !== "--unattended"), async (session) => {
     const { agent, task, traceDir, err, endLine, withInstructions } = session;
+    if (unattended) {
+      session.ui.approve = async (call) => {
+        const mode = session.approvals;
+        if (call.name === "web_fetch" || (call.name === "browser" && call.input.action === "open")) {
+          const site = siteOf(call.input.url);
+          return !site || mode === "full-auto" || isLocalSite(site) || siteAllowed(site, loadAllowedSites()) ? true : NOBODY;
+        }
+        if (call.name === "browser") return true;
+        if (!needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen)) return true;
+        if (call.name === "bash" && isAllowed(String(call.input.command ?? ""), loadAllowed())) return true;
+        return NOBODY;
+      };
+    }
     if (!task?.trim()) throw new UsageError("Give the task with --prompt-file or --prompt.");
     const result = await agent.run(withInstructions(task));
     endLine();

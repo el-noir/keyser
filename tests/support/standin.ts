@@ -19,14 +19,22 @@ export interface Request {
 const data = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
 const textOf = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((p) => (p as { text?: string }).text ?? "").join("") : "");
 
+/** Something going wrong at the provider: an error reply, a connection cut before any answer, or an answer that never comes. */
+export type Fault = { status: number; body?: string; headers?: Record<string, string> } | "drop" | { hangMs: number };
+
 export function standin(models = ["small", "large"]) {
   const requests: Request[] = [];
+  const control: { fault?: (request: Request, nth: number) => Fault | undefined } = {};
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
       if (req.method === "GET") return Response.json({ data: models.map((id) => ({ id })) });
       const body = (await req.json()) as Request;
       requests.push(body);
+      const fault = control.fault?.(body, requests.length);
+      if (fault === "drop") return new Response(new ReadableStream({ start: (c) => c.error(new Error("connection lost")) }), { headers: { "content-type": "text/event-stream" } });
+      if (fault && "hangMs" in fault) await Bun.sleep(fault.hangMs);
+      else if (fault) return new Response(fault.body ?? "the provider is having a bad night", { status: fault.status, headers: fault.headers });
       // The script is the last message a person wrote that carries directives; a note keyser adds on its own has none.
       const scripted = body.messages.map((m, i) => ({ m, i })).filter(({ m }) => m.role === "user" && /\[\[(tool|say) /.test(textOf(m.content))).at(-1);
       const script = scripted ? textOf(scripted.m.content) : "";
@@ -47,6 +55,8 @@ export function standin(models = ["small", "large"]) {
   return {
     url: `http://127.0.0.1:${server.port}`,
     requests,
+    /** Set `control.fault` to make chosen requests fail. It is asked about every request, with its place in the count. */
+    control,
     /** What the tools handed back to the model, in order, as of the last request. */
     toolResults: () => (requests.at(-1)?.messages ?? []).filter((m) => m.role === "tool").map((m) => textOf(m.content)),
     stop: () => server.stop(true),
