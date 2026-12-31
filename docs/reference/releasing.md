@@ -1,6 +1,6 @@
 # Releasing
 
-1. Set the new version in `packages/cli/package.json`.
+1. Set the new version in `packages/cli/package.json` and `apps/desktop/package.json`. They must be the same.
 2. Add a `## <version>` section at the top of `CHANGELOG.md`. Its text becomes the release notes.
 3. Merge that to `main`.
 4. Either push a tag, `git tag v<version> && git push origin v<version>`, or open the **release** workflow under
@@ -13,7 +13,9 @@ The workflow (`.github/workflows/release.yml`) then:
   arm64 and x64, Windows x64, plus `SHA256SUMS`;
 - installs each archive with `install.sh` or `install.ps1` on a runner of that system and starts the program,
   including Alpine for the musl build and Windows PowerShell 5.1;
-- publishes the GitHub release with the archives.
+- builds the desktop app's installers through `.github/workflows/desktop.yml`, installs each on its own system and
+  drives the installed app;
+- publishes the GitHub release with the archives, the installers and their checksums.
 
 `install.sh` and `install.ps1` always fetch the latest release, so a published release is live for new installs at
 once. To try a build without publishing, open a pull request that touches a release file: it runs everything

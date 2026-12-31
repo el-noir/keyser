@@ -16,6 +16,13 @@ declarePage();
 // A folder of its own for the app's data, so tests and a second copy never touch the real one.
 if (process.env.KEYSER_APP_DATA) app.setPath("userData", process.env.KEYSER_APP_DATA);
 
+// The spelling checker's word lists come from a Google server, which has no business knowing that the app is open. They
+// are asked for as soon as a session is made, so this cannot wait until the app is ready.
+app.on("session-created", (s) => {
+  s.setSpellCheckerLanguages([]);
+  s.setSpellCheckerEnabled(false);
+});
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", (_, argv, cwd) => {
@@ -40,9 +47,6 @@ else {
     setMenu();
     // Neither the app nor a page in the browser pane gets the camera, the place, notifications or the like.
     for (const s of [session.defaultSession, session.fromPartition(BROWSER_PARTITION)]) {
-      // Its word lists come from a Google server, which has no business knowing that the app is open.
-      s.setSpellCheckerLanguages([]);
-      s.setSpellCheckerEnabled(false);
       s.setPermissionRequestHandler((_, permission, answer) => answer(permission === "clipboard-sanitized-write" || permission === "fullscreen"));
       s.setPermissionCheckHandler((_, permission) => permission === "clipboard-sanitized-write" || permission === "fullscreen");
     }

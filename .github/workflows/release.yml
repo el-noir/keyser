@@ -1,11 +1,11 @@
 name: release
 # A tag like v0.1.0, or the Run workflow button, builds the one-file programs, tries each one and its installer on its own system, then publishes
-# a GitHub release. Pull requests that touch the release files run everything except the publishing.
+# a GitHub release, with the desktop app's installers beside them. Pull requests that touch the release files run everything except the publishing.
 on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["scripts/build-release.ts", "install.sh", "install.ps1", ".github/workflows/release.yml", "packages/cli/package.json"]
+    paths: ["scripts/build-release.ts", "install.sh", "install.ps1", ".github/workflows/release.yml", "packages/cli/package.json", "apps/desktop/package.json"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,8 @@ jobs:
       - name: The tag matches the version in packages/cli/package.json
         if: startsWith(github.ref, 'refs/tags/v')
         run: test "v$(bun -e 'console.log(require("./packages/cli/package.json").version)')" = "$GITHUB_REF_NAME"
+      - name: The desktop app has the same version
+        run: test "$(bun -e 'console.log(require("./packages/cli/package.json").version)')" = "$(bun -e 'console.log(require("./apps/desktop/package.json").version)')"
       - name: Build every system's program
         run: bun scripts/build-release.ts
       - uses: actions/upload-artifact@v4
@@ -82,9 +84,11 @@ jobs:
           # Installing again over the top must work too.
           powershell -ExecutionPolicy Bypass -File install.ps1
           exit $LASTEXITCODE
+  desktop:
+    uses: ./.github/workflows/desktop.yml
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [build, try]
+    needs: [build, try, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -95,6 +99,16 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: keyser-desktop-*
+          merge-multiple: true
+          path: desktop
+      - name: Put the desktop installers beside the programs, with their checksums
+        run: |
+          ls desktop/keyser-desktop-windows-x64.exe desktop/keyser-desktop-mac-arm64.dmg desktop/keyser-desktop-linux-x86_64.AppImage
+          mv desktop/keyser-desktop-*.exe desktop/keyser-desktop-*.dmg desktop/keyser-desktop-*.AppImage dist/
+          cd dist && sha256sum keyser-desktop-* >> SHA256SUMS
       - name: Publish the release with the notes for this version from CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}
