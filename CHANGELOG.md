@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0
+
 - Security testing: proof by callback, for flaws that never show in the response (blind injection, server-side
   request forgery, blind cross-site scripting). Keyser runs its own listener, puts a fresh address into each run
   of a proof where the finding says `{{CALLBACK}}`, and confirms only if the target calls during both proof runs
