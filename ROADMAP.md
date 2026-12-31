@@ -1,19 +1,16 @@
 # Roadmap
 
-What is planned for Keyser, in the order we expect to build it. Nothing here has a date: an item moves to the
-[changelog](CHANGELOG.md) when it ships, and not before. The order changes when people tell us what they need, so
-[open an issue](https://github.com/el-noir/keyser/issues/new/choose) if something here matters to you or is missing.
+Where Keyser is going. Everything that was listed here as planned has shipped and moved to the
+[changelog](CHANGELOG.md): overnight runs, worker agents, plain words, memory, private mode and proof by callback.
+What comes next has not been decided, and what people ask for will shape it, so
+[open an issue](https://github.com/el-noir/keyser/issues/new/choose) if something matters to you. The gaps we
+know about are listed below.
 
 ## What Keyser is for
 
 One idea runs through everything below: **an agent should show its work.** Keyser already refuses to call a task
 done on its own word. It gives a receipt of what changed and what proves it, lets you undo anything, and in
 security testing confirms a finding only by re-running the proof itself. New features have to fit that idea.
-
-## Next
-
-- **Stronger proof for security findings.** Catching the bugs that only show when the target calls back to you
-  (blind injection, server-side requests), with the callback as the evidence.
 
 ## Known gaps
 
@@ -27,6 +24,9 @@ These are things Keyser does not do well yet. We would rather list them than hav
 - **No published container image.** [`docker/`](docker) builds one from source.
 - **No published benchmark results.** The measuring rig is in the repository; numbers against other agents will be
   published with everything needed to repeat them.
+- **Proof by callback is HTTP only.** A blind flaw that can only make the target look a name up (DNS) cannot be
+  confirmed that way yet.
+- **Private mode needs the model on the same machine.** A model server elsewhere on your own network is refused.
 - **Sign-in to remote MCP servers** (OAuth) is not built; a server that takes a token in a header works.
 
 ## Good places to start contributing

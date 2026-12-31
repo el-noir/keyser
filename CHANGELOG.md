@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Security testing: proof by callback, for flaws that never show in the response (blind injection, server-side
+  request forgery, blind cross-site scripting). Keyser runs its own listener, puts a fresh address into each run
+  of a proof where the finding says `{{CALLBACK}}`, and confirms only if the target calls during both proof runs
+  and not during the control. Under the lock the agent's own commands cannot reach the listener, so it cannot
+  fake the call. `keyser scope set --callback <address>` says where targets can reach your machine.
 - Private mode, for code that must not leave your machine: `keyser --private`, or `keyser config set private on`.
   The model must run on this machine (Ollama, LM Studio), the web, the browser and MCP servers are off, commands
   run with no network, and every request Keyser itself makes is checked. A run ends by saying where its requests
