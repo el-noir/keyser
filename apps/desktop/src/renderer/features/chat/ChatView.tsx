@@ -1,0 +1,133 @@
+import { ArrowDown, CaretDown, CaretRight, Check, Circle, CircleHalf } from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { when } from "@/lib/words.ts";
+import { useApp } from "@/state/app.ts";
+import { useActiveChat, useChats, type Chat } from "@/state/chats.ts";
+import type { Talk } from "@/state/transcript.ts";
+import { AskBox } from "./AskBox.tsx";
+import { Composer } from "./Composer.tsx";
+import { TurnView } from "./TurnView.tsx";
+import "./chat.css";
+
+/** The conversation. `wide` when nothing is open beside it, so lines stay a comfortable length. */
+export function ChatView({ wide }: { wide: boolean }) {
+  const chat = useActiveChat();
+  return chat ? <Conversation key={chat.key} chat={chat} wide={wide} /> : null;
+}
+
+function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
+  const { talk } = chat;
+  const scroll = useRef<HTMLDivElement>(null);
+  const typedAt = useRef(0);
+  /** Follows new text until the person scrolls up to read. */
+  const following = useRef(true);
+  const [away, setAway] = useState(false);
+  const toEnd = () => {
+    following.current = true;
+    const box = scroll.current;
+    if (box) box.scrollTop = box.scrollHeight;
+    setAway(false);
+  };
+  const look = () => requestAnimationFrame(() => {
+    const box = scroll.current;
+    if (!box) return;
+    following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    setAway(!following.current);
+  });
+  useLayoutEffect(() => {
+    if (following.current) toEnd();
+  }, [talk]);
+  // Code is coloured, and panes are resized, after the text is there.
+  useEffect(() => {
+    const inner = scroll.current?.firstElementChild;
+    if (!inner) return;
+    const watch = new ResizeObserver(() => following.current && toEnd());
+    watch.observe(inner);
+    return () => watch.disconnect();
+  }, [talk.turns.length > 0]);
+  useEffect(() => toEnd(), [talk.turns.length]);
+
+  const question = talk.asks[0];
+  return (
+    <main className={`chat${wide ? " wide" : ""}`} aria-label="Chat">
+      {talk.status === "failed" ? <Failed chat={chat} /> : chat.early ? <div className="talk"><div><div className="said">{chat.early}</div><div className="now-doing"><span className="dot working" />Starting</div></div></div> : !talk.turns.length ? <Fresh chat={chat} /> : (
+        <div ref={scroll} className="talk" onWheel={look} onPointerUp={look} onKeyUp={look} onScroll={(e) => {
+          // Reaching the end follows again. Leaving it counts only when the person did it, not when the text grew.
+          const box = e.currentTarget;
+          if (box.scrollHeight - box.scrollTop - box.clientHeight < 40) toEnd();
+        }}>
+          <div>{talk.turns.map((turn, i) => {
+            const last = i === talk.turns.length - 1;
+            return <TurnView key={turn.id} turn={turn} chat={chat} last={last} since={last ? talk.since : null} activity={last ? talk.activity : ""} />;
+          })}</div>
+        </div>
+      )}
+      {talk.status !== "failed" && (
+        <div className="bottom" style={{ position: "relative" }}>
+          {away && talk.turns.length > 0 && <button className="button jump" onClick={toEnd}><ArrowDown size={13} />To the end</button>}
+          {talk.plan.length > 0 && !question && <Plan steps={talk.plan} />}
+          {question && <AskBox key={question.id} chat={chat} view={question} typedAt={typedAt} />}
+          <Composer chat={chat} typedAt={typedAt} />
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Plan({ steps }: { steps: Talk["plan"] }) {
+  const [open, setOpen] = useState(false);
+  const done = steps.filter((s) => s.mark === "x").length;
+  const now = steps.find((s) => s.mark === "~") ?? steps.find((s) => s.mark === " ");
+  return (
+    <div className="card plan">
+      <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? <CaretDown size={11} /> : <CaretRight size={11} />}<span>{done} of {steps.length} done</span>{!open && now && <span className="dim cut">{now.text}</span>}</button>
+      {open && <ol>{steps.map((s, i) => <li key={i} className={s.mark === "x" ? "x" : s.mark === "~" ? "now" : ""}>{s.mark === "x" ? <Check size={13} /> : s.mark === "~" ? <CircleHalf size={13} /> : <Circle size={13} />}{s.text}</li>)}</ol>}
+    </div>
+  );
+}
+
+/** An empty chat, with the way back to earlier ones. */
+function Fresh({ chat }: { chat: Chat }) {
+  const { past, order, chats, open, close, loadPast } = useChats();
+  const project = useApp((s) => s.project);
+  const [all, setAll] = useState(false);
+  useEffect(() => void loadPast(), []);
+  const here = new Set(order.map((k) => chats[k]!.talk.state?.id ?? chats[k]!.session));
+  const earlier = past.filter((p) => !here.has(p.id));
+  if (chat.session && chat.talk.status === "opening") return <div className="fresh"><p>Opening the conversation…</p></div>;
+  return (
+    <div className="fresh">
+      <div>
+        <h1>What are we doing in {project?.name}?</h1>
+        <p>Say it in your own words. Keyser reads the project, makes the change and shows you what it did.</p>
+        {earlier.length > 0 && <h2>Earlier chats</h2>}
+        {earlier.slice(0, all ? undefined : 5).map((p) => <button key={p.id} className="earlier" onClick={() => {
+          // The empty chat has done its job.
+          open(p.id, p.title);
+          if (!chat.draft) close(chat.key);
+        }}><span className="cut">{p.title}</span><span className="dim" style={{ whiteSpace: "nowrap" }}>{when(p.updated)}</span></button>)}
+        {!all && earlier.length > 5 && <button className="earlier dim" onClick={() => setAll(true)}>Show all {earlier.length}</button>}
+      </div>
+    </div>
+  );
+}
+
+function Failed({ chat }: { chat: Chat }) {
+  const { retry, open, close } = useChats();
+  return (
+    <div className="fresh">
+      <div>
+        <h1>This chat could not be opened</h1>
+        <p>{chat.talk.failure}</p>
+        <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+          <button className="button main" onClick={retry}>Try again</button>
+          <button className="button" onClick={() => useApp.setState({ setup: true })}>Choose a model</button>
+          {chat.session && <button className="button" onClick={() => {
+            open();
+            close(chat.key);
+          }}>Start a new chat</button>}
+        </div>
+      </div>
+    </div>
+  );
+}

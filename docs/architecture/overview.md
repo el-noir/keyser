@@ -69,10 +69,19 @@ compiled program.
 | --- | --- |
 | A model or an endpoint | `profiles/models/` or `profiles/providers.json` |
 | A theme | A file in `themes/`; see its README |
+| Something an app needs from the agent | A method or event in `packages/protocol/src/messages.ts`, answered in `cli/src/serve/` |
+| A part of the desktop app | A folder in `apps/desktop/src/renderer/features/` |
 | A tool | The package it belongs to, or `packages/tools/src/`; registered in `cli/src/session/open.ts` |
 | A slash command | `tui/src/session/slash.ts`, with what it needs added to `host.ts` and implemented in `cli/src/commands/chat.ts` |
 | A command-line command | A file in `cli/src/commands/`, a `case` in `main.ts`, a line in `io/usage.ts` |
 | A setting | `cli/src/config/settings.ts` and a row in `docs/reference/settings.md` |
+
+## Apps
+
+`keyser serve` runs the agent for a program instead of a terminal. An app starts `keyser serve account` once for keys,
+models and settings, and `keyser serve chat` for each open conversation, then exchanges one JSON message per line with
+it. The session, the rules for asking, undo and what is saved are the same code the terminal uses. `apps/desktop` is
+built on it.
 
 ## Benchmarks
 

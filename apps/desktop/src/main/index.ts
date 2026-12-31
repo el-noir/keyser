@@ -1,0 +1,52 @@
+import { resolve } from "node:path";
+import { app, nativeTheme, session } from "electron";
+import { readShellEnvironment } from "./environment.ts";
+import { answerWindows } from "./ipc.ts";
+import { setMenu } from "./menu.ts";
+import { declarePage, servePage } from "./page.ts";
+import * as store from "./store.ts";
+import { AppWindow, BROWSER_PARTITION } from "./window.ts";
+
+/** A folder given on the command line: `keyser-desktop path/to/project`. */
+const folderIn = (argv: string[]) => argv.slice(1).filter((a) => !a.startsWith("-"))[app.isPackaged ? 0 : 1];
+
+const openWindow = (folder?: string) => new AppWindow().load(folder);
+
+declarePage();
+// A folder of its own for the app's data, so tests and a second copy never touch the real one.
+if (process.env.KEYSER_APP_DATA) app.setPath("userData", process.env.KEYSER_APP_DATA);
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", (_, argv, cwd) => {
+    const folder = folderIn(argv);
+    if (folder) return void openWindow(resolve(cwd, folder));
+    const [w] = AppWindow.all;
+    if (!w) return void openWindow();
+    if (w.window.isMinimized()) w.window.restore();
+    w.window.focus();
+  });
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  app.on("activate", () => {
+    if (!AppWindow.all.size) void openWindow();
+  });
+  void app.whenReady().then(async () => {
+    nativeTheme.themeSource = store.load().theme;
+    nativeTheme.on("updated", () => AppWindow.all.forEach((w) => w.themeChanged()));
+    servePage();
+    answerWindows();
+    setMenu();
+    // Neither the app nor a page in the browser pane gets the camera, the place, notifications or the like.
+    for (const s of [session.defaultSession, session.fromPartition(BROWSER_PARTITION)]) {
+      // Its word lists come from a Google server, which has no business knowing that the app is open.
+      s.setSpellCheckerLanguages([]);
+      s.setSpellCheckerEnabled(false);
+      s.setPermissionRequestHandler((_, permission, answer) => answer(permission === "clipboard-sanitized-write" || permission === "fullscreen"));
+      s.setPermissionCheckHandler((_, permission) => permission === "clipboard-sanitized-write" || permission === "fullscreen");
+    }
+    await readShellEnvironment();
+    await openWindow(folderIn(process.argv));
+  });
+}

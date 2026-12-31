@@ -15,7 +15,7 @@ import { keyRejected, providerStatus, signInWithChatgpt, signInWithClaude, signI
 import { LOCAL, NAMES, NOTES, localServerUp, testModel } from "./setup.ts";
 
 /** Where each provider hands out keys, said under the key question. */
-const KEY_PAGES: Record<string, string> = {
+export const KEY_PAGES: Record<string, string> = {
   anthropic: "console.anthropic.com/settings/keys",
   openai: "platform.openai.com/api-keys",
   "openai-responses": "platform.openai.com/api-keys",
@@ -63,7 +63,7 @@ export function firstTasks(cwd: string): { value: string; label: string; descrip
 }
 
 /** Second names for a provider already in the list. They still work everywhere else; the list is shorter without them. */
-const TWINS = ["google", "openai-responses"];
+export const TWINS = ["google", "openai-responses"];
 
 /** What is said beside a provider: that it is ready, or the one thing it needs. */
 function about(row: { id: string; entry: ProviderEntry; ready: boolean; text: string }): string {

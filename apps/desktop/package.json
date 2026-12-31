@@ -1,0 +1,53 @@
+{
+  "name": "keyser-desktop",
+  "productName": "Keyser",
+  "version": "0.1.0",
+  "description": "Keyser as a desktop app: chats, files, terminals and a browser side by side",
+  "homepage": "https://github.com/el-noir/keyser",
+  "author": "Mudasir Shah <158773987+el-noir@users.noreply.github.com>",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test test/unit",
+    "test:app": "playwright test",
+    "check": "bun run typecheck && bun run test && bun run build",
+    "engine": "bun scripts/build-engine.ts",
+    "dist": "bun run build && bun run engine && electron-builder --publish never"
+  },
+  "trustedDependencies": ["electron", "esbuild"],
+  "dependencies": {
+    "@lydell/node-pty": "^1.2.0-beta.19"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "@fontsource/commit-mono": "^6.0.2",
+    "@phosphor-icons/react": "^2.1.10",
+    "@playwright/test": "1.63.0",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/xterm": "^6.0.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "material-icon-theme": "^5.41.0",
+    "monaco-editor": "^0.58.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "react-resizable-panels": "^4.28.2",
+    "remark-gfm": "^4.0.1",
+    "typescript": "5",
+    "vite": "^8.4.6",
+    "zustand": "^5.1.1"
+  }
+}

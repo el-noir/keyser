@@ -1,0 +1,62 @@
+import { CaretDown, X } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import type { SettingRow } from "@protocol/messages.ts";
+import type { Theme } from "@shared/api.ts";
+import { MenuButton } from "@/components/Menu.tsx";
+import { modelName } from "@/lib/words.ts";
+import { account, attempt, refreshAccount, setTheme, useApp } from "@/state/app.ts";
+import "./settings.css";
+
+const THEMES: { value: Theme; label: string }[] = [{ value: "system", label: "Same as this computer" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }];
+/** Choices named by a single word read better with a capital. */
+const nice = (value: string) => ({ on: "On", off: "Off", auto: "Automatic", ask: "Always ask", "auto-edit": "Edit freely", "full-auto": "Never ask", technical: "Technical", plain: "Everyday" })[value] ?? value;
+
+export function Settings() {
+  const { account: state, theme, project, boot } = useApp();
+  const [rows, setRows] = useState<SettingRow[]>([]);
+  const load = async () => {
+    const found = await attempt(account("settings", { folder: project!.root }));
+    if (found) setRows(found);
+  };
+  useEffect(() => {
+    void load();
+    void refreshAccount();
+  }, []);
+  const close = () => useApp.setState({ settings: false });
+  const signedIn = state?.providers.filter((p) => p.ready) ?? [];
+  return (
+    <main className="settings" onKeyDown={(e) => e.key === "Escape" && close()}>
+      <div>
+        <h1>Settings<button className="icon-button" aria-label="Close settings" onClick={close}><X size={15} /></button></h1>
+
+        <h2>Model</h2>
+        <div className="setting">
+          <div><div>{state?.model ? modelName(state.model) : "None chosen yet"}</div><div className="dim">New chats start with this model.</div></div>
+          <button className="button" onClick={() => useApp.setState({ settings: false, setup: true })}>Change</button>
+        </div>
+        {signedIn.map((p) => (
+          <div key={p.id} className="setting">
+            <div><div>{p.name}</div><div className="dim">{p.note}</div></div>
+            {p.signIn === "key" && /saved/.test(p.note) && <button className="button" onClick={() => useApp.setState({ confirm: { title: `Remove the ${p.name} key?`, detail: "Keyser forgets it. The key itself keeps working until you delete it with the provider.", buttons: [{ label: "Remove", act: () => void attempt(account("removeKey", { provider: p.id })).then(refreshAccount) }, { label: "Cancel" }] } })}>Remove key</button>}
+          </div>
+        ))}
+
+        <h2>How Keyser works</h2>
+        <p className="dim">Shared with Keyser in the terminal. Chats that are already open keep what they started with.</p>
+        {rows.map((r) => (
+          <div key={r.key} className="setting">
+            <div><div>{r.label}</div><div className="dim">{r.choices.find((c) => c.value === r.value)?.description}</div></div>
+            <MenuButton className="button" label={`${r.label}: ${nice(r.value)}`} items={r.choices.map((c) => ({ label: nice(c.value), detail: c.description, chosen: c.value === r.value, act: () => void attempt(account("saveSetting", { key: r.key, value: c.value })).then(load) }))}>{nice(r.value)}<CaretDown size={11} /></MenuButton>
+          </div>
+        ))}
+
+        <h2>Look</h2>
+        <div className="setting">
+          <div>Colours</div>
+          <MenuButton className="button" label="Colours" items={THEMES.map((t) => ({ label: t.label, chosen: t.value === theme, act: () => void setTheme(t.value) }))}>{THEMES.find((t) => t.value === theme)?.label}<CaretDown size={11} /></MenuButton>
+        </div>
+        <p className="dim" style={{ marginTop: 26 }}>Keyser for desktop {boot?.version}{state && `, with Keyser ${state.version}`}</p>
+      </div>
+    </main>
+  );
+}

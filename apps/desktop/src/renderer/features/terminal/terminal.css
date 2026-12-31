@@ -1,0 +1,3 @@
+.terminal { flex: 1; min-height: 0; background: var(--terminal); padding: 3px 4px 4px 13px; }
+.terminal .xterm { height: 100%; }
+.terminal .xterm-viewport { background: transparent !important; }

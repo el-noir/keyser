@@ -1,0 +1,5 @@
+.address-row { height: 34px; flex: none; display: flex; align-items: center; gap: 3px; padding: 0 10px 3px 8px; }
+.address-row input { flex: 1; min-width: 0; height: 26px; margin-left: 5px; padding: 0 10px; border: 1px solid transparent; border-radius: 5px; background: var(--raised); color: var(--text-2); font: 12.6px var(--code); letter-spacing: 0; user-select: text; }
+.address-row input:focus { outline: none; border-color: var(--line-strong); color: var(--text); }
+.address-row .icon-button:disabled { opacity: 0.35; }
+.web-page { flex: 1; min-height: 0; background: #fff; }

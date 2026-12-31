@@ -13,6 +13,8 @@ export interface SavedSession {
   /** The first thing the user asked, shortened. */
   title: string;
   messages: Message[];
+  /** What the person typed, in order. The conversation also holds notes keyser wrote for the model, and this tells them apart. */
+  said?: string[];
 }
 
 type Env = Record<string, string | undefined>;

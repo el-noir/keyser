@@ -9,6 +9,7 @@ and `architecture/` for how the code is laid out.
 | --- | --- |
 | [Quickstart](guides/quickstart.md) | Install, first run, update, remove, install from source |
 | [The session](guides/session.md) | Every key and slash command, approvals, undo, effort, the proof check |
+| [The desktop app](guides/desktop.md) | Chats, files, terminals and a browser in one window; building it, and what runs behind it |
 | [Providers](guides/providers.md) | API keys, sign-ins, adding your own endpoint |
 | [Settings](reference/settings.md) | Every setting, where a value comes from, the files in `~/.keyser` |
 | [Sandbox](reference/sandbox.md) | What commands and file tools may touch, per system |

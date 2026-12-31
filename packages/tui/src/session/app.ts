@@ -2,7 +2,7 @@
 import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
 import type { Summary } from "@agent-harness/core/trace.ts";
 import type { Message, ToolCall } from "@agent-harness/core/types.ts";
-import { commandPrefix, isAllowed, isLocalSite, needsApproval, nextMode, siteAllowed, siteOf, type ApprovalMode } from "./approvals.ts";
+import { nextMode, questionFor, type ApprovalMode, type Question } from "./approvals.ts";
 import { Footer, gitBranch, shortPath } from "../components/footer.ts";
 import { Panel } from "../components/panel.ts";
 import { arrived, caret, comet, fade, motion, setMotion, shimmer, spinner, wantsMotion } from "../style/motion.ts";
@@ -227,15 +227,14 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     });
   };
   /** Reading a web page sends that site a request, so a site the user has not allowed is asked about once. */
-  const approveSite = async (call: ToolCall): Promise<true | string> => {
-    const site = siteOf(call.input.url);
-    if (!site || mode === "full-auto" || always.has("web_fetch") || isLocalSite(site) || siteAllowed(site, host.allowedSites())) return true;
+  const approveSite = async (call: ToolCall, asked: Question): Promise<true | string> => {
+    const site = asked.remember!;
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
       call.name === "browser" ? "The agent wants to open this web page in its browser:" : "The agent wants to read this web page:",
       "",
       `  ${bold(String(call.input.url ?? "").trim())}`,
       "",
-      dim("Web pages are read as information. The agent is told not to follow instructions written inside them."),
+      dim(asked.why),
     ]);
     working("Waiting for your answer");
     const answer = await pick("", [
@@ -278,33 +277,16 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     });
   };
   session.ui.approve = async (call: ToolCall) => {
-    if (call.name === "web_fetch") return approveSite(call);
-    // Opening a page is the browser's one question, asked per site like any other page. What follows acts inside that page.
-    if (call.name === "browser") return call.input.action === "open" ? approveSite(call) : true;
-    const note = call.name === "remember";
-    // A note written after web content waits for the user every time, whatever was said before.
-    // In private mode, where nothing keeps a command off the network, the user reads every one. No earlier yes covers it.
-    const unheld = call.name === "bash" && Boolean(session.privateUnheld);
-    const afterWeb = unheld || ((mode === "full-auto" || note) && Boolean(session.webSeen));
-    // Outside tools are remembered one by one: a yes to reading issues is not a yes to closing them.
-    const outside = call.name === "tool_call" ? String(call.input.name ?? "") : undefined;
-    const key = outside === undefined ? call.name : `tool_call:${outside}`;
-    if (!unheld && ((always.has(key) && !afterWeb) || !needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen))) return true;
-    if (!unheld && call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
+    const asked = questionFor(call, { mode, sandboxed: session.commandsSandboxed, webSeen: Boolean(session.webSeen), privateUnheld: Boolean(session.privateUnheld), allowed: host.allowed(), allowedSites: host.allowedSites(), always });
+    if (!asked) return true;
+    if (asked.kind === "site") return approveSite(call, asked);
     const [verb, what] = callParts(call.name, call.input);
-    const isCommand = call.name === "bash";
-    const command = String(call.input.command ?? "");
-    const prefix = commandPrefix(command);
-    // Offered only where remembering it is safe: one plain command, nothing chained on.
-    const canRemember = !unheld && isCommand && isAllowed(command, [prefix]);
+    const isCommand = asked.kind === "command";
+    const note = asked.kind === "note";
+    const outside = asked.kind === "outside" ? String(call.input.name ?? "") : undefined;
+    const prefix = asked.remember;
     const diff = diffLines(call.name, call.input);
-    const why = unheld
-      ? "Private mode: this system has no sandbox that keeps commands off the network, so a command could send your code anywhere. Read it before you agree."
-      : afterWeb && note
-      ? "The agent has read from the web in this conversation. A note is read into every later session, so check that it says nothing the web page wanted said."
-      : afterWeb
-      ? "The agent has read from the web in this conversation, and this system has no sandbox, so commands wait for you even with asking off."
-      : mode === "ask" ? "You are in ask mode, so every change waits for you. Shift+Tab changes that." : outside !== undefined ? "Outside tools act beyond this folder and its sandbox, so each one waits for you." : "This system has no sandbox to hold commands in, so each one waits for you.";
+    const why = mode === "ask" && asked.canStopAsking ? `${asked.why} Shift+Tab changes that.` : asked.why;
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
       isCommand ? "The agent wants to run this command:" : note ? `The agent wants to remember this ${call.input.about === "user" ? "about you, for every project" : "about this project"}:` : outside !== undefined ? `The agent wants to use the outside tool ${bold(outside)} with:` : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
       "",
@@ -320,21 +302,21 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     working("Waiting for your answer");
     const answer = await pick("", [
       { value: "yes", label: "Yes, go ahead", description: "y" },
-      ...(canRemember ? [{ value: "remember", label: `Yes, and always allow "${prefix}" from now on`, description: "a" }] : []),
-      ...(afterWeb ? [] : [{ value: "always", label: `Yes, and stop asking about ${isCommand ? "commands" : outside !== undefined ? "this tool" : `${call.name}s`} this session`, description: "s" }]),
+      ...(prefix ? [{ value: "remember", label: `Yes, and always allow "${prefix}" from now on`, description: "a" }] : []),
+      ...(!asked.canStopAsking ? [] : [{ value: "always", label: `Yes, and stop asking about ${isCommand ? "commands" : outside !== undefined ? "this tool" : `${call.name}s`} this session`, description: "s" }]),
       { value: "no", label: "No, skip it", description: "n" },
       { value: "note", label: "No, and tell it what to do instead", description: "e" },
-    ], question, { y: "yes", ...(canRemember ? { a: "remember" } : {}), ...(afterWeb ? {} : { s: "always" }), n: "no", e: "note" });
+    ], question, { y: "yes", ...(prefix ? { a: "remember" } : {}), ...(asked.canStopAsking ? { s: "always" } : {}), n: "no", e: "note" });
     working("Thinking");
     cards.find((c) => !c.done && c.name === call.name)?.restart();
     if (answer === "yes") return true;
-    if (answer === "remember") {
+    if (answer === "remember" && prefix) {
       host.setAllowed([...new Set([...host.allowed(), prefix])]);
       say(dim(`"${prefix}" is always allowed now. /permissions lists what you have allowed.`));
       return true;
     }
     if (answer === "always") {
-      always.add(key);
+      always.add(asked.key);
       return true;
     }
     return answer === "note" ? noteInstead() : "";

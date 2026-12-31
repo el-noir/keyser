@@ -1,0 +1,56 @@
+# The desktop app
+
+Keyser in a window, for Windows, macOS and Linux. It is the same agent as the terminal's, and shares its keys, settings
+and conversations, so you can start something in one and carry on in the other.
+
+It is not part of a release yet. To build the installer for the system you are on, with [Bun](https://bun.sh) and Node 22 or newer:
+
+```sh
+git clone https://github.com/el-noir/keyser
+cd keyser && bun install
+cd apps/desktop && bun install
+node node_modules/electron/install.js
+bun run dist        # the installer is written to apps/desktop/dist/
+```
+
+The installers are not signed. Windows shows "Windows protected your PC" the first time: choose More info, then Run
+anyway. On a Mac, right-click the app and choose Open.
+
+## The window
+
+| Part | What it does |
+| --- | --- |
+| Tabs along the top | One chat each. A blue dot means it is working, a yellow one that it waits for your answer |
+| The chat | Your messages, each step as it happens, the answer, what changed and what shows that it works |
+| Files | The project's folders. Changed files are yellow with an M, new ones green with an A. Right-click for more |
+| Terminal | Your own shell in the project folder |
+| Browser | A web page beside your code. It offers the address when a terminal starts a local server |
+| Changes | Every difference from the last commit |
+| History | Each message you sent, as a point to go back to, files included |
+
+Drag a pane's tab to move it, split the area or put panes together. Each project remembers what was open. Terminals are
+not brought back.
+
+## Keys
+
+| Key | What it does |
+| --- | --- |
+| Enter, Shift+Enter | Send, or start a new line |
+| `@` | Name a file in your message |
+| Esc | Stop the work, or answer no to a question |
+| Ctrl+T, Ctrl+W | Open a chat, close the pane or chat you are in |
+| Ctrl+P | Find a file |
+| Ctrl+S | Save the file you are editing |
+| Ctrl+B | Show or hide the files |
+| Ctrl+` | Open a terminal |
+| Ctrl+, | Settings |
+
+On a Mac, use Command instead of Ctrl.
+
+## What runs behind it
+
+- Each open chat is a `keyser` program of its own, started when you first look at its tab. Chats can work side by side.
+- Closing a tab, the window or the app stops the work in it. The conversation is kept.
+- The app never decides what the agent may do. When to ask, the [sandbox](../reference/sandbox.md) and undo are the
+  program's own, as in [the session](session.md).
+- Pages in the browser pane run apart from the app. They cannot reach your files, your keys or the agent.

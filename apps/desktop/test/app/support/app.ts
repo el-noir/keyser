@@ -1,0 +1,76 @@
+// Starts the real app on a project of its own, with its own home folder, so nothing of the machine's setup is touched.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { _electron, test as base, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { standIn } from "./model.ts";
+
+const APP = fileURLToPath(new URL("../../..", import.meta.url));
+/** Set to a packaged app's program to run the same tests against what people install. */
+const PACKAGED = process.env.KEYSER_APP_PROGRAM;
+
+export interface Desk {
+  root: string;
+  model: Awaited<ReturnType<typeof standIn>>;
+  file: (path: string, text: string) => void;
+  /** Without the zero bytes that Windows PowerShell puts between letters. */
+  read: (path: string) => string;
+  /** Saves everything so far as a commit. */
+  commit: () => void;
+  settings: (values: Record<string, unknown>) => void;
+  providers: (values: Record<string, unknown>) => void;
+  /** Opens the app on the project, or with nothing open. */
+  start: (options?: { empty?: boolean }) => Promise<{ app: ElectronApplication; page: Page }>;
+}
+
+export const test = base.extend<{ desk: Desk }>({
+  desk: async ({}, use) => {
+    const top = realpathSync(mkdtempSync(join(tmpdir(), "keyser-app-")));
+    const [root, home] = [join(top, "shop"), join(top, "home")];
+    mkdirSync(root);
+    mkdirSync(home);
+    const model = await standIn();
+    const env: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/_API_KEY$|^KEYSER_/.test(k)) env[k] = v;
+    Object.assign(env, { HOME: home, USERPROFILE: home, KEYSER_HOME: home, KEYSER_APP_DATA: join(top, "app"), GIT_CONFIG_GLOBAL: join(home, "gitconfig") });
+    const settings = (values: Record<string, unknown>) => writeFileSync(join(home, "config.json"), JSON.stringify(values));
+    const providers = (values: Record<string, unknown>) => writeFileSync(join(home, "providers.json"), JSON.stringify(values));
+    providers({ lab: { wire: "openai", baseUrl: model.url } });
+    settings({ model: "lab/small", gate: "off", sandbox: "off" });
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: root, env, stdio: "ignore" });
+    const apps: ElectronApplication[] = [];
+    await use({
+      root, model, settings, providers,
+      file: (path, text) => {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), text);
+      },
+      read: (path) => readFileSync(join(root, path), "utf8").replaceAll("\0", ""),
+      commit: () => {
+        git("init", "-q", "-b", "main");
+        git("add", "-A");
+        git("commit", "-q", "-m", "start");
+      },
+      start: async ({ empty } = {}) => {
+        const app = await _electron.launch({ args: [...(process.getuid?.() === 0 || process.env.CI ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
+        apps.push(app);
+        const page = await app.firstWindow();
+        page.on("pageerror", (e) => console.log("page error:", e.message));
+        page.on("console", (m) => m.type() === "error" && console.log("console:", m.text()));
+        return { app, page };
+      },
+    });
+    for (const app of apps) await app.close().catch(() => {});
+    model.stop();
+    rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  },
+});
+
+export { expect };
+
+export async function say(page: Page, text: string) {
+  await page.getByLabel("Message").fill(text);
+  await page.getByLabel("Message").press("Enter");
+}
