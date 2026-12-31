@@ -56,7 +56,7 @@ const handlers: Handlers = {
     return null;
   },
 
-  account: ({ method, params }, from) => project(from).account(method, params),
+  account: ({ method, params }, from) => from.account(method, params),
   chatOpen: ({ session }, from) => project(from).openChat(session),
   chatCall: ({ chat, method, params }, from) => project(from).callChat(chat, method, params),
   chatClose: ({ chat }, from) => done(project(from).closeChat(chat)),

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The desktop app's first start is a guided setup: connect a model, open a project, give it a first task. The model
+  now comes before the folder, what already works on your computer is listed first, the models most people use are
+  offered on top, and a model that fails its test message can be tried again or kept. The first task you pick is sent
+  for you.
+
 ## 0.6.0
 
 - The desktop app can sign in with a ChatGPT or Claude plan, not only with an API key. The first screen and
