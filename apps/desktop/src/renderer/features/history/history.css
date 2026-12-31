@@ -1,13 +1,14 @@
-.points { flex: 1; min-height: 0; overflow: auto; padding: 0 0 12px; list-style: none; }
-.points li { position: relative; padding: 10px 16px 10px 40px; }
-.points li::before { content: ""; position: absolute; left: 19px; top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); z-index: 1; }
-.points li::after { content: ""; position: absolute; left: 22px; top: 22px; height: 100%; width: 1px; background: var(--line); }
+.points { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 12px; list-style: none; }
+.points li { position: relative; padding: 9px 10px 9px 34px; border-radius: var(--r-2); transition: background var(--quick); }
+.points li::before { content: ""; position: absolute; left: 13px; top: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--chat); box-shadow: inset 0 0 0 1.5px var(--text-3); z-index: 1; }
+.points li::after { content: ""; position: absolute; left: 16px; top: 22px; height: 100%; width: 1px; background: var(--line); }
 .points li:last-child::after { display: none; }
-.points li.now { background: var(--selected); }
-.points li.now::before { background: var(--text); }
+.points li.now { color: var(--text); font-weight: 500; }
+.points li.now::before { background: var(--text); box-shadow: 0 0 0 3px var(--pressed); }
 .points li:not(.now):hover { background: var(--hover); }
-.points .what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.points .row { display: flex; justify-content: space-between; color: var(--text-3); font-size: 12.8px; }
-.points button { display: flex; gap: 5px; align-items: center; color: var(--text-2); opacity: 0; }
+.points .what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-2); }
+.points li:hover .what { color: var(--text); }
+.points .row { display: flex; justify-content: space-between; color: var(--text-3); font-size: 12.4px; margin-top: 2px; min-height: 18px; }
+.points button { display: flex; gap: 5px; align-items: center; color: var(--text-2); opacity: 0; transition: opacity var(--quick); }
 .points li:hover button, .points button:focus-visible { opacity: 1; }
 .points button:hover { color: var(--text); }

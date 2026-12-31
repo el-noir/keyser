@@ -13,6 +13,10 @@
   Settings offer both beside the keys; each opens your browser and uses Keyser's own engine, saving to the same
   places the terminal does, so a sign-in made in one serves the other. A Claude plan asks you to paste back the code
   it shows, with a note about Anthropic's terms, as `keyser login claude` does; a ChatGPT plan finishes on its own.
+- The desktop app has one search box (Ctrl+K, or the button in the top bar) that finds a file, an open chat, or
+  something the app can do. Controls say what they are and show their keys when the pointer rests on them, pane tabs
+  show which one is selected, the files show the git branch, and the Changes button counts changed files. Settings
+  are grouped, with switches and a list of keys.
 
 ## 0.5.0
 

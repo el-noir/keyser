@@ -77,7 +77,7 @@ A plan you sign in to here works in the terminal too, and the other way round. S
 | `@` | Name a file in your message |
 | Esc | Stop the work, or answer no to a question |
 | Ctrl+T, Ctrl+W | Open a chat, close the pane or chat you are in |
-| Ctrl+P | Find a file |
+| Ctrl+K, Ctrl+P | Search: a few letters find a file, an open chat, or something the app can do |
 | Ctrl+S | Save the file you are editing |
 | Ctrl+B | Show or hide the files |
 | Ctrl+` | Open a terminal |
