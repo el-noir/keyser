@@ -187,8 +187,47 @@ const fileLine = (f: ReceiptFile) => `${f.status === "new" ? "+" : f.status === 
 
 const usage = (r: Receipt) => `${r.costUsd === null ? "" : `$${r.costUsd.toFixed(4)} · `}${r.steps} step${r.steps === 1 ? "" : "s"} · ${r.seconds}s`;
 
-/** The receipt as rows of label and text, for a terminal. */
-export function receiptRows(r: Receipt): { label: string; lines: string[] }[] {
+const PLAIN_HEADLINE: Record<Receipt["result"], string> = {
+  "fail-first": "PROVED: the problem was shown to exist, and then shown to be gone.",
+  proved: "CHECKED: something that could have failed was run after the last change, and it passed.",
+  unverified: "NOT PROVED: nothing shows that this change works yet.",
+};
+
+const PLAIN_MEANING: Record<Receipt["result"], string[]> = {
+  "fail-first": ["This is the strongest proof Keyser gives. It covers the problem that was tested for, and nothing else, so it is still worth trying the thing yourself."],
+  proved: ["Nothing the check covers is broken. It does not show that the problem you asked about is gone, because no test of that problem was seen failing first."],
+  unverified: ["Treat this as untested. Try it yourself, or ask Keyser to test it. /undo takes the changes back."],
+};
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The same receipt in everyday words, for a reader who does not write code. Every line still comes from what was run, not from the model. */
+export function receiptPlainRows(r: Receipt): { label: string; lines: string[] }[] {
+  const rows: { label: string; lines: string[] }[] = [{ label: "Result", lines: [PLAIN_HEADLINE[r.result]] }];
+  const of = (status: ReceiptFile["status"]) => r.files.filter((f) => f.status === status);
+  const kinds = [of("changed").length ? `${count(of("changed").length, "file")} changed` : "", of("new").length ? `${count(of("new").length, "new file")}` : "", of("removed").length ? `${count(of("removed").length, "file")} deleted` : ""].filter(Boolean);
+  const names = r.files.slice(0, 8).map((f) => `${f.path} (${f.status === "new" ? "new" : f.status === "removed" ? "deleted" : "changed"})`);
+  rows.push({ label: "What changed", lines: [kinds.join(", ") || "no files", ...names, ...(r.files.length > 8 ? [`and ${r.files.length - 8} more`] : [])] });
+  const how: string[] = [];
+  if (r.proof) how.push("A test of the problem failed before the change and passed after it.", `The test was: ${short(r.proof.command, 70)}`);
+  if (r.check) how.push(`The project's own check ${r.check.after === "passed" ? "passed" : "FAILED"} after the change${r.check.before ? ` (before the change it ${r.check.before})` : ""}.`, `The check was: ${short(r.check.command, 70)}`);
+  if (r.ran.length) {
+    const failed = r.ran.filter((c) => !c.passed).length;
+    how.push(`${count(r.ran.length, "other command")} ${r.ran.length === 1 ? "was" : "were"} run after the last change: ${failed ? `${failed} FAILED` : r.ran.length === 1 ? "it passed" : "all passed"}.`);
+  }
+  if (r.pictures) how.push(`${count(r.pictures, "picture")} of the result ${r.pictures === 1 ? "was" : "were"} taken in the browser.`);
+  if (!how.length) how.push("Nothing was run after the last change.");
+  else how.push("Keyser ran these itself and read the results. None of this is the AI model's own word.");
+  rows.push({ label: "How we know", lines: how });
+  rows.push({ label: "What it means", lines: [...(r.result === "unverified" && r.why ? [`The reason: ${r.why}.`] : []), ...PLAIN_MEANING[r.result]] });
+  const time = r.seconds >= 90 ? `${Math.round(r.seconds / 60)} minutes` : `${Math.round(r.seconds)} seconds`;
+  rows.push({ label: "Used", lines: [`${r.costUsd === null ? "" : `$${r.costUsd.toFixed(2)}, `}${count(r.steps, "step")}, ${time}`] });
+  return rows;
+}
+
+/** The receipt as rows of label and text, for a terminal. `plain` gives it in everyday words. */
+export function receiptRows(r: Receipt, plain = false): { label: string; lines: string[] }[] {
+  if (plain) return receiptPlainRows(r);
   const rows: { label: string; lines: string[] }[] = [];
   rows.push({ label: "Result", lines: [r.why ? `${HEADLINE[r.result]}: ${r.why}` : r.result === "proved" ? `${HEADLINE.proved}: ${checkedNote(r)}` : HEADLINE[r.result]] });
   const shown = r.files.slice(0, 8).map(fileLine);
@@ -201,8 +240,8 @@ export function receiptRows(r: Receipt): { label: string; lines: string[] }[] {
   return rows;
 }
 
-export function receiptText(r: Receipt): string {
-  const rows = receiptRows(r);
+export function receiptText(r: Receipt, plain = false): string {
+  const rows = receiptRows(r, plain);
   const width = Math.max(...rows.map((row) => row.label.length));
   return ["Receipt", ...rows.flatMap((row) => row.lines.map((line, i) => `  ${(i ? "" : row.label).padEnd(width)}  ${line}`))].join("\n");
 }

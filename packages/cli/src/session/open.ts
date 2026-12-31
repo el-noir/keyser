@@ -18,6 +18,7 @@ import { JobManager } from "@agent-harness/tools/jobs.ts";
 import { LspHub } from "@agent-harness/lsp/client.ts";
 import { HELPER_TOOLS, type HelperRunner } from "@agent-harness/tools/task.ts";
 import { WORKER_ENV, workerRunner } from "./workers.ts";
+import { PLAIN_WORDS_NOTE, TECHNICAL_WORDS_NOTE, type Words } from "@agent-harness/tui/session/plainwords.ts";
 import { McpHub } from "@agent-harness/mcp/hub.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
 import { loadMcpConfig, lspTrusted, skillDirs, trustLsp } from "../config/mcp.ts";
@@ -137,6 +138,10 @@ export interface Session {
   budget: () => { usd: number | undefined; priced: boolean };
   /** Sets or lifts the limit for the tasks that follow in this session. */
   setBudget: (usd: number | undefined) => void;
+  /** Who the agent writes for: "plain" is everyday words for people who do not write code. */
+  words: Words;
+  /** Changes who the agent writes for. The agent in use is told at its next message; a later one starts that way. */
+  setWords: (words: Words) => void;
   /** Turns test-first proof on or off for the runs that follow. A no-op where another program does the work. */
   failFirst: (on: boolean) => void;
   /** The proof receipt of the run that just ended: what changed and what shows it works. Undefined when nothing changed. */
@@ -175,6 +180,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       approvals: { type: "string" },
       model: { type: "string" },
       effort: { type: "string" },
+      words: { type: "string" },
       "prompt-file": { type: "string" },
       prompt: { type: "string", short: "p" },
       "trace-dir": { type: "string" },
@@ -220,6 +226,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   if (!["ask", "auto-edit", "full-auto"].includes(approvals)) throw new UsageError("--approvals must be ask, auto-edit or full-auto.");
   // The proof check is on unless it is turned off: a check command when one is set, otherwise the built-in rule.
   const check = values.check ?? settings.values.check;
+  if (values.words !== undefined && values.words !== "plain" && values.words !== "technical") throw new UsageError("--words must be plain or technical.");
+  let words: Words = (values.words as Words | undefined) ?? settings.values.words ?? "technical";
   const gateOn = !values["no-gate"] && (Boolean(values.check) || values.gate || settings.values.gate !== "off");
   const web = !values["no-web"] && settings.values.web !== "off";
   // The model gets a way to ask the user only where the full interface will be there to show the question.
@@ -413,7 +421,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
         lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
       }
-      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)) + (engagement ? `\n\n${scopePrompt(engagement, confined)}` : "");
+      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)) + (engagement ? `\n\n${scopePrompt(engagement, confined)}` : "") + (words === "plain" ? `\n\n${PLAIN_WORDS_NOTE}` : "");
       const shared = {
         web, target, creds, jobs, skills,
         ...(lsp ? { lsp } : {}),
@@ -580,6 +588,14 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     setBudget: (usd) => {
       budget = usd;
       if ("budgetUsd" in session.agent) (session.agent as unknown as Agent).budgetUsd = usd;
+    },
+    words,
+    setWords: (next) => {
+      if (next === words) return;
+      words = next;
+      session.words = next;
+      // The system prompt of the agent in use is never rewritten, so it is told in the conversation.
+      if (!session.ownRules) session.agent.steer(next === "plain" ? PLAIN_WORDS_NOTE : TECHNICAL_WORDS_NOTE);
     },
     failFirst: (on) => {
       failFirst = on && !values["no-gate"];

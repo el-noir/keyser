@@ -50,6 +50,7 @@ Set up:
 Options:
   --model <provider>/<model>  Use this model instead of your default
   --effort <level>            How hard the model thinks, such as low, medium or high (see: keyser effort)
+  --words plain|technical     Who the agent writes for: plain is everyday words for people who do not write code
   --prompt-file <path>        File holding the task
   --prompt, -p <text>         The task as text
   --session <id>              Resume the session whose id starts with this

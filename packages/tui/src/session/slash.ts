@@ -69,6 +69,24 @@ export const COMMANDS: Command[] = [
     run: (arg, ctx) => effort(arg, ctx),
   },
   {
+    name: "words",
+    description: "Plain words for people who do not write code, or technical words",
+    argumentHint: "[plain|technical]",
+    run: async (arg, { host, say, pick }) => {
+      const session = host.session;
+      if (!session.setWords) return say("This session cannot change how it talks.");
+      const now = session.words ?? "technical";
+      const chosen = arg || (await pick("Words", [
+        { value: "plain", label: "plain", description: `everyday words, each command explained before you say yes, the receipt in plain words${now === "plain" ? " · in use" : ""}` },
+        { value: "technical", label: "technical", description: `short and exact, for people who write code${now === "technical" ? " · in use" : ""}` },
+      ]));
+      if (!chosen) return;
+      if (chosen !== "plain" && chosen !== "technical") return say("Choose plain or technical: /words plain");
+      session.setWords(chosen);
+      say(`${chosen === "plain" ? "Plain words from here on: the agent writes for someone who does not code, and each command is explained before you are asked." : "Technical words from here on."} Saved in ${host.saveSetting("words", chosen)}.`);
+    },
+  },
+  {
     name: "settings",
     description: "See and change every setting in one place",
     run: (_arg, ctx) => settings(ctx),
@@ -400,6 +418,7 @@ export async function settings(ctx: CommandContext): Promise<void> {
     else if (row.choices) {
       const value = await pick(row.label, row.choices.map((c) => ({ value: c.value, label: c.value, description: c.description })));
       if (value) {
+        if (row.key === "words") host.session.setWords?.(value as "plain" | "technical");
         const took = ctx.look(row.key, value);
         say(`${row.label}: ${value}. Saved in ${host.saveSetting(row.key, value)}${row.nextSession ? "; it takes hold in the next session." : "."}${took && took !== value ? ` This terminal does not say it shows full colour, so it stays on ${took}.` : ""}`);
       }

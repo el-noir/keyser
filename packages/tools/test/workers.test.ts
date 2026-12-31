@@ -34,3 +34,8 @@ test("the report tells the agent what is in the project now and what it still ha
   expect(out).toContain("## Worker 4: Nothing\nIt finished and changed no files.");
   await expect(tool.run({ jobs: "" }, ctx)).rejects.toThrow("Give at least one job.");
 });
+
+test("a path that was not brought in because of a link is reported", async () => {
+  const tool = workersTool(async () => [report({ applied: ["a.ts"], links: ["out/secret.txt"] })]);
+  expect(String(await tool.run({ jobs: "Job\nDo this part of the work in its own files and check it." }, ctx))).toContain("NOT brought in, because the path is a link or goes through one: out/secret.txt.");
+});
