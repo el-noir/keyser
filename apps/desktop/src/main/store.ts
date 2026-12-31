@@ -9,6 +9,8 @@ interface Saved {
   theme: Theme;
   recent: string[];
   size: { width: number; height: number; maximized: boolean };
+  /** The app version whose `keyser` command was last put in place for terminals, or "off" when the person removed it. */
+  command: string;
 }
 
 const file = () => join(app.getPath("userData"), "app.json");
@@ -27,6 +29,7 @@ export function load(): Saved {
     theme: found.theme === "dark" || found.theme === "light" ? found.theme : "system",
     recent: Array.isArray(found.recent) ? found.recent.filter((r) => typeof r === "string") : [],
     size: { width: Number(width) || 1440, height: Number(height) || 900, maximized: maximized === true },
+    command: typeof found.command === "string" ? found.command : "",
   };
   return saved;
 }

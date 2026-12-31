@@ -1,6 +1,6 @@
 // OpenAI-compatible chat completions over fetch. Covers OpenAI, OpenRouter, vLLM, Ollama and similar servers.
 import type { Profile } from "../model/profile.ts";
-import { ProviderError, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
+import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
 import { streamSse } from "./http.ts";
 
 type WireMessage = Record<string, unknown>;
@@ -56,7 +56,7 @@ interface Chunk {
 export class OpenAiProvider implements Provider {
   constructor(private model: string, private profile: Profile, private opts: { baseUrl: string; apiKey?: string; backoffMs?: number }) {}
 
-  async complete(req: ModelRequest, opts: { signal?: AbortSignal; onText?: (delta: string) => void }): Promise<ModelResponse> {
+  async complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
     let text = "";
     let finish: string | undefined;
     let model = this.model;
@@ -87,6 +87,7 @@ export class OpenAiProvider implements Provider {
         for (const tc of choice.delta?.tool_calls ?? []) {
           const slot = (calls[tc.index ?? 0] ??= { id: "", name: "", args: "" });
           if (tc.id) slot.id = tc.id;
+          if (tc.function?.name && !slot.name) opts.onActivity?.({ kind: "tool", name: tc.function.name });
           if (tc.function?.name) slot.name += tc.function.name;
           if (tc.function?.arguments) slot.args += tc.function.arguments;
         }

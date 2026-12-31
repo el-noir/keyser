@@ -4,7 +4,6 @@
     "claude-opus-*"
   ],
   "wire": "anthropic",
-  "effort": "high",
   "effortLevels": [
     {
       "match": [

@@ -1,11 +1,45 @@
 # Changelog
 
+## 0.7.0
+
+- `keyser update` replaces the program with the newest release, checked against the release's checksums. `keyser update --check` only says whether there is one.
+- A session in the terminal says in one line when a newer version is out. It asks once a day, and never in private mode, in CI, or with `KEYSER_NO_UPDATE_CHECK=1`.
+- The desktop app shows an Update button at the side and in Settings when a newer version is out. On Windows it runs the new installer, on Linux it replaces the AppImage, and on a Mac it downloads the disk image and opens it.
+- Installing the desktop app also gives you the `keyser` command in your terminal. On Windows the installer puts it on your PATH and removing the app takes it away again; on a Mac and Linux the app puts it in `~/.local/bin`. A `keyser` that is already there and as new is left alone.
+- When the app uses a Claude sign-in it found in Claude Code, it now says so, and you can sign in with a different account instead.
+- Faster, most of all on Windows. Without ripgrep installed, a search of the project now asks git for the files and
+  reads several at a time, which leaves ignored folders such as build output alone. The folder is recorded for undo
+  while the model is already being asked, not before, and a folder that has not changed is not recorded twice. A
+  message that changes nothing no longer builds a receipt.
+- The desktop app says what is going on while there is nothing to show yet: waiting for the model, thinking, or
+  writing a file or a command.
+- Claude Opus 5.5 and 5.6 and Claude Sonnet 5.6 run at their own default effort, medium, when you have chosen none.
+  Before, Keyser asked for high. Choose another with `keyser effort`, `/effort` or the app's effort menu.
+- The finish check no longer sends the agent back over an edit to documentation alone, where nothing can be run.
+- `bun scripts/measure-latency.ts` shows what Keyser itself adds to each step, and where the time went in a past
+  session.
+- The desktop app's first start is a guided setup: connect a model, open a project, give it a first task. The model
+  now comes before the folder, what already works on your computer is listed first, the models most people use are
+  offered on top, and a model that fails its test message can be tried again or kept. The first task you pick is sent
+  for you.
+- Desktop app fixes. Closing the app while Keyser is working, or right after an answer, no longer forgets which
+  chats were open. An answer that is stopped half written, by Stop or by closing, stays in the conversation as far
+  as it got. Work is saved as it goes, so a chat whose program stops can be opened again with "Try again" instead
+  of starting empty. A chat begun in the line-by-line terminal and carried on in the app keeps the messages typed
+  in the terminal. A chat's tab takes its name from the first message at once. Two answers in a row no longer run
+  together. Renaming a file in the tree keeps its tab open, with what was typed in it. A remembered chat that is no
+  longer saved says so in plain words.
+
 ## 0.6.0
 
 - The desktop app can sign in with a ChatGPT or Claude plan, not only with an API key. The first screen and
   Settings offer both beside the keys; each opens your browser and uses Keyser's own engine, saving to the same
   places the terminal does, so a sign-in made in one serves the other. A Claude plan asks you to paste back the code
   it shows, with a note about Anthropic's terms, as `keyser login claude` does; a ChatGPT plan finishes on its own.
+- The desktop app has one search box (Ctrl+K, or the button in the top bar) that finds a file, an open chat, or
+  something the app can do. Controls say what they are and show their keys when the pointer rests on them, pane tabs
+  show which one is selected, the files show the git branch, and the Changes button counts changed files. Settings
+  are grouped, with switches and a list of keys.
 
 ## 0.5.0
 

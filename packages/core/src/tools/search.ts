@@ -33,7 +33,46 @@ export function ripgrepArgv(input: SearchInput): string[] {
   return ["rg", "-n", "--no-heading", "--max-columns", "300", "--max-columns-preview", ...common, "-e", input.pattern ?? "", "--", input.path];
 }
 
-/** The built-in scan: the same answers as ripgrep for ordinary patterns, without ignore-file support. */
+/** Files that are never text, so the scan does not open them. Opening a file is the slow part on Windows. */
+const BINARY = /\.(png|jpe?g|gif|webp|ico|bmp|pdf|zip|gz|tgz|7z|rar|exe|dll|so|dylib|bin|woff2?|ttf|otf|eot|mp[34]|mov|avi|wasm|class|jar|pyc|o|a|lib|node|db|sqlite)$/i;
+/** Files opened at once. */
+const TOGETHER = 32;
+const MAX_LISTED = 200_000;
+
+/** The files under a folder as git sees them: tracked or new, and nothing the project ignores. Undefined outside a git project. */
+async function gitFiles(dir: string, signal?: AbortSignal): Promise<string[] | undefined> {
+  const cap = 16 * 1024 * 1024;
+  const r = await execArgv(["git", "-c", "core.quotepath=false", "ls-files", "-co", "--exclude-standard", "-z"], { cwd: dir, timeoutMs: 20_000, cap, signal }).catch(() => undefined);
+  // A list too long to keep whole is not used: half a list would hide matches.
+  if (!r || r.exitCode !== 0 || r.output.length >= cap) return undefined;
+  const listed = r.output.split("\0").filter((rel) => rel && !rel.split("/").some((part) => SKIP_DIRS.has(part)));
+  // Nothing listed can mean a rule far above this folder ignores all of it, and that must not hide the files.
+  if (listed.length === 0) return undefined;
+  const files: string[] = [];
+  // A folder with a git project of its own is listed as one name ending in a slash. Its files are found by walking it.
+  for (const rel of listed) rel.endsWith("/") ? files.push(...(await walkFiles(join(dir, rel), signal))) : files.push(join(dir, rel));
+  return files;
+}
+
+/** Every file under a folder, for a project git does not know. */
+async function walkFiles(dir: string, signal?: AbortSignal): Promise<string[]> {
+  const files: string[] = [];
+  const walk = async (at: string): Promise<void> => {
+    if (files.length > MAX_LISTED || signal?.aborted) return;
+    const entries = await readdir(at, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (entry.isFile()) files.push(join(at, entry.name));
+      else if (entry.isDirectory() && !SKIP_DIRS.has(entry.name)) await walk(join(at, entry.name));
+    }
+  };
+  await walk(dir);
+  return files;
+}
+
+/**
+ * The built-in scan: the same answers as ripgrep for ordinary patterns. In a git project it reads the files git
+ * lists, so ignored folders such as build output are left alone; elsewhere it walks the folder.
+ */
 export async function scan(input: SearchInput, signal?: AbortSignal): Promise<string[]> {
   let regex: RegExp | undefined;
   if (input.mode === "content") {
@@ -45,33 +84,27 @@ export async function scan(input: SearchInput, signal?: AbortSignal): Promise<st
   }
   const glob = input.glob ? new Bun.Glob(input.glob) : undefined;
   const wanted = (file: string) => !glob || glob.match(input.glob!.includes("/") ? slashes(relative(input.path, file)) : basename(file));
-  const out: string[] = [];
-  const visit = async (file: string): Promise<void> => {
-    if (!wanted(file)) return;
-    if (!regex) return void out.push(slashes(file));
-    if ((await stat(file)).size > MAX_SCAN_BYTES) return;
+  const visit = async (file: string): Promise<string[]> => {
+    if (!regex) return [slashes(file)];
+    if (BINARY.test(file) || (await stat(file)).size > MAX_SCAN_BYTES) return [];
     const buf = await readFile(file);
-    if (buf.subarray(0, 8192).includes(0)) return;
+    if (buf.subarray(0, 8192).includes(0)) return [];
+    const found: string[] = [];
     const lines = buf.toString("utf8").split(/\r?\n/);
-    for (let i = 0; i < lines.length && out.length <= MAX_RESULTS; i++) {
-      if (regex.test(lines[i]!)) out.push(`${slashes(file)}:${i + 1}:${lines[i]!.slice(0, 300)}`);
+    for (let i = 0; i < lines.length && found.length <= MAX_RESULTS; i++) {
+      if (regex.test(lines[i]!)) found.push(`${slashes(file)}:${i + 1}:${lines[i]!.slice(0, 300)}`);
     }
-  };
-  const walk = async (dir: string): Promise<void> => {
-    const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1));
-    for (const entry of entries) {
-      if (out.length > MAX_RESULTS || signal?.aborted) return;
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) await walk(full).catch(() => {});
-      } else if (entry.isFile()) {
-        await visit(full).catch(() => {});
-      }
-    }
+    return found;
   };
   const info = await stat(input.path).catch(() => undefined);
   if (!info) throw new ToolError(`Path not found: ${input.path}`);
-  await (info.isDirectory() ? walk(input.path) : visit(input.path));
+  if (!info.isDirectory()) return wanted(input.path) ? visit(input.path).catch(() => []) : [];
+  const files = ((await gitFiles(input.path, signal)) ?? (await walkFiles(input.path, signal))).filter(wanted).sort((a, b) => (slashes(a) < slashes(b) ? -1 : 1));
+  // Several files are open at a time, and the answers keep the order of the list.
+  const out: string[] = [];
+  for (let i = 0; i < files.length && out.length <= MAX_RESULTS && !signal?.aborted; i += TOGETHER) {
+    for (const found of await Promise.all(files.slice(i, i + TOGETHER).map((file) => visit(file).catch(() => [])))) out.push(...found);
+  }
   return out;
 }
 

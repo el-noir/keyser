@@ -33,6 +33,26 @@ export interface ProviderRow {
   needsCode?: boolean;
   /** What to know before signing in, such as a line about a provider's terms. */
   about?: string[];
+  /** Set when it is ready only through another program's saved sign-in, such as "Claude Code". The person can go on with it or sign in themselves. */
+  borrowedFrom?: string;
+}
+
+/** The `keyser` command for terminals: where it is, and whether a terminal finds it. */
+export interface CommandState {
+  path: string;
+  installed: boolean;
+  version?: string;
+  onPath: boolean;
+  /** The line to add to a shell's startup file when its folder is not on the PATH. */
+  hint?: string;
+}
+
+/** Whether a newer release is out. `off` says why nothing is asked on its own, such as private mode. */
+export interface UpdateState {
+  current: string;
+  latest?: string;
+  newer: boolean;
+  off?: string;
 }
 
 /** Something the account side reports while a request is still open. */
@@ -67,6 +87,10 @@ export interface AccountMethods {
   chats: { params: { folder: string }; result: PastChat[] };
   settings: { params: { folder: string }; result: SettingRow[] };
   saveSetting: { params: { key: string; value: string | null }; result: null };
+  /** Whether a newer release is out. Asks at most once a day, or now when `fresh`, which is for a person who asked. */
+  update: { params: { fresh?: boolean }; result: UpdateState };
+  /** The `keyser` command for terminals: look at it, put it in place from this program, or take away what was put. */
+  command: { params: { do: "status" | "install" | "remove" }; result: CommandState };
 }
 
 export interface SettingRow {

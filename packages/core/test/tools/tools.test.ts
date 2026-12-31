@@ -129,6 +129,21 @@ describe("search", () => {
     expect(await scan({ pattern: "other", path: join(cwd, "src/a.ts"), mode: "content" })).toEqual([`${root}/src/a.ts:2:const other = 2;`]);
     await expect(scan({ pattern: "(", path: cwd, mode: "content" })).rejects.toThrow("Invalid regular expression");
   });
+
+  test("in a git project the scan leaves ignored folders alone and still looks inside a nested project", async () => {
+    const { cwd } = tree();
+    const root = cwd.replaceAll("\\", "/");
+    const git = (dir: string, ...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: dir, stdout: "ignore", stderr: "ignore" });
+    if (git(cwd, "init", "-q").exitCode !== 0) return;
+    mkdirSync(join(cwd, "build"), { recursive: true });
+    mkdirSync(join(cwd, "vendor/inner"), { recursive: true });
+    writeFileSync(join(cwd, ".gitignore"), "build/\n");
+    writeFileSync(join(cwd, "build/out.js"), "needle\n");
+    writeFileSync(join(cwd, "vendor/inner/c.ts"), "needle = 4\n");
+    git(join(cwd, "vendor/inner"), "init", "-q");
+    expect(await scan({ pattern: "needle", path: cwd, mode: "content" })).toEqual([`${root}/src/a.ts:1:const needle = 1;`, `${root}/src/b.py:1:needle = 3`, `${root}/vendor/inner/c.ts:1:needle = 4`]);
+    expect(await scan({ path: cwd, glob: "*.js", mode: "files" })).toEqual([]);
+  });
 });
 
 describe("bash", () => {

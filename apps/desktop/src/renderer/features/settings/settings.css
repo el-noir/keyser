@@ -1,8 +1,17 @@
-.settings { position: absolute; inset: 0; z-index: 10; overflow: auto; background: var(--chat); }
-.settings > div { width: min(680px, 100%); margin: 0 auto; padding: 32px 24px 60px; }
-.settings h1 { font-size: 19px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
-.settings h2 { font-size: 14px; font-weight: 600; margin: 30px 0 4px; }
-.setting { display: flex; align-items: center; gap: 20px; padding: 11px 0; border-bottom: 1px solid var(--line); }
-.setting > div { flex: 1; min-width: 0; }
-.setting .dim { font-size: 12.8px; }
+.settings { position: absolute; inset: 0; z-index: 10; overflow: auto; background: var(--chat); animation: appear var(--calm); }
+.settings > div { width: min(680px, 100%); margin: 0 auto; padding: 0 24px 60px; }
+.settings h1 { font-size: 19px; font-weight: 600; letter-spacing: -0.015em; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 2; background: var(--chat); padding: 30px 0 12px; margin: 0 -4px; padding-left: 4px; padding-right: 4px; }
+.settings h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 26px 0 8px; }
+.settings h2 + p { margin: -4px 0 10px; font-size: 12.8px; }
+.group { border: 1px solid var(--line); border-radius: var(--r-4); background: var(--hover); overflow: hidden; }
+.setting { display: flex; align-items: center; gap: 20px; padding: 11px 14px; min-height: 52px; }
+.setting + .setting { border-top: 1px solid var(--line); }
+.setting > div:first-child { flex: 1; min-width: 0; }
+.setting .dim { font-size: 12.8px; margin-top: 1px; }
 .setting .button { min-width: 0; }
+.keys-list { display: grid; grid-template-columns: 1fr 1fr; }
+.keys-list .setting { min-height: 40px; padding: 8px 14px; border-top: 0; border-bottom: 1px solid var(--line); }
+.keys-list .setting:nth-child(odd) { border-right: 1px solid var(--line); }
+.keys-list .setting:last-child, .keys-list .setting:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+@media (max-width: 720px) { .keys-list { grid-template-columns: 1fr; } .keys-list .setting:nth-child(odd) { border-right: 0; } }
+.about { display: flex; align-items: center; gap: 8px; margin-top: 26px; font-size: 12.8px; }

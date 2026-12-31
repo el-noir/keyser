@@ -6,7 +6,7 @@ import { costOf, type Profile } from "../model/profile.ts";
 import type { Sandbox } from "../sandbox/sandbox.ts";
 import { executeCalls, type Tool } from "../tools/index.ts";
 import { nullTrace, summarize, type RunStatus, type Summary, type Trace } from "../trace.ts";
-import { addUsage, zeroUsage, type Message, type ModelResponse, type Provider, type ToolCall, type ToolResult, type Usage } from "../types.ts";
+import { addUsage, zeroUsage, type Activity, type Message, type ModelResponse, type Provider, type ToolCall, type ToolResult, type Usage } from "../types.ts";
 
 export interface AgentOptions {
   provider: Provider;
@@ -37,6 +37,8 @@ export interface AgentOptions {
   onBudget?: (event: { kind: "warning" | "stopped"; spentUsd: number; budgetUsd: number }) => void;
   signal?: AbortSignal;
   onText?: (delta: string) => void;
+  /** Called when the model is asked, and as it starts to reason or to write a tool call. */
+  onActivity?: (activity: Activity) => void;
   onToolCall?: (name: string, input: Record<string, unknown>) => void;
   onToolResult?: (result: ToolResult) => void;
   /** Called when the earlier conversation is about to be summarised to make room, and again with the result. */
@@ -234,7 +236,13 @@ export class Agent {
     };
 
     opts.gate?.startRun();
-    await opts.onStep?.({ kind: "run", turn: this.turns, messages: this.messages.length, label: task });
+    // Recording the folder takes a moment, and nothing can change it before the first tool runs, so the model is
+    // asked meanwhile. Whatever could change the folder waits for the record, and so does the end of the run.
+    const recorded = Promise.resolve(opts.onStep?.({ kind: "run", turn: this.turns, messages: this.messages.length, label: task })).then(() => undefined, (e: unknown) => e);
+    const afterRecord = async () => {
+      const failed = await recorded;
+      if (failed) throw failed;
+    };
     // What was queued before this message was typed, such as a note sent during an interrupted run or an undo, comes first.
     this.drainSteering();
     const failFirst = opts.gate?.failFirst ?? false;
@@ -244,6 +252,7 @@ export class Agent {
 
     try {
       // With fail-first and a check command, the check's state before any work is the "before" of the proof.
+      if (opts.gate?.failFirst) await afterRecord();
       const before = await opts.gate?.baseline({ cwd: opts.cwd, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal });
       if (before) trace.event("baseline", { ...before });
       for (;;) {
@@ -276,19 +285,29 @@ export class Agent {
 
         const callStarted = Date.now();
         let response: ModelResponse;
-        const ask = () => opts.provider.complete(
-          { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
-          { signal: opts.signal, onText: opts.onText },
-        );
+        let heard = "";
+        const ask = () => {
+          heard = "";
+          return opts.provider.complete(
+            { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
+            { signal: opts.signal, onText: (text) => {
+              heard += text;
+              opts.onText?.(text);
+            }, onActivity: opts.onActivity },
+          );
+        };
         try {
+          opts.onActivity?.({ kind: "waiting" });
           response = await ask().catch(async (err) => {
             // Refused as too long, where the size was not known or was guessed too high: summarise and ask once more.
             if (opts.signal?.aborted || !isOverflow(err) || !(await this.compact(opts.signal)).done) throw err;
             return ask();
           });
         } catch (err) {
-          if (opts.signal?.aborted) return end("aborted");
-          throw err;
+          if (!opts.signal?.aborted) throw err;
+          // The answer that was being written when the run was stopped stays in the conversation, as far as it got.
+          if (heard.trim()) this.messages.push({ role: "assistant", text: heard.trimEnd(), toolCalls: [] });
+          return end("aborted");
         }
         this.turns++;
         turnsThisRun++;
@@ -329,9 +348,12 @@ export class Agent {
         cutOffs = 0;
 
         if (calls.length === 0) {
-          // The model is done, unless the user queued something while it worked.
+          // The model is done, unless the user queued something while it worked. The record is waited for first, so
+          // that nothing typed while it finishes is left unanswered.
+          await recorded;
           if (this.steering.length) continue;
           if (opts.gate?.active) {
+            await afterRecord();
             opts.onGate?.("checking");
             const verdict = await opts.gate.review({ cwd: opts.cwd, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal });
             trace.event("gate", { turn: this.turns, pass: verdict.pass, ...(verdict.reason ? { reason: verdict.reason } : {}), ...(verdict.ran ? { ran: verdict.ran } : {}) });
@@ -348,6 +370,7 @@ export class Agent {
         for (const c of calls) opts.onToolCall?.(c.name, c.input);
         const toolsStarted = Date.now();
         const declined = await this.askApproval(calls);
+        await afterRecord();
         const checkpoints = opts.checkpoints;
         checkpoints?.begin(`turn ${this.turns}`);
         if (opts.onStep && calls.some((c) => !declined.has(c.id) && opts.tools.find((t) => t.spec.name === c.name)?.readOnly === false)) {
@@ -378,6 +401,8 @@ export class Agent {
     } catch (err) {
       if (opts.signal?.aborted) return end("aborted");
       return end("error", err instanceof Error ? err.message : String(err));
+    } finally {
+      await recorded;
     }
   }
 

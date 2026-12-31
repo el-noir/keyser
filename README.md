@@ -23,6 +23,8 @@ Windows, in PowerShell (no WSL needed):
 irm https://raw.githubusercontent.com/el-noir/keyser/main/install.ps1 | iex
 ```
 
+Update later with `keyser update`. The desktop app's installer brings the `keyser` command with it.
+
 Each one downloads a single program for your system from the [latest release](https://github.com/el-noir/keyser/releases/latest),
 checks it against the release's checksums and puts it on your `PATH`. Nothing else is installed. Then:
 

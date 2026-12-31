@@ -117,3 +117,21 @@ export function rows(steps: Step[]): StepRow[] {
   }
   return out;
 }
+
+/** What a run of steps came to, in a few words: "read 3 files, changed 2, ran 1 command". */
+export function summary(steps: Step[]): string {
+  const files = (tools: string[]) => new Set(steps.filter((s) => tools.includes(s.tool)).map((s) => s.path ?? s.n)).size;
+  const [read, changed] = [files(["read"]), files(["edit", "write"])];
+  const ran = steps.filter((s) => s.tool === "bash").length;
+  const searched = steps.filter((s) => s.tool === "search" || s.tool === "web_search").length;
+  const other = steps.filter((s) => !["read", "edit", "write", "bash", "search", "web_search", "todo", "ask"].includes(s.tool)).length;
+  const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
+  const parts = [
+    read && `read ${read} ${plural(read, "file")}`,
+    changed && `changed ${changed}${read ? "" : ` ${plural(changed, "file")}`}`,
+    ran && `ran ${ran} ${plural(ran, "command")}`,
+    searched && `searched ${searched} ${plural(searched, "time")}`,
+    other && `${other} ${plural(other, "other step")}`,
+  ].filter(Boolean);
+  return parts.join(", ");
+}

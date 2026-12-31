@@ -1,5 +1,6 @@
 // Answers what the window asks for. Every request is checked here: who sent it, and that its project is open.
 import { app, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from "electron";
+import type { CommandState } from "@protocol/messages.ts";
 import type { Methods } from "@shared/api.ts";
 import * as files from "./files.ts";
 import { gitBefore, gitDiff, gitState } from "./git.ts";
@@ -7,6 +8,7 @@ import { isHome } from "./page.ts";
 import { inside } from "./paths.ts";
 import type { Project } from "./project.ts";
 import * as store from "./store.ts";
+import { installUpdate } from "./update.ts";
 import { AppWindow, openOutside } from "./window.ts";
 
 type Handlers = { [K in keyof Methods]: (params: Methods[K]["params"], from: AppWindow) => Promise<Methods[K]["result"]> | Methods[K]["result"] };
@@ -56,7 +58,13 @@ const handlers: Handlers = {
     return null;
   },
 
-  account: ({ method, params }, from) => project(from).account(method, params),
+  account: ({ method, params }, from) => from.account(method, params),
+  command: async ({ do: what }, from) => {
+    const state = (await from.account("command", { do: what })) as CommandState;
+    if (what !== "status") store.save({ command: what === "remove" ? "off" : app.getVersion() });
+    return state;
+  },
+  installUpdate: ({ version }) => installUpdate(version),
   chatOpen: ({ session }, from) => project(from).openChat(session),
   chatCall: ({ chat, method, params }, from) => project(from).callChat(chat, method, params),
   chatClose: ({ chat }, from) => done(project(from).closeChat(chat)),

@@ -1,7 +1,9 @@
 // The one question and the one message that can appear over the whole window.
+import { X } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 import { arrows } from "@/lib/keys.ts";
 import { useApp } from "@/state/app.ts";
+import { Tips } from "./Tips.tsx";
 import "./controls.css";
 
 export function Overlays() {
@@ -9,7 +11,8 @@ export function Overlays() {
   return (
     <>
       {confirm && <Question key={confirm.title} />}
-      {message && <div className="message" role="status">{message}</div>}
+      {message && <div key={message} className="message" role="status"><span>{message}</span><button className="icon-button" aria-label="Close this message" onClick={() => useApp.setState({ message: "" })}><X size={12} /></button></div>}
+      <Tips />
     </>
   );
 }

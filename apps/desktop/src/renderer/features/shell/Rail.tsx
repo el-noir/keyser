@@ -1,12 +1,14 @@
-import { ClockCounterClockwise, FolderSimple, GearSix, GitDiff, GlobeSimple, TerminalWindow, type Icon } from "@phosphor-icons/react";
+import { ArrowCircleUp, ClockCounterClockwise, FolderSimple, GearSix, GitDiff, GlobeSimple, TerminalWindow, type Icon } from "@phosphor-icons/react";
 import { shortcut } from "@/lib/keys.ts";
-import { toggleDock, useApp } from "@/state/app.ts";
+import { installUpdate, toggleDock, useApp } from "@/state/app.ts";
+import { useFiles } from "@/state/files.ts";
 import { tabsOf, usePanes, type Pane } from "@/state/panes.ts";
 
 /** The strip at the edge that opens everything beside the chat. */
 export function Rail() {
-  const { dock, settings } = useApp();
+  const { dock, settings, update, updating } = useApp();
   const { layout, openTerminal, openBrowser, openChanges } = usePanes();
+  const changed = useFiles((s) => s.git.files.length);
   const open = new Set(tabsOf(layout).map((t) => t.data.kind));
   const pane = (kind: Pane["kind"], act: () => void) => ({ on: open.has(kind), act });
   const items: [string, Icon, string, { on: boolean; act: () => void }][] = [
@@ -18,9 +20,10 @@ export function Rail() {
   ];
   return (
     <nav className="rail" aria-label="Open beside the chat">
-      {items.map(([name, Icon, key, { on, act }]) => <button key={name} aria-pressed={on} title={key ? `${name} (${key})` : name} onClick={act}><Icon size={19} />{name}</button>)}
+      {items.map(([name, Icon, key, { on, act }]) => <button key={name} aria-label={name} aria-pressed={on} data-tip={key ? name : undefined} data-keys={key || undefined} data-tip-side="left" onClick={act}><Icon size={18} />{name}{name === "Changes" && changed > 0 && <span className="badge" aria-hidden>{changed > 99 ? "99+" : changed}</span>}</button>)}
       <span className="space" />
-      <button aria-pressed={settings} onClick={() => useApp.setState({ settings: !settings })}><GearSix size={19} />Settings</button>
+      {update?.newer && <button className="update" aria-label="Update" data-tip={`Keyser ${update.latest} is out. You have ${update.current}.`} data-tip-side="left" disabled={updating} onClick={installUpdate}><ArrowCircleUp size={18} />{updating ? "Updating" : "Update"}</button>}
+      <button aria-pressed={settings} data-tip="Settings" data-keys={shortcut(",")} data-tip-side="left" onClick={() => useApp.setState({ settings: !settings })}><GearSix size={18} />Settings</button>
     </nav>
   );
 }

@@ -1,5 +1,5 @@
 // What the window may ask the main process for, and what it is told. The preload script exposes exactly this.
-import type { AccountEvent, AccountMethods, ChatEvent, ChatMethods } from "@protocol/messages.ts";
+import type { AccountEvent, AccountMethods, ChatEvent, ChatMethods, CommandState } from "@protocol/messages.ts";
 
 export type Theme = "system" | "dark" | "light";
 
@@ -71,6 +71,11 @@ export interface Methods {
   unsaved: { params: { count: number }; result: null };
 
   account: { params: { method: keyof AccountMethods; params?: unknown }; result: unknown };
+
+  /** The `keyser` command for terminals. The app remembers a removal, so it does not put the command back by itself. */
+  command: { params: { do: "status" | "install" | "remove" }; result: CommandState };
+  /** Brings the app to this version. Returns what to tell the person, or nothing when the app is about to restart. */
+  installUpdate: { params: { version: string }; result: string };
 
   chatOpen: { params: { session?: string }; result: string };
   chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };

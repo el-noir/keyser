@@ -8,31 +8,47 @@ export interface Move {
   tool?: { name: string; input: unknown };
   /** Keeps the app waiting this long before the answer. */
   wait?: number;
+  /** Refuses the request with this HTTP status instead of answering. */
+  fail?: number;
+  /** Waits this long between the pieces of what it says, as a model that writes slowly does. */
+  pace?: number;
 }
 
 export async function standIn() {
   const moves: Move[] = [];
   const keys = new Set(["good-key"]);
-  const answer = (res: ServerResponse, move: Move, nth: number) => {
+  let offered = ["small", "large"];
+  /** Moves kept for the conversations that hold some words, so chats working at the same time each get their own. */
+  const told = new Map<string, Move[]>();
+  const answer = async (res: ServerResponse, move: Move, nth: number) => {
     const line = (value: unknown) => res.write(`data: ${JSON.stringify(value)}\n\n`);
     const { say, tool } = move;
-    if (say) for (const piece of say.match(/.{1,24}/gs) ?? []) line({ choices: [{ delta: { content: piece } }] });
+    if (say) for (const piece of say.match(/.{1,24}/gs) ?? []) {
+      line({ choices: [{ delta: { content: piece } }] });
+      if (move.pace) await new Promise((resolve) => setTimeout(resolve, move.pace));
+      if (res.destroyed) return;
+    }
     if (tool) line({ choices: [{ delta: { tool_calls: [{ index: 0, id: `call_${nth}`, function: { name: tool.name, arguments: JSON.stringify(tool.input) } }] } }] });
     line({ choices: [{ delta: {}, finish_reason: tool ? "tool_calls" : "stop" }] });
     line({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 40 } });
     res.end();
   };
   let nth = 0;
+  const asked: string[] = [];
   const server = createServer((req, res) => {
     const key = req.headers.authorization?.replace("Bearer ", "");
     if (key && !keys.has(key)) return void res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "Incorrect API key provided." } }));
-    if (req.method === "GET") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "small" }, { id: "large" }] }));
-    req.resume().on("end", () => {
-      const move = moves.shift() ?? { say: "ok" };
+    if (req.method === "GET") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: offered.map((id) => ({ id })) }));
+    let body = "";
+    req.setEncoding("utf8").on("data", (chunk: string) => (body += chunk)).on("end", () => {
+      asked.push(body);
+      const own = [...told].find(([words, left]) => left.length && body.includes(words))?.[1];
+      const move = (own ?? moves).shift() ?? { say: "ok" };
       setTimeout(() => {
         if (res.destroyed) return;
+        if (move.fail) return void res.writeHead(move.fail, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "The model is overloaded." } }));
         res.writeHead(200, { "content-type": "text/event-stream" });
-        answer(res, move, ++nth);
+        void answer(res, move, ++nth);
       }, move.wait ?? 0);
     });
   });
@@ -41,7 +57,13 @@ export async function standIn() {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     /** Adds to what the model will do, in order. */
     will: (...next: Move[]) => void moves.push(...next),
+    /** What the model will do in the conversation that holds these words, whatever else is going on. */
+    when: (words: string, ...next: Move[]) => void told.set(words, [...(told.get(words) ?? []), ...next]),
     left: () => moves.length,
+    /** The models it lists from now on. */
+    offers: (...models: string[]) => void (offered = models),
+    /** Every request so far, as it was sent. */
+    asked: () => asked,
     stop: () => {
       server.closeAllConnections();
       server.close();

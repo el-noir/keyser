@@ -130,8 +130,11 @@ describe("anthropic wire", () => {
     const p = new AnthropicProvider("claude-opus-5-6", opus, { baseUrl: server.url, apiKey: "sk-test" });
     let streamed = "";
     const history: Message[] = [{ role: "user", text: "hi" }];
-    const r = await p.complete(request(history), { onText: (d) => (streamed += d) });
+    const doing: string[] = [];
+    const r = await p.complete(request(history), { onText: (d) => (streamed += d), onActivity: (a) => doing.push(a.kind === "tool" ? a.name : a.kind) });
     expect(streamed).toBe("Reading it.");
+    // Said as each block starts, so a screen has something to show through a long thought or a large file.
+    expect(doing).toEqual(["thinking", "read"]);
     expect(r.stop).toBe("tool_use");
     expect(r.message.toolCalls).toEqual([{ id: "toolu_1", name: "read", input: { path: "a.txt" } }]);
     expect(r.usage).toEqual({ input: 12, output: 55, cacheRead: 900, cacheWrite: 40 });
@@ -139,7 +142,7 @@ describe("anthropic wire", () => {
     const body = server.bodies[0]!;
     expect(body).toMatchObject({
       model: "claude-opus-5-6", max_tokens: 64000, stream: true, system: "SYS", cache_control: { type: "ephemeral" },
-      thinking: { type: "adaptive" }, output_config: { effort: "high" }, fallbacks: "default",
+      thinking: { type: "adaptive" }, fallbacks: "default",
     });
     expect(server.headers[0]!.get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
     expect(body.tools).toEqual(tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema, eager_input_streaming: true })));
@@ -222,8 +225,10 @@ test("each model offers only the effort levels it accepts", async () => {
   const { effortLevels, loadBuiltinProfiles, resolveProfile } = await import("../../src/model/profile.ts");
   const profiles = loadBuiltinProfiles();
   const levels = (model: string) => effortLevels(resolveProfile(model, profiles)!, model);
-  // The profile sends its own level when the user chose none, so that is what counts as the default.
-  expect(levels("claude-opus-5-6")).toEqual({ levels: ["low", "medium", "high", "xhigh", "max"], default: "high" });
+  // Nothing is sent when the user chose no level, so the default is the model's own.
+  expect(levels("claude-opus-5-6")).toEqual({ levels: ["low", "medium", "high", "xhigh", "max"], default: "medium" });
+  expect(levels("claude-sonnet-5-6").default).toBe("medium");
+  expect(levels("claude-opus-4-8").default).toBe("high");
   expect(levels("claude-fable-5-2").default).toBe("high");
   expect(levels("claude-haiku-5-5").default).toBe("medium");
   // Older models take fewer levels, or none.

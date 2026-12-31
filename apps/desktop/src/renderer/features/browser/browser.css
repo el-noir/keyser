@@ -1,5 +1,9 @@
-.address-row { height: 34px; flex: none; display: flex; align-items: center; gap: 3px; padding: 0 10px 3px 8px; }
-.address-row input { flex: 1; min-width: 0; height: 26px; margin-left: 5px; padding: 0 10px; border: 1px solid transparent; border-radius: 5px; background: var(--raised); color: var(--text-2); font: 12.6px var(--code); letter-spacing: 0; user-select: text; }
-.address-row input:focus { outline: none; border-color: var(--line-strong); color: var(--text); }
-.address-row .icon-button:disabled { opacity: 0.35; }
+.address-row { height: 36px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 4px 7px; }
+.address-row input { flex: 1; min-width: 0; height: 27px; margin: 0 4px; padding: 0 11px; border: 1px solid transparent; border-radius: 14px; background: var(--hover); color: var(--text-2); font: 12.6px var(--code); letter-spacing: 0; user-select: text; transition: border-color var(--quick), background var(--quick); }
+.address-row input:hover { background: var(--pressed); }
+.address-row input:focus { outline: none; border-color: var(--line-strong); color: var(--text); background: var(--editor); }
+.loading { height: 2px; margin-top: -2px; flex: none; background: linear-gradient(90deg, transparent, var(--working), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: load 1.1s linear infinite; }
+@keyframes load { from { background-position: -70% 0; } to { background-position: 170% 0; } }
 .web-page { flex: 1; min-height: 0; background: #fff; }
+.servers { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.servers:empty { display: none; }

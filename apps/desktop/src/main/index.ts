@@ -1,10 +1,12 @@
 import { resolve } from "node:path";
 import { app, nativeTheme, session } from "electron";
+import { allStopped } from "./engine.ts";
 import { readShellEnvironment } from "./environment.ts";
 import { answerWindows } from "./ipc.ts";
 import { setMenu } from "./menu.ts";
 import { declarePage, servePage } from "./page.ts";
 import * as store from "./store.ts";
+import { syncCommand } from "./update.ts";
 import { AppWindow, BROWSER_PARTITION } from "./window.ts";
 
 /** A folder given on the command line: `keyser-desktop path/to/project`. */
@@ -36,6 +38,13 @@ else {
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });
+  // On some systems a program started by the app ends with it. Chats are given the moment they need to save first.
+  app.on("will-quit", (event) => {
+    const saving = allStopped();
+    if (!saving) return;
+    event.preventDefault();
+    void saving.then(() => app.quit());
+  });
   app.on("activate", () => {
     if (!AppWindow.all.size) void openWindow();
   });
@@ -52,5 +61,6 @@ else {
     }
     await readShellEnvironment();
     await openWindow(folderIn(process.argv));
+    syncCommand();
   });
 }

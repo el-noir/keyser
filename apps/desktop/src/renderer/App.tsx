@@ -6,6 +6,7 @@ import { saveFile } from "./features/editor/models.ts";
 import { FileTree } from "./features/files/FileTree.tsx";
 import { HistoryList } from "./features/history/HistoryList.tsx";
 import { Settings } from "./features/settings/Settings.tsx";
+import { EngineTrouble, Onboarding } from "./features/setup/Onboarding.tsx";
 import { Setup } from "./features/setup/Setup.tsx";
 import { Finder } from "./features/shell/Finder.tsx";
 import { Panes, closePane } from "./features/shell/Panes.tsx";
@@ -21,14 +22,14 @@ import "./features/shell/shell.css";
 const seam = <Separator className="columns-seam" style={{ width: 1 }} />;
 
 export function App() {
-  const { boot, project, dock, settings, setup, finder } = useApp();
+  const { boot, project, dock, settings, setup, finder, onboarding, account, accountTrouble } = useApp();
   const layout = usePanes((s) => s.layout);
   useShortcuts();
   if (!boot) return null;
   return (
     <div className="window">
       <TitleBar />
-      {project ? (
+      {onboarding ? <Onboarding /> : !project && accountTrouble ? <EngineTrouble /> : !project && !account ? <main style={{ background: "var(--chat)" }} /> : project ? (
         <div className="work">
           {/* Settings lie over the work, which goes on underneath: terminals run and edits stay. */}
           <div className="work-area">
@@ -42,7 +43,7 @@ export function App() {
           <Rail />
         </div>
       ) : <StartScreen />}
-      {finder && project && <Finder />}
+      {finder && project && !onboarding && <Finder />}
       <Overlays />
     </div>
   );
@@ -52,11 +53,12 @@ function useShortcuts() {
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       const app = useApp.getState();
-      if (!held(e) || e.altKey || !app.project || app.confirm) return;
+      if (!held(e) || e.altKey || !app.project || app.confirm || app.onboarding) return;
       const key = e.key.toLowerCase();
       const panes = usePanes.getState();
       const act: Record<string, (() => void) | undefined> = {
         p: () => useApp.setState({ finder: !app.finder }),
+        k: () => useApp.setState({ finder: !app.finder }),
         t: () => useChats.getState().open(),
         b: () => toggleDock("files"),
         "`": () => panes.openTerminal(),

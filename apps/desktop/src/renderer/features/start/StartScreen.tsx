@@ -1,19 +1,20 @@
-import { X } from "@phosphor-icons/react";
+import { FolderOpen, X } from "@phosphor-icons/react";
 import { FileIcon } from "@/components/FileIcon.tsx";
 import { Logo } from "@/components/Logo.tsx";
 import { arrows } from "@/lib/keys.ts";
+import { modelName } from "@/lib/words.ts";
 import { forgetFolder, openFolder, pickFolder, useApp } from "@/state/app.ts";
 import "./start.css";
 
 export function StartScreen() {
-  const { recent } = useApp();
+  const { recent, account } = useApp();
   return (
     <main className="start">
       <div onKeyDown={arrows}>
         <Logo size={34} />
         <h1>Open a project</h1>
-        <p>Keyser works in one folder at a time. Pick the one you want to work on.</p>
-        <button className="button main" autoFocus onClick={pickFolder}>Open folder</button>
+        <p>Keyser works inside one folder at a time. Choose a folder with your code, or an empty one to start something new.</p>
+        <button className="button main" autoFocus onClick={pickFolder}><FolderOpen size={15} />Open folder</button>
         {recent.length > 0 && <h2>Recent</h2>}
         {recent.map((r) => (
           <div key={r.root} className="recent">
@@ -21,6 +22,7 @@ export function StartScreen() {
             <button className="icon-button" aria-label={`Take ${r.name} off this list`} title="Take off this list" onClick={() => void forgetFolder(r.root)}><X size={12} /></button>
           </div>
         ))}
+        {account?.model && <p className="dim answers">Answers come from {modelName(account.model)}. You can change that in Settings once a project is open.</p>}
       </div>
     </main>
   );
