@@ -22,6 +22,8 @@ export interface WorkerReport {
   merged: string[];
   /** Files that changed in both places in the same lines. The project's file is untouched; `kept` is the worker's version. */
   clashes: { path: string; kept: string }[];
+  /** Paths left alone because they are, or go through, a link to somewhere else. */
+  links?: string[];
   /** Where the worker's whole copy is, when its work was not brought in. */
   copy?: string;
   /** Steps it could not take because the user's permission setting asks before them. */
@@ -43,6 +45,7 @@ function reportText(r: WorkerReport, n: number): string {
   else {
     if (r.applied.length) out.push(`Brought into the project: ${r.applied.join(", ")}`);
     if (r.merged.length) out.push(`Combined with changes already in the project (read these again before relying on them): ${r.merged.join(", ")}`);
+    if (r.links?.length) out.push(`NOT brought in, because the path is a link or goes through one: ${r.links.join(", ")}. Make that change yourself if it is wanted.`);
     for (const c of r.clashes) out.push(`CLASH in ${c.path}: it changed here too, in the same lines. The project's file was left as it is. The worker's version is at ${c.kept}; read both and merge them yourself.`);
   }
   if (r.refused) out.push(`${r.refused} of its steps were refused, because the user's permission setting asks before them and a worker cannot ask.`);

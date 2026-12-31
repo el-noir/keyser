@@ -2,8 +2,8 @@
 // back file by file. Nothing a worker did reaches the project unless it finished, and a file that changed in both
 // places in the same lines is never overwritten.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { selfCommand } from "@agent-harness/security/bridge.ts";
 import { SnapshotStore, type Change, type Snapshot } from "@agent-harness/tools/snapshots.ts";
 import type { WorkerJob, WorkerReport, WorkerRunner } from "@agent-harness/tools/workers.ts";
@@ -30,13 +30,28 @@ const same = (a: Buffer | undefined, b: Buffer | undefined) => (a === undefined 
 const read = (path: string) => (existsSync(path) ? readFileSync(path) : undefined);
 const isText = (b: Buffer) => !b.subarray(0, 8000).includes(0);
 
+/** True when `path` under `root`, or any folder on the way to it, is a link. Reading or writing it would act somewhere else. */
+function throughLink(root: string, path: string): boolean {
+  let at = root;
+  for (const part of path.split(/[\\/]/)) {
+    at += sep + part;
+    if (lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return true;
+  }
+  return false;
+}
+
 /**
  * Brings one worker's changes into the project. `base` is each file as the worker first saw it. A file the project
  * still has that way is simply replaced. One that changed here too is combined line by line when that is clean.
  */
-export function bringBack(opts: { cwd: string; copy: string; changes: Change[]; base: (path: string) => Buffer | undefined; keep: string }): Pick<WorkerReport, "applied" | "merged" | "clashes"> {
-  const out: Pick<WorkerReport, "applied" | "merged" | "clashes"> = { applied: [], merged: [], clashes: [] };
+export function bringBack(opts: { cwd: string; copy: string; changes: Change[]; base: (path: string) => Buffer | undefined; keep: string }): Pick<WorkerReport, "applied" | "merged" | "clashes" | "links"> {
+  const out: Pick<WorkerReport, "applied" | "merged" | "clashes"> & { links: string[] } = { applied: [], merged: [], clashes: [], links: [] };
   for (const change of opts.changes) {
+    // This runs outside the sandbox. A link, in the project or made by the worker, could point anywhere on the machine.
+    if (throughLink(opts.cwd, change.path) || throughLink(opts.copy, change.path)) {
+      out.links.push(change.path);
+      continue;
+    }
     const target = join(opts.cwd, change.path);
     const [base, mine, theirs] = [opts.base(change.path), read(target), change.status === "removed" ? undefined : read(join(opts.copy, change.path))];
     const put = (content: Buffer | undefined) => {
