@@ -68,6 +68,55 @@ vulnerability. An expected text that would match anything is refused.
 This check removes findings the model only believed in. It does not judge severity, and a confirmed finding still
 deserves a person's eye before it goes to a client.
 
+## Proof by callback
+
+Some flaws never show in the response. A blind injection, a server-side request forgery or a blind cross-site
+script makes the *target* reach out somewhere, and the page you get back looks the same either way. For these,
+the proof is the call itself.
+
+`keyser` runs a small listener of its own for the engagement. The agent gets an address on it with the `callback`
+tool while it explores, and in a finding it writes `{{CALLBACK}}` where the payload needs an address:
+
+```
+proof:    curl 'https://app.acme.test/import?url={{CALLBACK}}'
+control:  curl 'https://app.acme.test/import?title={{CALLBACK}}'
+```
+
+`keyser` puts a fresh address in for each run, so a call can be told from the run before. The finding is
+**confirmed** only when:
+
+- the target calls the listener during both runs of the proof,
+- no call arrives for the control, which carries an address too, placed where it should not trigger anything
+  (this is what tells a real flaw from a target that visits every link it is shown), and
+- the agent could not have made the call itself.
+
+That last point is why this is a harness feature and not a script. Under the lock, the agent's own commands and
+its browser cannot reach the listener: a request to it is refused like any out-of-scope address, even when the
+whole machine is a target. So a call the listener records came from somewhere the agent does not control. Where
+`keyser` cannot lock commands (Windows for now), a callback is recorded as a lead and never as confirmed, and the
+reason is given.
+
+Each call is written to the evidence log with the address it came from, and the report shows the calls beside the
+finding.
+
+**Where the listener is.** For targets on your own machine (`localhost`, `127.0.0.1`) it opens by itself, on the
+loopback address only. For anything else the target has to be able to reach your machine, and only you know at
+which address, so you say so when you set the scope:
+
+```
+keyser scope set --target app.acme.test --authorized-by "..." --callback 10.8.0.5
+keyser scope set --target app.acme.test --authorized-by "..." --callback 10.8.0.5:8089
+```
+
+`keyser` then listens on that port on every interface for as long as the session runs, and answers only to
+addresses it handed out. Without `--callback`, no port is opened to the network. A target on the public internet
+needs an address it can reach, such as a tunnel or a server you forward from; `keyser` does not use a third
+party's callback service, so nothing about your engagement goes to one.
+
+What it does not do yet: DNS callbacks (only HTTP), and telling a call made by the target from one made by
+something in between, such as a link scanner in front of it. The address the call came from is recorded so that
+you can judge.
+
 ## The evidence log and the report
 
 Every request let through, every request refused, every action of the agent and every finding is appended to

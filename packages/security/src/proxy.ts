@@ -54,7 +54,8 @@ export function parseHead(head: string): Request | undefined {
   return { method: method.toUpperCase(), host: url.hostname.replace(/^\[|\]$/g, ""), port: Number(url.port || 80), url: `${url.origin}${url.pathname}${url.search}`, forward };
 }
 
-export async function startScopeProxy(scope: () => Scope, log?: EvidenceLog): Promise<ScopeProxy> {
+/** `deny` names connections that are refused even inside the scope, with the reason: the harness's own callback listener, which only a target may call. */
+export async function startScopeProxy(scope: () => Scope, log?: EvidenceLog, deny?: (host: string, port: number) => string | undefined): Promise<ScopeProxy> {
   let allowed = 0;
   let blocked = 0;
   // Each request takes the next free slot; slots are 1/rate apart.
@@ -85,7 +86,8 @@ export async function startScopeProxy(scope: () => Scope, log?: EvidenceLog): Pr
       const request = parseHead(buffered.subarray(0, end).toString("latin1"));
       const rest = buffered.subarray(end + 4);
       if (!request) return refuse(client, "400 Bad Request", "this is a proxy for HTTP and HTTPS, and the request was neither");
-      const verdict = inScope(scope(), request.host, request.port);
+      const denied = deny?.(request.host, request.port);
+      const verdict = denied ? { ok: false, why: denied } : inScope(scope(), request.host, request.port);
       const what = { method: request.method, host: request.host, port: request.port, ...(request.url ? { url: request.url } : {}) };
       if (!verdict.ok) {
         blocked++;

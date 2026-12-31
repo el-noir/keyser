@@ -23,6 +23,8 @@ export interface Scope {
   rules: string[];
   /** Most requests per second across all targets. More are slowed down, not dropped. */
   ratePerSecond: number;
+  /** Where the targets can reach this machine, as host or host:port, for proof by callback. Unset: only targets on this machine get one. */
+  callback?: string;
   /** False while the user has switched the engagement off without deleting it. */
   active: boolean;
   created: string;
@@ -135,12 +137,13 @@ export function describeScope(scope: Scope): string[] {
     `permission   ${scope.authorizedBy}`,
     `window       ${scope.from || scope.until ? `${scope.from ?? "now"} to ${scope.until ?? "no end set"}` : "no dates set"}`,
     `rate limit   ${scope.ratePerSecond} requests a second`,
+    ...(scope.callback ? [`callbacks    targets call back to ${scope.callback}`] : []),
     ...scope.rules.map((r, i) => `${i ? "            " : "rules       "} ${r}`),
   ];
 }
 
 /** What the model is told about the engagement, added to its instructions. */
-export function scopePrompt(scope: Scope, enforced: boolean): string {
+export function scopePrompt(scope: Scope, enforced: boolean, callbacks = false): string {
   return [
     `Security engagement "${scope.name}". The user states that this testing is authorised by: ${scope.authorizedBy}.`,
     `Targets in scope: ${scope.targets.map(targetText).join(", ")}. Nothing else is in scope.`,
@@ -152,5 +155,8 @@ export function scopePrompt(scope: Scope, enforced: boolean): string {
     "Rules of engagement:",
     ...[...STANDING_RULES, ...scope.rules].map((r) => `- ${r}`),
     "Record every vulnerability with the finding tool, with a proof command and a control command. The harness runs both itself and only counts the finding as confirmed when the proof shows the effect and the control does not. Do not describe something as a vulnerability in your reply unless it was confirmed that way; call anything else a lead.",
+    callbacks
+      ? `Some vulnerabilities never show in the response: blind injection, server-side request forgery, blind cross-site scripting. For those the harness runs a listener of its own. While exploring, the callback tool gives you an address and tells you whether the target called it. In a finding, write ${"{{CALLBACK}}"} in the proof and control commands where the address belongs, and leave expect out: the harness puts a fresh address there for each run and confirms only if the target calls during both proof runs and not during the control.${enforced ? " Your own commands cannot reach the listener, so do not try to call it yourself." : ""}`
+      : "",
   ].filter(Boolean).join("\n");
 }

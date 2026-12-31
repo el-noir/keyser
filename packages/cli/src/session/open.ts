@@ -37,7 +37,8 @@ import { listSessions, newSessionId, sessionsDir, type SavedSession } from "./st
 import { SnapshotStore } from "@agent-harness/tools/snapshots.ts";
 import { buildReceipt, readTrace, saveReceipt, type Receipt } from "../proof/receipt.ts";
 import { EvidenceLog } from "@agent-harness/security/evidence.ts";
-import { findingTool, loadFindings } from "@agent-harness/security/findings.ts";
+import { callbackTool, findingTool, loadFindings } from "@agent-harness/security/findings.ts";
+import { callbackAddress, startCallbackListener } from "@agent-harness/security/callback.ts";
 import { bridgeCommand } from "@agent-harness/security/bridge.ts";
 import { startScopeProxy } from "@agent-harness/security/proxy.ts";
 import { describeScope, inScope, loadScope, scopePrompt, targetText } from "@agent-harness/security/scope.ts";
@@ -286,7 +287,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const engagement = saved?.active ? saved : undefined;
   if (privateOn && engagement) throw new UsageError(`A security engagement ("${engagement.name}") is in force in this folder, and its targets are on the network, so private mode cannot be on as well. End the engagement, or pass --no-scope.`);
   const evidence = engagement ? new EvidenceLog(engagementAt.evidence) : undefined;
-  const scopeProxy = engagement ? await startScopeProxy(() => engagement, evidence) : undefined;
+  // For proof by callback: a listener of the harness's own that the targets can call. Commands held by the lock cannot reach it.
+  const callbackAt = engagement ? callbackAddress(engagement) : undefined;
+  const callbacks = callbackAt ? await startCallbackListener(callbackAt, evidence) : undefined;
+  if (callbacks) process.on("exit", () => callbacks.close());
+  const scopeProxy = engagement ? await startScopeProxy(() => engagement, evidence, (host, port) => (callbacks?.isSelf(host, port) ? "that is the harness's own callback listener, which only a target may call" : undefined)) : undefined;
   if (scopeProxy) process.on("exit", () => scopeProxy.close());
   let scopeLocked = false;
   // The browser is started only when the agent first uses it. Without one installed the tool is not offered.
@@ -446,7 +451,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
         lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
       }
-      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)) + (engagement ? `\n\n${scopePrompt(engagement, confined)}` : "") + (words === "plain" ? `\n\n${PLAIN_WORDS_NOTE}` : "");
+      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)) + (engagement ? `\n\n${scopePrompt(engagement, confined, Boolean(callbacks))}` : "") + (words === "plain" ? `\n\n${PLAIN_WORDS_NOTE}` : "");
       const shared = {
         web, target, creds, jobs, skills,
         ...(lsp ? { lsp } : {}),
@@ -508,7 +513,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
             onTodos: (items) => ui.onTodos?.(items),
             ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
           })),
-          ...(engagement ? [findingTool({ file: engagementAt.findings, scope: () => engagement, ...(evidence ? { log: evidence } : {}), ...(confined ? { sent: () => scopeProxy!.counts().allowed } : {}) })] : []),
+          ...(engagement ? [findingTool({ file: engagementAt.findings, scope: () => engagement, ...(evidence ? { log: evidence } : {}), ...(confined ? { sent: () => scopeProxy!.counts().allowed } : {}), ...(callbacks ? { callback: callbacks } : {}) }), ...(callbacks ? [callbackTool(callbacks, confined)] : [])] : []),
         ],
         cwd,
         spillDir: join(traceDir, "outputs"),
@@ -595,7 +600,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       locked: scopeLocked,
       lines: () => {
         const counts = scopeProxy!.counts();
-        return [...describeScope(engagement), `lock         ${scopeLocked ? "on: commands and the browser can reach only the targets" : "browser only: commands are not sandboxed here, so they are pointed at the proxy but not held to it"}`, `this session ${counts.allowed} requests let through, ${counts.blocked} refused`, `evidence     ${engagementAt.evidence}`];
+        return [...describeScope(engagement), ...(callbacks ? [`listener     ${callbacks.base}, for proof by callback${engagement.callback ? "" : " (targets on this machine only)"}`] : []), `lock         ${scopeLocked ? "on: commands and the browser can reach only the targets" : "browser only: commands are not sandboxed here, so they are pointed at the proxy but not held to it"}`, `this session ${counts.allowed} requests let through, ${counts.blocked} refused`, `evidence     ${engagementAt.evidence}`];
       },
       findings: () => findingLines(loadFindings(engagementAt.findings)),
     } : undefined,
