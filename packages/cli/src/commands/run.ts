@@ -7,7 +7,8 @@ import { loadAllowed, loadAllowedSites } from "../config/allowed.ts";
 
 const NOBODY = "Nobody is here to answer: the user's permission setting asks before this step, and this run is unattended. Do the task another way if there is one. If there is not, leave this step out and say so in your final reply.";
 
-export function run(args: string[]): Promise<number> {
+/** `memory` is for `keyser -p`, a person's own one-off. `keyser run` itself is measured, so each run there stands alone. */
+export function run(args: string[], opts: { memory?: boolean } = {}): Promise<number> {
   // --unattended: for work nobody is watching, such as `keyser overnight`. A step that a session would stop and ask
   // about under the user's permission setting is refused, with the reason given to the agent, instead of taken.
   const unattended = args.includes("--unattended");
@@ -34,11 +35,12 @@ export function run(args: string[]): Promise<number> {
     // What changed and what shows it works, from the run's own trace. Saved beside it as receipt.json and receipt.md.
     const receipt = session.receipt();
     if (receipt) err(`${receiptText(receipt, session.words === "plain")}\n`);
+    if (session.private) err(`${session.private.summary()}\n`);
     const s = result.summary;
     err(`[${s.stop}] ${s.turns} turns, ${s.input_tokens} in / ${s.output_tokens} out, ${s.cost_usd === null ? "cost unknown" : `$${s.cost_usd.toFixed(4)}`}, ${(s.duration_ms / 1000).toFixed(1)}s. Trace: ${traceDir}\n`);
     // The streamed reply went to stderr; stdout carries only the final reply, for scripts.
     if (result.text) process.stdout.write(result.text.trimEnd() + "\n");
     // Exit 0 whenever the agent stopped on its own. Non-zero means the harness failed.
     return result.status === "error" ? 1 : result.status === "aborted" ? 130 : 0;
-  });
+  }, undefined, opts.memory ? { memory: true } : {});
 }

@@ -298,6 +298,7 @@ export function explainCall(name: string, input: Record<string, unknown>, diff: 
   if (name === "edit") return [`This changes part of the file ${path}${added || removed ? `: ${count(removed)} taken out, ${count(added)} put in` : ""}. The rest of the file stays as it is.`, "/undo takes it back."];
   if (name === "tool_call") return [`This uses a tool that is not part of Keyser (${String(input.name ?? "unnamed")}). It acts outside this folder, for example on a website or a service.`, `Careful: ${NOT_UNDONE}`];
   if (name === "workers") return ["This starts helpers that each work on their own copy of the project. What they finish is brought back into the project.", "/undo takes back what they brought in."];
+  if (name === "remember") return ["This saves one short note in a file on this computer. Keyser reads its notes at the start of every later session.", "keyser memory shows the notes and removes them."];
   if (name === "job") return ["This looks at, or stops, a command that is running in the background."];
   return [`This uses the tool ${quoted(name)}. Keyser has no plain description for it.`];
 }

@@ -7,6 +7,7 @@ import { doctor, models } from "./commands/doctor.ts";
 import { init } from "./commands/init.ts";
 import { mcp, skills } from "./commands/mcp.ts";
 import { overnight } from "./commands/overnight.ts";
+import { memory } from "./commands/memory.ts";
 import { run } from "./commands/run.ts";
 import { best } from "./commands/best.ts";
 import { receipt, replay } from "./commands/proof.ts";
@@ -76,7 +77,7 @@ async function main(argv: string[]): Promise<number> {
       return run(rest);
     case "fix":
       // Headless when the task comes by flag, otherwise a session whose first message is the bug.
-      return rest.some((arg) => HEADLESS_FLAGS.includes(arg)) ? run(["--fail-first", ...rest]) : chat(["--fail-first", ...rest], pkg.version);
+      return rest.some((arg) => HEADLESS_FLAGS.includes(arg)) ? run(["--fail-first", ...rest], { memory: true }) : chat(["--fail-first", ...rest], pkg.version);
     case "best":
       return best(rest);
     case "receipt":
@@ -111,11 +112,13 @@ async function main(argv: string[]): Promise<number> {
       return mcp(rest, pkg.version);
     case "skills":
       return skills();
+    case "memory":
+      return memory(rest);
     case "overnight":
       return overnight(rest);
   }
   // No command: `keyser -p "..."` answers once, anything else opens a session, with the words as its first message.
-  if (argv.some((arg) => HEADLESS_FLAGS.includes(arg))) return run(argv);
+  if (argv.some((arg) => HEADLESS_FLAGS.includes(arg))) return run(argv, { memory: true });
   // One word that is nearly a command is far more likely a slip than a message for the agent.
   const meant = argv.length === 1 ? nearCommand(argv[0]!) : undefined;
   if (meant) throw new UsageError(`There is no command "${argv[0]}". Did you mean \`keyser ${meant}\`? To send the word to the agent as a message, run: keyser chat ${argv[0]}`);

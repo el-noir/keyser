@@ -33,6 +33,8 @@
       "description": "A command that must pass before the agent may call its work done. Ignored in a project file.",
       "examples": ["bun test", "npm test", "cargo test"]
     },
+    "private": { "enum": ["on", "off"], "description": "Private mode: the model must run on this machine, the web, browser and MCP servers are off, and commands are kept off the network. Off unless set to on. A project file may only set on." },
+    "memory": { "enum": ["on", "off"], "description": "Whether notes from earlier sessions are read in and the agent may save new ones. On unless set to off. A project file may only set off." },
     "words": { "enum": ["plain", "technical"], "description": "Who the agent writes for. plain is everyday words for people who do not write code. technical unless set." },
     "gate": { "enum": ["on", "off"], "description": "The finish check: the agent is sent back if it changed files and then proved nothing. On unless set to off. A project file may only set on." },
     "web": { "enum": ["on", "off"], "description": "Whether the agent may search the web and read web pages. On unless set to off." },

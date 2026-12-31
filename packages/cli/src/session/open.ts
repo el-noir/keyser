@@ -18,6 +18,9 @@ import { JobManager } from "@agent-harness/tools/jobs.ts";
 import { LspHub } from "@agent-harness/lsp/client.ts";
 import { HELPER_TOOLS, type HelperRunner } from "@agent-harness/tools/task.ts";
 import { WORKER_ENV, workerRunner } from "./workers.ts";
+import { memoryBlock, type About, type Added, type MemoryFiles } from "@agent-harness/tools/memory.ts";
+import { memoryFiles } from "../config/memory.ts";
+import { PRIVATE_OFF, guardEgress, hostOf, isLocalUrl } from "./private.ts";
 import { PLAIN_WORDS_NOTE, TECHNICAL_WORDS_NOTE, type Words } from "@agent-harness/tui/session/plainwords.ts";
 import { McpHub } from "@agent-harness/mcp/hub.ts";
 import { loadSkills } from "@agent-harness/tools/skills.ts";
@@ -138,6 +141,12 @@ export interface Session {
   budget: () => { usd: number | undefined; priced: boolean };
   /** Sets or lifts the limit for the tasks that follow in this session. */
   setBudget: (usd: number | undefined) => void;
+  /** True in private mode where nothing keeps commands off the network, so every command waits for the user. */
+  privateUnheld: boolean;
+  /** Set in private mode: where requests went, and what was refused. */
+  private: { summary: () => string; lines: () => string[] } | undefined;
+  /** The two files of notes kept between sessions. Undefined where memory is off. */
+  memory: MemoryFiles | undefined;
   /** Who the agent writes for: "plain" is everyday words for people who do not write code. */
   words: Words;
   /** Changes who the agent writes for. The agent in use is told at its next message; a later one starts that way. */
@@ -168,7 +177,7 @@ export interface Session {
 }
 
 /** Parses the flags, builds the agent, and hands it to `use`. A failure anywhere still leaves an error summary in the trace directory. */
-export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean; interactive?: boolean } = {}): Promise<number> {
+export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean; interactive?: boolean; memory?: boolean } = {}): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -199,6 +208,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       "fail-first": { type: "boolean", default: false },
       "no-gate": { type: "boolean", default: false },
       "no-web": { type: "boolean", default: false },
+      "no-memory": { type: "boolean", default: false },
+      private: { type: "boolean", default: false },
       "no-scope": { type: "boolean", default: false },
     },
   });
@@ -229,7 +240,13 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   if (values.words !== undefined && values.words !== "plain" && values.words !== "technical") throw new UsageError("--words must be plain or technical.");
   let words: Words = (values.words as Words | undefined) ?? settings.values.words ?? "technical";
   const gateOn = !values["no-gate"] && (Boolean(values.check) || values.gate || settings.values.gate !== "off");
-  const web = !values["no-web"] && settings.values.web !== "off";
+  // Private mode: the model runs on this machine, nothing else is reachable, and every request is checked and counted.
+  const privateOn = values.private || settings.values.private === "on";
+  if (privateOn && values["allow-net"]) throw new UsageError("--private keeps commands off the network, and --allow-net lets them on it. Use one or the other.");
+  const egress = privateOn ? guardEgress() : undefined;
+  const web = !privateOn && !values["no-web"] && settings.values.web !== "off";
+  // Only where the caller asks for it: `keyser run` is measured, and each run there must stand on its own.
+  const memory = opts.memory && !values["no-memory"] && settings.values.memory !== "off" && !process.env[WORKER_ENV] ? memoryFiles(cwd) : undefined;
   // The model gets a way to ask the user only where the full interface will be there to show the question.
   const canAsk = Boolean(opts.interactive) && !values.plain && !values.quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
   const numberFlag = (name: "max-turns" | "max-cost" | "budget") => {
@@ -257,7 +274,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // MCP servers and skills are fixed for the session, so the tool definitions that name them never change.
   const mcpConfig = loadMcpConfig(cwd);
   for (const note of mcpConfig.notes) process.stderr.write(`keyser: ${note}\n`);
-  const mcp = Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers) : undefined;
+  // An MCP server is another program, or another machine, that keyser cannot keep off the network.
+  if (privateOn && Object.keys(mcpConfig.servers).length) process.stderr.write("keyser: private mode: the MCP servers are not started in this session.\n");
+  const mcp = !privateOn && Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers) : undefined;
   if (mcp) process.on("exit", () => mcp.close());
   const skills = loadSkills(skillDirs(cwd));
   // A security engagement set for this folder holds the whole session to its targets: commands and the browser
@@ -265,12 +284,14 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const engagementAt = engagementFiles(cwd);
   const saved = values["no-scope"] ? undefined : loadScope(engagementAt.scope);
   const engagement = saved?.active ? saved : undefined;
+  if (privateOn && engagement) throw new UsageError(`A security engagement ("${engagement.name}") is in force in this folder, and its targets are on the network, so private mode cannot be on as well. End the engagement, or pass --no-scope.`);
   const evidence = engagement ? new EvidenceLog(engagementAt.evidence) : undefined;
   const scopeProxy = engagement ? await startScopeProxy(() => engagement, evidence) : undefined;
   if (scopeProxy) process.on("exit", () => scopeProxy.close());
   let scopeLocked = false;
   // The browser is started only when the agent first uses it. Without one installed the tool is not offered.
-  const browser = findBrowser() ? new BrowserSession(scopeProxy ? { proxy: `http://127.0.0.1:${scopeProxy.port}` } : {}) : undefined;
+  // A browser makes requests of its own in the background, which nothing here could hold, so private mode has none.
+  const browser = !privateOn && findBrowser() ? new BrowserSession(scopeProxy ? { proxy: `http://127.0.0.1:${scopeProxy.port}` } : {}) : undefined;
   if (browser) process.on("exit", () => browser.kill());
   // Language servers, started the first time a file of their language is edited or asked about.
   let lsp: LspHub | undefined;
@@ -392,6 +413,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       if (creds.source === "missing" && target.entry.wire !== "anthropic" && !values["base-url"] && !(target.entry.baseUrlEnv && process.env[target.entry.baseUrlEnv])) {
         throw new Error(`${target.entry.keyEnv} is not set. Set it, or run: keyser login ${target.provider}`);
       }
+      const modelAt = creds.baseUrl ?? target.entry.baseUrl;
+      if (privateOn && !isLocalUrl(modelAt)) throw new Error(`Private mode needs a model that runs on this machine, and ${model} is at ${hostOf(modelAt) ?? "its provider's own address"}. Use a local one, such as ollama/<model> or lmstudio/<model>, or leave private mode off.`);
       // Fails now, before any work, if the account is not signed in.
       const token = tokenFor(creds);
       if (token) await token();
@@ -408,6 +431,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       });
       // "Confined" means writes and the network are both held. On Windows only writes are, so asking and the scope lock stay as they are without a sandbox.
       const confined = holdsNetwork(sandbox);
+      // Where nothing holds commands off the network, each one has to wait for a person. Without one, the promise cannot be kept.
+      if (privateOn && !confined && !canAsk) throw new Error(`Private mode cannot be kept here with nobody watching: ${sandbox.enabled ? "this system has no sandbox that keeps commands off the network" : "the sandbox is off"}, so a command could send anything anywhere. Open the full session (keyser --private), where each command waits for your yes${sandbox.enabled ? "" : ", or leave --sandbox off out"}.`);
       if (scopeProxy) {
         scopeLocked = confined;
         // Inside a sandbox the proxy is the only way out. Without one, commands are only pointed at it, which a
@@ -416,7 +441,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         else setCommandEnv(proxyEnv(scopeProxy.port));
       }
       // Where nothing holds the server and nobody can be asked, it is used only if the user already said yes.
-      const lspUsable = confined || settings.values.lsp === "on" || canAsk || lspTrusted(cwd);
+      const lspUsable = privateOn ? confined : confined || settings.values.lsp === "on" || canAsk || lspTrusted(cwd);
       if (settings.values.lsp !== "off" && lspUsable && target.profile.tools.includes("lsp")) {
         const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
         lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
@@ -456,7 +481,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
           // A worker cannot ask. Its edits stay in its copy until they are brought back, which the user's yes to the call covers.
           "--approvals", (live?.approvals ?? approvals) === "full-auto" ? "full-auto" : "auto-edit",
           ...(effort ? ["--effort", effort] : []), ...(values.profile ? ["--profile", resolve(values.profile)] : []), ...(values["base-url"] ? ["--base-url", values["base-url"]] : []),
-          ...(values["allow-net"] ? ["--allow-net"] : []), ...(web ? [] : ["--no-web"]),
+          ...(values["allow-net"] ? ["--allow-net"] : []), ...(web ? [] : ["--no-web"]), ...(privateOn ? ["--private"] : []),
         ],
         charge: (usage) => agent.charge(usage),
         onProgress: (line) => ui.onNotice?.(line),
@@ -472,6 +497,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
           ...toolsFor(target.profile, sessionTools({
             ...shared, helper,
             ...(workers ? { workers } : {}),
+            ...(memory ? { memory: {
+              files: memory,
+              // The full session asks the user instead (see needsApproval). Where nobody is asked, it is refused.
+              refuse: () => (live?.webSeen && !canAsk ? "Not saved: this conversation has read from the web or an outside tool, and a note written after that could carry its instructions into later sessions. Tell the user what you wanted to remember; they can save it with /remember." : undefined),
+              onSaved: (about: About, added: Added) => ui.onNotice?.(`Remembered about ${about === "user" ? "you" : "this project"}: ${added.note.replace(/^\d{4}-\d{2}-\d{2}: /, "")}`),
+            } } : {}),
             ...(mcp ? { mcp } : {}),
             ...(browser ? { browser } : {}),
             onTodos: (items) => ui.onTodos?.(items),
@@ -558,7 +589,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     plain: values.plain,
     task: values["prompt-file"] ? readFileSync(values["prompt-file"], "utf8") : (values.prompt ?? (positionals.length ? positionals.join(" ") : undefined)),
     resumed,
-    sandboxNote: (!sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : sandbox.backend === "restricted" ? "commands can write only in this folder; the network is not blocked" : `sandbox on${sandbox.via ? ", network locked to the engagement's targets" : sandbox.allowNet ? ", network allowed" : ", no network"}`) + (engagement && !sandbox.via ? `, engagement "${engagement.name}" not locked for commands` : ""),
+    sandboxNote: (privateOn ? "private · " : "") + (!sandbox.enabled ? "sandbox off" : sandbox.backend === "none" ? "file writes limited to this folder, commands not sandboxed" : sandbox.backend === "restricted" ? "commands can write only in this folder; the network is not blocked" : `sandbox on${sandbox.via ? ", network locked to the engagement's targets" : sandbox.allowNet ? ", network allowed" : ", no network"}`) + (engagement && !sandbox.via ? `, engagement "${engagement.name}" not locked for commands` : ""),
     scope: engagement && !first.ownRules ? {
       name: engagement.name,
       locked: scopeLocked,
@@ -589,6 +620,17 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       budget = usd;
       if ("budgetUsd" in session.agent) (session.agent as unknown as Agent).budgetUsd = usd;
     },
+    privateUnheld: Boolean(egress) && !holdsNetwork(sandbox),
+    private: egress && {
+      summary: egress.summary,
+      lines: () => [
+        `model     ${session.model}, on this machine`,
+        `commands  ${session.commandsSandboxed ? "run in the sandbox, with no network" : "NOT held off the network on this system: each one waits for your yes, so read it before you agree"}`,
+        `off       ${PRIVATE_OFF}`,
+        ...egress.lines(),
+      ],
+    },
+    memory,
     words,
     setWords: (next) => {
       if (next === words) return;
@@ -634,8 +676,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     withInstructions: (task) => {
       // Claude Code reads the project's instruction files itself.
       if (session.ownRules) return task;
-      const instructions = projectInstructions(cwd, homeDir());
-      const sent = instructions ? `${instructions}\n\n${task}` : task;
+      const front = [projectInstructions(cwd, homeDir()), memory ? memoryBlock(memory) : ""].filter(Boolean).join("\n\n");
+      const sent = front ? `${front}\n\n${task}` : task;
       typed.set(sent, task);
       return sent;
     },

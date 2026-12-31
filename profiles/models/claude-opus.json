@@ -93,6 +93,7 @@
     "todo",
     "task",
     "workers",
+    "remember",
     "skill",
     "tool_search",
     "tool_call"

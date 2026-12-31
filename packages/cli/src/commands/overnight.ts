@@ -232,6 +232,7 @@ export async function overnight(args: string[]): Promise<number> {
       "base-url": { type: "string" },
       "allow-net": { type: "boolean", default: false },
       "no-web": { type: "boolean", default: false },
+      private: { type: "boolean", default: false },
       cwd: { type: "string" },
     },
   });
@@ -277,7 +278,7 @@ export async function overnight(args: string[]): Promise<number> {
       pass: [
         ...flag("model"), ...flag("max-turns"), ...flag("effort"), ...flag("sandbox"), ...flag("approvals"), ...flag("profile"), ...flag("base-url"),
         ...(values.check !== undefined ? ["--check", values.check] : settings.check ? [] : ["--gate"]),
-        ...(values["fail-first"] ? ["--fail-first"] : []), ...(values["allow-net"] ? ["--allow-net"] : []), ...(values["no-web"] ? ["--no-web"] : []),
+        ...(values["fail-first"] ? ["--fail-first"] : []), ...(values["allow-net"] ? ["--allow-net"] : []), ...(values["no-web"] ? ["--no-web"] : []), ...(values.private ? ["--private"] : []),
       ],
     };
     if (!Number.isInteger(options.retries) || options.retries < 0 || options.retries > 10) throw new UsageError("--retries must be a whole number from 0 to 10.");

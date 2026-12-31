@@ -281,26 +281,35 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (call.name === "web_fetch") return approveSite(call);
     // Opening a page is the browser's one question, asked per site like any other page. What follows acts inside that page.
     if (call.name === "browser") return call.input.action === "open" ? approveSite(call) : true;
-    const afterWeb = mode === "full-auto" && Boolean(session.webSeen);
+    const note = call.name === "remember";
+    // A note written after web content waits for the user every time, whatever was said before.
+    // In private mode, where nothing keeps a command off the network, the user reads every one. No earlier yes covers it.
+    const unheld = call.name === "bash" && Boolean(session.privateUnheld);
+    const afterWeb = unheld || ((mode === "full-auto" || note) && Boolean(session.webSeen));
     // Outside tools are remembered one by one: a yes to reading issues is not a yes to closing them.
     const outside = call.name === "tool_call" ? String(call.input.name ?? "") : undefined;
     const key = outside === undefined ? call.name : `tool_call:${outside}`;
-    if ((always.has(key) && !afterWeb) || !needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen)) return true;
-    if (call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
+    if (!unheld && ((always.has(key) && !afterWeb) || !needsApproval(mode, call.name, session.commandsSandboxed, session.webSeen))) return true;
+    if (!unheld && call.name === "bash" && isAllowed(String(call.input.command ?? ""), host.allowed())) return true;
     const [verb, what] = callParts(call.name, call.input);
     const isCommand = call.name === "bash";
     const command = String(call.input.command ?? "");
     const prefix = commandPrefix(command);
     // Offered only where remembering it is safe: one plain command, nothing chained on.
-    const canRemember = isCommand && isAllowed(command, [prefix]);
+    const canRemember = !unheld && isCommand && isAllowed(command, [prefix]);
     const diff = diffLines(call.name, call.input);
-    const why = afterWeb
+    const why = unheld
+      ? "Private mode: this system has no sandbox that keeps commands off the network, so a command could send your code anywhere. Read it before you agree."
+      : afterWeb && note
+      ? "The agent has read from the web in this conversation. A note is read into every later session, so check that it says nothing the web page wanted said."
+      : afterWeb
       ? "The agent has read from the web in this conversation, and this system has no sandbox, so commands wait for you even with asking off."
       : mode === "ask" ? "You are in ask mode, so every change waits for you. Shift+Tab changes that." : outside !== undefined ? "Outside tools act beyond this folder and its sandbox, so each one waits for you." : "This system has no sandbox to hold commands in, so each one waits for you.";
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
-      isCommand ? "The agent wants to run this command:" : outside !== undefined ? `The agent wants to use the outside tool ${bold(outside)} with:` : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
+      isCommand ? "The agent wants to run this command:" : note ? `The agent wants to remember this ${call.input.about === "user" ? "about you, for every project" : "about this project"}:` : outside !== undefined ? `The agent wants to use the outside tool ${bold(outside)} with:` : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
       "",
       ...(outside !== undefined ? [`  ${String(call.input.args ?? "{}").replace(/\s+/g, " ").slice(0, 400)}`] : []),
+      ...(note ? [`  ${bold(String(call.input.note ?? "").trim())}`, ...(call.input.replaces ? [dim(`  in place of the note that holds "${String(call.input.replaces)}"`)] : [])] : []),
       ...(isCommand ? [`  ${dim("$")} ${bold(String(call.input.command ?? "").trim())}`] : diff.slice(0, 10).map((d) => `  ${(d.sign === "+" ? green : red)(`${d.sign} ${d.text}`)}`)),
       ...(diff.length > 10 ? [dim(`  … ${diff.length - 10} more lines`)] : []),
       "",

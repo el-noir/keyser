@@ -22,6 +22,8 @@ export interface HostSession {
   efforts: { levels: string[]; default: string | undefined };
   /** Set after a model change when the chosen level could not be kept, in words for the user. */
   effortNote: string | undefined;
+  /** True in private mode where nothing keeps commands off the network: every command then waits for the user. */
+  privateUnheld?: boolean;
   /** Who the agent writes for. "plain" also explains each command in everyday words before it asks. */
   words?: import("./plainwords.ts").Words;
   /** Changes who the agent writes for, from the next message on. */
@@ -135,6 +137,12 @@ export interface TuiHost {
   scope?: { name: string; locked: boolean; lines: () => string[]; findings: () => string[] };
   /** One line per MCP server: its tool count, or why it could not start. */
   mcpStatus?: () => Promise<string[]>;
+  /** Private mode's rows: where requests went and what was refused. Absent when it is off. */
+  private?: () => string[];
+  /** What is remembered between sessions, as text. Absent where memory is off. */
+  memory?: () => string;
+  /** Saves a note the user typed, about the project or about them. Throws with the reason when it cannot. */
+  remember?: (note: string, user: boolean) => { did: "added" | "replaced" | "known"; note: string };
   /** The skills the agent can load, as "name: description". */
   skills?: () => string[];
   /** The words for a proof check that sent the agent back, and for a reply that was never verified. */

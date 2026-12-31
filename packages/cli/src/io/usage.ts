@@ -35,6 +35,7 @@ Set up:
   keyser login claude-code        Sign in through your own installed Claude Code (experimental)
   keyser login search             Save a key for a web search service (Brave, Tavily, Exa, Firecrawl)
   keyser mcp                      List, add, remove or trust MCP servers that bring the agent more tools
+  keyser memory                   Show what is remembered between sessions; add, forget or clear notes
   keyser skills                   List the skills the agent can load, and where to put one
   keyser logout <provider>        Remove a saved key
   keyser providers                List providers and whether each has a key
@@ -69,6 +70,8 @@ Options:
   --no-gate                   Turn the finish check off for this run. It is on by default: the agent is sent
                               back if it changed files and then proved nothing
   --no-scope                  Ignore this folder's security engagement for this run
+  --private                   Nothing leaves this machine: a local model only, no web, commands kept off the network
+  --no-memory                 Do not read or save notes from earlier sessions in this run
   --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto
   --plain                     Line-by-line session without the full-screen interface
