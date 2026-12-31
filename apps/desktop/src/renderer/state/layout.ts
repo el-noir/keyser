@@ -44,10 +44,15 @@ export function watchLayout() {
     const saved: Saved = { dock, chats: kept.map((c) => ({ session: c.talk.state?.id ?? c.session!, title: c.title })), active: Math.max(0, kept.findIndex((c) => c.key === active)), panes: usePanes.getState().layout };
     localStorage.setItem(key(project.root), JSON.stringify(saved));
   };
+  // Not put off again by every change: while an answer is being written the changes never stop coming.
   const later = () => {
-    clearTimeout(timer);
-    timer = setTimeout(save, 400);
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      save();
+    }, 400);
   };
+  // Closing the window must not lose what changed in its last moments.
+  addEventListener("pagehide", save);
   useApp.subscribe(later);
   useChats.subscribe(later);
   usePanes.subscribe(later);

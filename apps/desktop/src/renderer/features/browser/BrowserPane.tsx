@@ -1,5 +1,5 @@
 // A web page beside the chat, in a process of its own that cannot reach the app.
-import { ArrowClockwise, ArrowLeft, ArrowRight, ArrowSquareOut, X } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowLeft, ArrowRight, ArrowSquareOut, GlobeSimple, WifiSlash, X } from "@phosphor-icons/react";
 import type { WebviewTag } from "electron";
 import { useEffect, useRef, useState } from "react";
 import { usePanes } from "@/state/panes.ts";
@@ -60,17 +60,20 @@ export function BrowserPane({ id, url }: { id: string; url: string }) {
         e.preventDefault();
         go(typed);
       }}>
-        <button type="button" className="icon-button" aria-label="Back" disabled={!now.back} onClick={() => ref.current?.goBack()}><ArrowLeft size={14} /></button>
-        <button type="button" className="icon-button" aria-label="Forward" disabled={!now.forward} onClick={() => ref.current?.goForward()}><ArrowRight size={14} /></button>
-        <button type="button" className="icon-button" aria-label={now.loading ? "Stop loading" : "Load again"} disabled={!first} onClick={() => (now.loading ? ref.current?.stop() : ref.current?.reload())}>{now.loading ? <X size={14} /> : <ArrowClockwise size={14} />}</button>
-        <input aria-label="Address" placeholder="Type an address" autoFocus={!url} value={typed} onChange={(e) => setTyped(e.target.value)} onFocus={(e) => e.target.select()} />
-        <button type="button" className="icon-button" aria-label="Open in your own browser" title="Open in your own browser" disabled={!first} onClick={() => void window.keyser.call("openLink", { url: typed })}><ArrowSquareOut size={14} /></button>
+        <button type="button" className="icon-button" aria-label="Back" data-tip="Back" disabled={!now.back} onClick={() => ref.current?.goBack()}><ArrowLeft size={14} /></button>
+        <button type="button" className="icon-button" aria-label="Forward" data-tip="Forward" disabled={!now.forward} onClick={() => ref.current?.goForward()}><ArrowRight size={14} /></button>
+        <button type="button" className="icon-button" aria-label={now.loading ? "Stop loading" : "Load again"} data-tip={now.loading ? "Stop loading" : "Load again"} disabled={!first} onClick={() => (now.loading ? ref.current?.stop() : ref.current?.reload())}>{now.loading ? <X size={14} /> : <ArrowClockwise size={14} />}</button>
+        <input aria-label="Address" placeholder="Type an address, like localhost:3000" spellCheck={false} autoFocus={!url} value={typed} onChange={(e) => setTyped(e.target.value)} onFocus={(e) => e.target.select()} />
+        <button type="button" className="icon-button" aria-label="Open in your own browser" data-tip="Open in your own browser" disabled={!first} onClick={() => void window.keyser.call("openLink", { url: typed })}><ArrowSquareOut size={14} /></button>
       </form>
-      {failed && <div className="pane-empty"><p>{failed}</p><button className="button" onClick={() => go(typed)}>Try again</button></div>}
+      {now.loading && <div className="loading" />}
+      {failed && <div className="pane-empty"><WifiSlash size={30} weight="light" /><h3>This page did not open</h3><p>{failed}</p><button className="button" onClick={() => go(typed)}>Try again</button></div>}
       {first ? <webview ref={ref as never} className="web-page" src={first} partition="persist:browser" style={failed ? { display: "none" } : { display: "flex" }} /> : (
         <div className="pane-empty">
-          <p>{urls.length ? "Running on this computer:" : "Start your project in a terminal and its address shows up here."}</p>
-          {urls.map((u) => <button key={u} className="button mono" onClick={() => go(u)}>{u.replace("http://", "")}</button>)}
+          <GlobeSimple size={30} weight="light" />
+          <h3>{urls.length ? "Running on this computer" : "See your project running"}</h3>
+          <p>{urls.length ? "Pick one to open it here, beside the chat." : "Start it in a terminal and its address shows up here. Or type an address above."}</p>
+          <div className="servers">{urls.map((u) => <button key={u} className="button mono" onClick={() => go(u)}>{u.replace("http://", "")}</button>)}</div>
         </div>
       )}
     </div>

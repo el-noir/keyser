@@ -17,6 +17,13 @@
   now comes before the folder, what already works on your computer is listed first, the models most people use are
   offered on top, and a model that fails its test message can be tried again or kept. The first task you pick is sent
   for you.
+- Desktop app fixes. Closing the app while Keyser is working, or right after an answer, no longer forgets which
+  chats were open. An answer that is stopped half written, by Stop or by closing, stays in the conversation as far
+  as it got. Work is saved as it goes, so a chat whose program stops can be opened again with "Try again" instead
+  of starting empty. A chat begun in the line-by-line terminal and carried on in the app keeps the messages typed
+  in the terminal. A chat's tab takes its name from the first message at once. Two answers in a row no longer run
+  together. Renaming a file in the tree keeps its tab open, with what was typed in it. A remembered chat that is no
+  longer saved says so in plain words.
 
 ## 0.6.0
 
@@ -24,6 +31,10 @@
   Settings offer both beside the keys; each opens your browser and uses Keyser's own engine, saving to the same
   places the terminal does, so a sign-in made in one serves the other. A Claude plan asks you to paste back the code
   it shows, with a note about Anthropic's terms, as `keyser login claude` does; a ChatGPT plan finishes on its own.
+- The desktop app has one search box (Ctrl+K, or the button in the top bar) that finds a file, an open chat, or
+  something the app can do. Controls say what they are and show their keys when the pointer rests on them, pane tabs
+  show which one is selected, the files show the git branch, and the Changes button counts changed files. Settings
+  are grouped, with switches and a list of keys.
 
 ## 0.5.0
 

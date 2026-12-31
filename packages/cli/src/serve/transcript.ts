@@ -32,6 +32,13 @@ function typedIn(text: string, said: string[] | undefined, title: string): strin
   return text.startsWith("<project-instructions") ? undefined : text;
 }
 
+/**
+ * What the person typed in a conversation that was saved without a record of it. Whoever carries such a conversation on
+ * starts its record with this, or everything said before would count as keyser's own notes and not be shown.
+ */
+export const typedBefore = (messages: Message[], title: string): string[] =>
+  messages.flatMap((m) => (m.role === "user" ? [typedIn(m.text, undefined, title)] : [])).filter((text): text is string => Boolean(text));
+
 export function transcript(messages: Message[], said: string[] | undefined, title: string): Item[] {
   const items: Item[] = [];
   const open = new Map<string, Extract<Item, { kind: "step" }>>();

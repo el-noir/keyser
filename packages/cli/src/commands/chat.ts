@@ -24,6 +24,7 @@ import { receiptMarkdown, receiptRows, receiptText } from "../proof/receipt.ts";
 import { addNote } from "@agent-harness/tools/memory.ts";
 import { memoryText } from "./memory.ts";
 import { writeReplay } from "./proof.ts";
+import { typedBefore } from "../serve/transcript.ts";
 
 const HELP = `Type a message and press Enter. Commands:
   /model <provider>/<model>   Switch model and keep the conversation
@@ -127,11 +128,14 @@ export interface ConversationHost extends TuiHost {
   heard: (text: string) => void;
 }
 
+/** What the person has typed so far in a saved conversation, also where it was saved without a record of that. */
+const recorded = (saved?: Pick<SavedSession, "said" | "messages" | "title">): string[] => (saved ? [...(saved.said ?? typedBefore(saved.messages, saved.title))] : []);
+
 /** Everything an interface can do with a session. The terminal and the desktop app are both built on this. */
 export function hostFor(session: Session, version: string): ConversationHost {
   let id = session.id;
   let title = session.resumed?.title ?? "";
-  let said = [...(session.resumed?.said ?? [])];
+  let said = recorded(session.resumed);
   return {
     id: () => id,
     title: () => title,
@@ -166,7 +170,7 @@ export function hostFor(session: Session, version: string): ConversationHost {
       await session.start({ model: saved.model, messages: saved.messages, checkpointsFor: saved.id });
       id = saved.id;
       title = saved.title;
-      said = [...(saved.said ?? [])];
+      said = recorded(saved);
       return saved.title;
     },
     models: () => usableModels(session.model.split("/")[0]!),
@@ -315,6 +319,8 @@ export async function effort(args: string[]): Promise<number> {
 async function plain(session: Session): Promise<number> {
   const { id, cwd, task, resumed, quiet, err, endLine, withInstructions } = session;
   let title = resumed?.title ?? "";
+  // Kept with the conversation, so an interface that shows it later can tell the person's words from keyser's notes.
+  const said = recorded(resumed);
   err(`keyser · ${session.model}${session.effort ? ` · effort ${session.effort}` : ""} · ${session.sandboxNote}\n${cwd}\n`);
   if (resumed) err(`Continuing "${resumed.title}" (${resumed.messages.filter((m) => m.role === "user").length} messages so far).\n`);
   else err("Type /help for commands.\n");
@@ -322,11 +328,12 @@ async function plain(session: Session): Promise<number> {
   let first = !resumed;
   const send = async (text: string): Promise<boolean> => {
     title ||= titleOf(text);
+    if (!said.includes(text)) said.push(text);
     // The agent is read from the session each time: /model and /effort replace it.
     const result = await session.agent.run(first ? withInstructions(text) : text);
     first = false;
     endLine();
-    saveSession({ id, cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages });
+    saveSession({ id, cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages, said });
     if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
     if (result.error) process.stderr.write(`keyser: ${result.status}: ${result.error}\n`);
     if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);

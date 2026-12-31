@@ -161,6 +161,26 @@ describe("agent loop", () => {
     expect(t.summary()).toMatchObject({ stop: "aborted", turns: 1 });
   });
 
+  test("an answer that is stopped half written stays in the conversation as far as it got", async () => {
+    const abort = new AbortController();
+    const cwd = tmp();
+    const p = profile();
+    const agent = new Agent({
+      provider: {
+        complete: (_, { signal, onText }) => new Promise((_resolve, reject) => {
+          onText?.("The first half");
+          onText?.(" of it. ");
+          signal?.addEventListener("abort", () => reject(new Error("stopped")));
+          setTimeout(() => abort.abort(new Error("stop")), 20);
+        }),
+      },
+      profile: p, model: "test/scripted", system: "SYSTEM", tools: toolsFor(p), cwd, spillDir: join(cwd, ".trace", "outputs"), trace: new FileTrace(join(cwd, ".trace")),
+    });
+    const result = await agent.run("go", abort.signal);
+    expect(result.status).toBe("aborted");
+    expect(agent.messages.at(-1)).toEqual({ role: "assistant", text: "The first half of it.", toolCalls: [] });
+  });
+
   test("a second run continues the same conversation", async () => {
     const t = make([{ text: "first" }, { text: "second" }]);
     await t.agent.run("one");

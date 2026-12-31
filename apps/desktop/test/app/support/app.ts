@@ -22,7 +22,7 @@ export interface Desk {
   settings: (values: Record<string, unknown>) => void;
   providers: (values: Record<string, unknown>) => void;
   /** Opens the app on the project, or with nothing open. */
-  start: (options?: { empty?: boolean }) => Promise<{ app: ElectronApplication; page: Page }>;
+  start: (options?: { empty?: boolean; args?: string[] }) => Promise<{ app: ElectronApplication; page: Page }>;
 }
 
 export const test = base.extend<{ desk: Desk }>({
@@ -53,19 +53,28 @@ export const test = base.extend<{ desk: Desk }>({
         git("add", "-A");
         git("commit", "-q", "-m", "start");
       },
-      start: async ({ empty } = {}) => {
+      start: async ({ empty, args = [] } = {}) => {
         // An installed app starts as a person would start it. The bare Electron on a build machine has no sandbox set up.
-        const app = await _electron.launch({ args: [...(process.getuid?.() === 0 || (process.env.CI && !PACKAGED) ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
+        const app = await _electron.launch({ args: [...args, ...(process.getuid?.() === 0 || (process.env.CI && !PACKAGED) ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
         apps.push(app);
         const page = await app.firstWindow();
+        // An answer can be on the screen a moment before its turn is over. A person who closes the window in that
+        // moment is asked first, so a test that closes it waits for the turn to end, as long as one is ending.
+        const close = app.close.bind(app);
+        app.close = async () => {
+          await page.getByRole("button", { name: "Stop" }).waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          return close();
+        };
         page.on("pageerror", (e) => console.log("page error:", e.message));
         page.on("console", (m) => m.type() === "error" && console.log("console:", m.text()));
         return { app, page };
       },
     });
     for (const app of apps) {
-      // A test may end while a chat is still finishing its turn. Nobody is there to answer "Close this window?".
-      await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0)).catch(() => {});
+      // A test that failed while the agent was working would otherwise wait here, on the question about closing.
+      await app.evaluate(({ dialog }) => {
+        dialog.showMessageBoxSync = (() => 0) as typeof dialog.showMessageBoxSync;
+      }).catch(() => {});
       await app.close().catch(() => {});
     }
     model.stop();
@@ -76,6 +85,8 @@ export const test = base.extend<{ desk: Desk }>({
 export { expect };
 
 export async function say(page: Page, text: string) {
-  await page.getByLabel("Message").fill(text);
-  await page.getByLabel("Message").press("Enter");
+  // By its role: a chat's tab is named after its first message, which may hold the word "message" too.
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.fill(text);
+  await box.press("Enter");
 }

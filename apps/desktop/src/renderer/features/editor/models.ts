@@ -13,6 +13,15 @@ export interface Open {
 }
 
 const open = new Map<string, Open>();
+/** What was typed and not saved in a file that has since been renamed, by its new path. */
+const carried = new Map<string, string>();
+
+/** A file is about to be shown under a new name. Edits that were not saved go with it. */
+export function carryText(from: string, to: string) {
+  const o = open.get(from);
+  if (o && isUnsaved(o)) carried.set(to, o.model.getValue());
+  useFiles.getState().setUnsaved(from, false);
+}
 
 export async function openText(path: string, text: string, stamp: number): Promise<Open> {
   const { monaco, languageOf } = await import("@/lib/monaco.ts");
@@ -22,6 +31,9 @@ export async function openText(path: string, text: string, stamp: number): Promi
   const entry: Open = { model, stamp, saved: model.getAlternativeVersionId() };
   model.onDidChangeContent(() => useFiles.getState().setUnsaved(path, model.getAlternativeVersionId() !== entry.saved));
   open.set(path, entry);
+  const kept = carried.get(path);
+  carried.delete(path);
+  if (kept !== undefined && kept !== text) model.pushEditOperations([], [{ range: model.getFullModelRange(), text: kept }], () => null);
   return entry;
 }
 
