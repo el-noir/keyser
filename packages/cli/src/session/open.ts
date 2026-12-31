@@ -529,7 +529,10 @@ export async function withSession(args: string[], use: (session: Session) => Pro
           ? {
               onStep: async (step: { kind: "run" | "tools"; messages: number; label: string }) => {
                 const text = typed.get(step.label) ?? step.label;
+                const began = Date.now();
                 const taken = await snapshots.takeLater({ kind: step.kind, label: text, ...(step.kind === "run" ? { messages: step.messages } : {}) });
+                // In the trace, so a slow session shows whether recording the folder was part of it.
+                trace.event("record", { kind: step.kind, ms: Date.now() - began, ...(taken ? { point: taken.id } : { failed: true }) });
                 if (taken && step.kind === "run") sentAt.set(taken, text);
               },
             }

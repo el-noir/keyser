@@ -4,7 +4,7 @@
 //   bun scripts/measure-latency.ts                 the whole table, on this machine
 //   bun scripts/measure-latency.ts --trace <dir>   where the time went in a real session (a folder under ~/.keyser/traces)
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, realpathSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { app } from "../tests/support/app.ts";
 import { desk } from "../tests/support/keyser.ts";
@@ -93,6 +93,13 @@ async function session(name: string, flags: string[]): Promise<void> {
   await turn("edit, then run a command", [{ name: "edit", input: { path: "a.txt", old: "two", new: "three" } }, echo(6), "Done."]);
   await a.close();
   mark("close");
+  // The first message again, step by step, from the session's own trace.
+  const traces = join(d.home, "traces");
+  const file = readdirSync(traces).map((name) => join(traces, name, "events.jsonl")).find((path) => existsSync(path));
+  const events = file ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>) : [];
+  const from = events.findIndex((e) => e.type === "user");
+  const to = events.findIndex((e) => e.type === "end");
+  if (from >= 0) console.log(`    first message in the trace: ${events.slice(from, to + 1).map((e) => `${e.type}${e.ms === undefined ? "" : ` (${e.ms} ms)`} at ${Date.parse(e.t) - Date.parse(events[from]!.t)}`).join(", ")}`);
   d.close();
 }
 
