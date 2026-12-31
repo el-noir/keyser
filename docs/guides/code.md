@@ -83,6 +83,8 @@ and runs commands. Up to four run side by side.
   in the project, in different lines, is combined. A file that changed in the same lines in both places is a
   clash: the project's file is left as it is, the worker's version is saved beside the session's records, and the
   agent is told where, to merge the two itself.
+- **Links are never followed.** A path that is a link, or goes through one, is left alone and the agent is told,
+  since bringing work back happens outside the sandbox and a link can point anywhere on the machine.
 - **A worker that did not finish brings nothing back.** Its copy is kept and the agent is told where.
 - **A worker cannot ask you anything.** A step your permission setting would ask about is refused. Edits are made
   freely, since they stay in the copy until the work comes back; commands run where the sandbox holds them. Where

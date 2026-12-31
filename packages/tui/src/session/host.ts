@@ -22,6 +22,10 @@ export interface HostSession {
   efforts: { levels: string[]; default: string | undefined };
   /** Set after a model change when the chosen level could not be kept, in words for the user. */
   effortNote: string | undefined;
+  /** Who the agent writes for. "plain" also explains each command in everyday words before it asks. */
+  words?: import("./plainwords.ts").Words;
+  /** Changes who the agent writes for, from the next message on. */
+  setWords?: (words: import("./plainwords.ts").Words) => void;
   /** True once a web search or page has entered the conversation. */
   webSeen?: boolean;
   /** The interface puts its own display and approval hooks here. */

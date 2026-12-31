@@ -667,3 +667,34 @@ test("a named theme brings its own colours where the terminal shows full colour,
   expect(setTheme(undefined, {})).toBe("terminal");
   expect(theme()).toBe("terminal");
 });
+
+test("with plain words on, a question about a command explains it in everyday words; /words switches it", async () => {
+  const t = fakeTerminal();
+  const host = fakeHost();
+  const told: string[] = [];
+  host.session.words = "technical";
+  host.session.setWords = (words) => { host.session.words = words; told.push(words); };
+  const done = runTui(host, t.terminal);
+  await settle();
+  const approve = host.session.ui.approve!;
+  const call = { id: "1", name: "bash", input: { command: "rm -rf build && npm test" } };
+  const before = approve(call);
+  await settle();
+  expect(t.drawn()).not.toContain("In plain words");
+  t.type("n");
+  expect(await before).toBe("");
+  for (const ch of "/words plain\r") t.type(ch);
+  await settle();
+  expect(told).toEqual(["plain"]);
+  expect(t.drawn()).toContain("Plain words from here on");
+  const after = approve(call);
+  await settle();
+  expect(t.drawn()).toContain("In plain words");
+  expect(t.drawn()).toContain("1. Deletes folders and everything inside them.");
+  expect(t.drawn()).toContain("2. Runs the project's tests");
+  expect(t.drawn()).toContain("Careful: Deleted files do not go to the recycle bin.");
+  t.type("y");
+  expect(await after).toBe(true);
+  for (const ch of "/quit\r") t.type(ch);
+  expect(await done).toBe(0);
+});

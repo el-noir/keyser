@@ -33,7 +33,7 @@ export function run(args: string[]): Promise<number> {
     if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
     // What changed and what shows it works, from the run's own trace. Saved beside it as receipt.json and receipt.md.
     const receipt = session.receipt();
-    if (receipt) err(`${receiptText(receipt)}\n`);
+    if (receipt) err(`${receiptText(receipt, session.words === "plain")}\n`);
     const s = result.summary;
     err(`[${s.stop}] ${s.turns} turns, ${s.input_tokens} in / ${s.output_tokens} out, ${s.cost_usd === null ? "cost unknown" : `$${s.cost_usd.toFixed(4)}`}, ${(s.duration_ms / 1000).toFixed(1)}s. Trace: ${traceDir}\n`);
     // The streamed reply went to stderr; stdout carries only the final reply, for scripts.

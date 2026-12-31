@@ -12,8 +12,6 @@ security testing confirms a finding only by re-running the proof itself. New fea
 
 ## Next
 
-- **Plain-language mode.** Explanations in everyday words for people who do not write code, with the same proof
-  underneath.
 - **Memory.** What Keyser learned about a project and how you like things done, kept between sessions in files
   you can read and edit.
 - **Private mode.** For code that must not leave your machine: local models only, the web off, and a check that

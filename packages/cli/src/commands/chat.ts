@@ -29,6 +29,7 @@ const HELP = `Type a message and press Enter. Commands:
   /status                     Show the model, effort and safety in use
   /fix <what is wrong>        Fix a bug test-first: a test must fail before the change and pass after
   /undo, /redo                Put the folder back to before the agent's last step, or bring it back
+  /words plain|technical      Everyday words for people who do not write code, or technical words
   /replay [file]              Save this session as one web page that plays it back
   /help                       Show this
   /exit                       Leave. The session is saved, and \`keyser -c\` continues it
@@ -77,6 +78,7 @@ function settingRows(session: Session): SettingRow[] {
     { key: "sandbox", label: "Sandbox", value: saved.sandbox ?? "auto", choices: [{ value: "auto", description: "confine commands where this system can" }, { value: "on", description: "refuse to run without a sandbox" }, { value: "off", description: "run commands unconfined" }], nextSession: true },
     { key: "animations", label: "Animations", value: saved.animations ?? "on", choices: onOff("the interface moves: spinner, light on the working line", "everything stays still"), nextSession: true },
     { key: "turns", label: "Turn limit", value: saved.turns ?? "off here, 1000 for unattended runs", choices: [{ value: "off", description: "no limit: one message runs until it is done or stuck" }, { value: "200", description: "stop a message after 200 model calls" }, { value: "500", description: "stop after 500" }, { value: "1000", description: "stop after 1000" }], nextSession: true },
+    { key: "words", label: "Words", value: session.words, choices: [{ value: "technical", description: "short and exact, for people who write code" }, { value: "plain", description: "everyday words, each command explained before you say yes" }] },
     { key: "theme", label: "Theme", value: saved.theme ?? "terminal", choices: THEMES },
     { key: "diff", label: "Code changes", value: saved.diff ?? "auto", choices: [{ value: "auto", description: "old beside new when the window is wide enough" }, { value: "split", description: "always old beside new" }, { value: "inline", description: "always old above new" }] },
     { key: "panel", label: "Task panel", value: saved.panel ?? "auto", choices: [{ value: "auto", description: "files, plan and proof while the agent works, once there is something to show" }, { value: "on", description: "always while the agent works" }, { value: "off", description: "only the proof line" }] },
@@ -183,7 +185,7 @@ function full(session: Session, version: string): Promise<number> {
     failFirst: session.failFirst,
     receipt: () => {
       const receipt = session.receipt();
-      return receipt && { proved: receipt.result !== "unverified", testFirst: receipt.result === "fail-first", rows: receiptRows(receipt), markdown: receiptMarkdown(receipt) };
+      return receipt && { proved: receipt.result !== "unverified", testFirst: receipt.result === "fail-first", rows: receiptRows(receipt, session.words === "plain"), markdown: receiptMarkdown(receipt) };
     },
     replay: (path) => writeReplay(session.traceDir, resolve(session.cwd, path || `replay-${id.slice(0, 15)}.html`)),
     saveMode: (mode) => saveUserSetting("approvals", mode),
@@ -286,7 +288,7 @@ async function plain(session: Session): Promise<number> {
     if (result.error) process.stderr.write(`keyser: ${result.status}: ${result.error}\n`);
     if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
     const receipt = session.receipt();
-    if (receipt) err(`\n${receiptText(receipt)}\n`);
+    if (receipt) err(`\n${receiptText(receipt, session.words === "plain")}\n`);
     return result.status !== "aborted";
   };
   const say = (text: string) => process.stderr.write(text + "\n");
@@ -318,6 +320,10 @@ async function plain(session: Session): Promise<number> {
         } finally {
           session.failFirst(false);
         }
+      } else if (name === "/words") {
+        if (arg !== "plain" && arg !== "technical") return say(`Words are ${session.words}. To change: /words plain, or /words technical`);
+        session.setWords(arg);
+        say(arg === "plain" ? "Plain words from here on, for this session." : "Technical words from here on, for this session.");
       } else if (name === "/replay") {
         say(`Saved the replay to ${writeReplay(session.traceDir, resolve(cwd, arg || `replay-${id.slice(0, 15)}.html`))}`);
       } else say(`Unknown command ${name}. Type /help.`);
