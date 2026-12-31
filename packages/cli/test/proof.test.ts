@@ -108,7 +108,8 @@ test("undo steps back through what commands changed, redo returns it, and rewind
   const back = rewindTo(store, agent, rewindPoints(store)[0]!.id);
   expect(back).toMatchObject({ conversation: true, empty: true, lines: ["restored a.txt"] });
   expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("v1");
-});
+  // A dozen git calls. On a busy Windows runner they can take longer than the default five seconds.
+}, 30_000);
 
 test("the receipt in plain words says the same thing without the jargon, and never more than was shown", () => {
   const proved = receiptText(buildReceipt(fixRun())!, true);
