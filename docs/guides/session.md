@@ -92,8 +92,9 @@ When the agent stops after changing something, the command runs. If it fails, it
 keeps working, up to three times. The session shows a line each time that happens. If the check still fails at the end,
 the reply carries an "Unverified" warning.
 
-`--gate` turns on a lighter rule with no command: the agent is sent back once if it changed files and then ran nothing,
-or if its last command failed. `--no-gate` turns the check off for one run. It is off unless you set it.
+Without a command, a lighter rule is on by default: the agent is sent back once if it changed files and then ran
+nothing, or if its last command failed. `--no-gate` turns the check off for one run, and `keyser config set gate off`
+turns it off until you set it back to `on`.
 
 ## Long sessions
 

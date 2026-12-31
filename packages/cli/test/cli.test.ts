@@ -53,7 +53,7 @@ test("keyser run fixes a bug end to end and leaves the trace the rig reads", asy
   const toolResults = (server.bodies[3]!.messages as { role: string; content: string }[]).filter((m) => m.role === "tool").map((m) => m.content);
   expect(toolResults).toEqual(["def pages(n, size):\n    return n // size", "Edited paginate.py: 1 replacement, first at line 2.", "ok"]);
   const events = readFileSync(join(traceDir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).type);
-  expect(events).toEqual(["session", "user", "model", "tool", "model", "tool", "model", "tool", "model", "end"]);
+  expect(events).toEqual(["session", "user", "model", "tool", "model", "tool", "model", "tool", "model", "gate", "end"]);
 }, 30_000);
 
 test("the turn limit is a normal stop: exit 0 with stop max_turns", async () => {

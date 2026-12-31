@@ -111,6 +111,8 @@ export interface Session {
   commandsSandboxed: boolean;
   /** The command that must pass before the agent may call its work done, when one is set. */
   check: string | undefined;
+  /** Whether the finish check runs in this session. */
+  gateOn: boolean;
   approvals: ApprovalMode;
   /** The effort level in force, or undefined when the model takes none. */
   effort: string | undefined;
@@ -216,9 +218,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   if (!["auto", "on", "off"].includes(sandboxMode)) throw new UsageError("--sandbox must be auto, on or off.");
   const approvals = (values.approvals ?? settings.values.approvals ?? "auto-edit") as ApprovalMode;
   if (!["ask", "auto-edit", "full-auto"].includes(approvals)) throw new UsageError("--approvals must be ask, auto-edit or full-auto.");
-  // The proof check is opt-in: a check command, from the flag or the user's own settings, or --gate for the built-in rule.
+  // The proof check is on unless it is turned off: a check command when one is set, otherwise the built-in rule.
   const check = values.check ?? settings.values.check;
-  const gateOn = !values["no-gate"] && (Boolean(check) || values.gate);
+  const gateOn = !values["no-gate"] && (Boolean(values.check) || values.gate || settings.values.gate !== "off");
   const web = !values["no-web"] && settings.values.web !== "off";
   // The model gets a way to ask the user only where the full interface will be there to show the question.
   const canAsk = Boolean(opts.interactive) && !values.plain && !values.quiet && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
@@ -560,6 +562,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     } : undefined,
     commandsSandboxed: holdsNetwork(sandbox),
     check: gateOn ? check : undefined,
+    gateOn,
     approvals,
     effort: first.effort,
     efforts: first.efforts,
