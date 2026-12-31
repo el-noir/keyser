@@ -10,6 +10,7 @@ import { jobTool, type JobManager } from "@agent-harness/tools/jobs.ts";
 import type { LspHub } from "@agent-harness/lsp/client.ts";
 import { lspTool, withProblems } from "@agent-harness/lsp/tool.ts";
 import { taskTool, type HelperRunner } from "@agent-harness/tools/task.ts";
+import { workersTool, type WorkerRunner } from "@agent-harness/tools/workers.ts";
 import { mcpTools, type McpHub } from "@agent-harness/mcp/hub.ts";
 import { skillTool, type Skill } from "@agent-harness/tools/skills.ts";
 import { todoTool, type TodoItem } from "@agent-harness/tools/todo.ts";
@@ -71,6 +72,8 @@ export interface SessionToolOptions {
   lsp?: LspHub;
   /** Runs a helper agent. Absent inside a helper, so helpers cannot start helpers. */
   helper?: HelperRunner;
+  /** Runs worker agents in copies of the project. Absent inside a worker, and where the work could not be brought back safely. */
+  workers?: WorkerRunner;
 }
 
 export function sessionTools(opts: SessionToolOptions): Record<string, Tool | undefined> {
@@ -81,6 +84,7 @@ export function sessionTools(opts: SessionToolOptions): Record<string, Tool | un
   }
   if (opts.ask) registry.ask = askTool(opts.ask);
   if (opts.helper) registry.task = taskTool(opts.helper);
+  if (opts.workers) registry.workers = workersTool(opts.workers);
   // Offered only where a language server is installed. Edits then come back with the errors they left behind.
   if (opts.lsp?.available().length) {
     registry.lsp = lspTool(opts.lsp);

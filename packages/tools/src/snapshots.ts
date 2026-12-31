@@ -124,6 +124,12 @@ export class SnapshotStore {
     return [...changes.values()];
   }
 
+  /** One file as it was at a recorded state, or undefined if it did not exist then. */
+  fileAt(at: Snapshot, path: string): Buffer | undefined {
+    const r = spawnSync("git", ["--git-dir", this.gitDir, "cat-file", "blob", `${at.commit}:${path}`], { timeout: LATER_MS, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    return r.status === 0 ? r.stdout : undefined;
+  }
+
   /**
    * Puts the folder back to a recorded state. The state it had just before is recorded first, so the restore can
    * itself be reversed. Points newer than `to` are dropped. Returns what changed on disk.
