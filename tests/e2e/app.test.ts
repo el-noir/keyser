@@ -17,6 +17,8 @@ beforeEach(() => {
 afterEach(() => d.close());
 const SLOW = 40_000;
 const args = () => ["chat", "--cwd", folder, "--model", "lab/small", "--sandbox", "off", "--no-gate"];
+/** What a refused call said. Bun's own `rejects` stops reading the program's output on Windows while it waits. */
+const refusal = (call: Promise<unknown>) => call.then(() => "It was not refused.", (e: Error) => e.message);
 const text = (name: string) => readFileSync(join(d.project, name), "utf8");
 
 test("a change is asked about, made, shown with its receipt, and taken back", async () => {
@@ -32,7 +34,7 @@ test("a change is asked about, made, shown with its receipt, and taken back", as
   expect(ask).toMatchObject({ kind: "change", body: "price.js", canStopAsking: true });
   expect(ask.diff).toEqual([{ sign: "-", text: "=> p;" }, { sign: "+", text: "=> p * q;" }]);
   expect(text("price.js")).toContain("=> p;");
-  await expect(a.call("undo")).rejects.toThrow("Stop the agent first");
+  expect(await refusal(a.call("undo"))).toContain("Stop the agent first");
   await a.call("answer", { id: ask.id, answer: { choice: "yes" } });
   expect((await a.next("idle")).status).toBe("done");
   expect(text("price.js")).toContain("p * q");
@@ -77,7 +79,7 @@ test("a command waits for a yes, an answer that was not offered is a no, and sto
   await a.call("stop");
   expect((await a.next("asked")).id).toBe(second.id);
   expect((await a.next("idle")).status).toBe("aborted");
-  await expect(a.call("answer", { id: second.id, answer: { choice: "yes" } })).rejects.toThrow("no longer open");
+  expect(await refusal(a.call("answer", { id: second.id, answer: { choice: "yes" } }))).toContain("no longer open");
   await a.close();
 }, SLOW);
 
@@ -108,13 +110,13 @@ test("the account side lists providers, refuses a bad key and saves a tested mod
   const before = await a.call<{ model?: string; providers: ProviderRow[] }>("state");
   expect(before.model).toBeUndefined();
   expect(before.providers.find((p) => p.id === "locked")).toMatchObject({ ready: false, signIn: "key" });
-  await expect(a.call("saveKey", { provider: "locked", key: "wrong" })).rejects.toThrow("bad key");
+  expect(await refusal(a.call("saveKey", { provider: "locked", key: "wrong" }))).toContain("bad key");
   await a.call("saveKey", { provider: "locked", key: "good-key" });
-  await expect(a.call("saveKey", { provider: "locked", key: "wrong" })).rejects.toThrow("bad key");
+  expect(await refusal(a.call("saveKey", { provider: "locked", key: "wrong" }))).toContain("bad key");
   expect(await a.call<string[]>("models", { provider: "locked" })).toEqual(["m1"]);
   await a.call("useModel", { model: "lab/small" });
   expect((await a.call<{ model?: string }>("state")).model).toBe("lab/small");
-  await expect(a.call("nonsense")).rejects.toThrow("does not know");
+  expect(await refusal(a.call("nonsense"))).toContain("does not know");
   await a.close();
   guard.stop(true);
 }, SLOW);
