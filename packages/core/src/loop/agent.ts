@@ -276,10 +276,17 @@ export class Agent {
 
         const callStarted = Date.now();
         let response: ModelResponse;
-        const ask = () => opts.provider.complete(
-          { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
-          { signal: opts.signal, onText: opts.onText },
-        );
+        let heard = "";
+        const ask = () => {
+          heard = "";
+          return opts.provider.complete(
+            { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
+            { signal: opts.signal, onText: (text) => {
+              heard += text;
+              opts.onText?.(text);
+            } },
+          );
+        };
         try {
           response = await ask().catch(async (err) => {
             // Refused as too long, where the size was not known or was guessed too high: summarise and ask once more.
@@ -287,8 +294,10 @@ export class Agent {
             return ask();
           });
         } catch (err) {
-          if (opts.signal?.aborted) return end("aborted");
-          throw err;
+          if (!opts.signal?.aborted) throw err;
+          // The answer that was being written when the run was stopped stays in the conversation, as far as it got.
+          if (heard.trim()) this.messages.push({ role: "assistant", text: heard.trimEnd(), toolCalls: [] });
+          return end("aborted");
         }
         this.turns++;
         turnsThisRun++;

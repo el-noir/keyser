@@ -67,7 +67,8 @@ export const useChats = create<ChatsState>((set, get) => {
       set({ chats: {}, order: [], active: "", past: [] });
     },
     retry: () => {
-      for (const [key, chat] of Object.entries(get().chats)) if (chat.talk.status === "failed") change(key, (c) => ({ ...c, engine: null, talk: emptyTalk() }));
+      // A conversation that was under way when its program stopped is opened again from where it was last saved.
+      for (const [key, chat] of Object.entries(get().chats)) if (chat.talk.status === "failed") change(key, (c) => ({ ...c, engine: null, talk: emptyTalk(), ...(c.talk.state && c.talk.turns.length ? { session: c.talk.state.id } : {}) }));
       void wake(get().active);
     },
     open: (session, title = "New chat") => {

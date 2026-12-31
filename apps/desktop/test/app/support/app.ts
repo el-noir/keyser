@@ -63,7 +63,13 @@ export const test = base.extend<{ desk: Desk }>({
         return { app, page };
       },
     });
-    for (const app of apps) await app.close().catch(() => {});
+    for (const app of apps) {
+      // A test that failed while the agent was working would otherwise wait here, on the question about closing.
+      await app.evaluate(({ dialog }) => {
+        dialog.showMessageBoxSync = (() => 0) as typeof dialog.showMessageBoxSync;
+      }).catch(() => {});
+      await app.close().catch(() => {});
+    }
     model.stop();
     rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   },
@@ -72,6 +78,8 @@ export const test = base.extend<{ desk: Desk }>({
 export { expect };
 
 export async function say(page: Page, text: string) {
-  await page.getByLabel("Message").fill(text);
-  await page.getByLabel("Message").press("Enter");
+  // By its role: a chat's tab is named after its first message, which may hold the word "message" too.
+  const box = page.getByRole("textbox", { name: "Message" });
+  await box.fill(text);
+  await box.press("Enter");
 }
