@@ -82,3 +82,25 @@ test("work can be stopped, and chats are there again after a restart", async ({ 
   await say(page, "are you there?");
   await expect(page.getByText("Still here.")).toBeVisible();
 });
+
+test("an answer shows its code and files, and a file added to a message can be taken out again", async ({ desk }) => {
+  desk.file("src/cart.ts", CART);
+  desk.commit();
+  desk.model.will({ tool: { name: "bash", input: { command: "printf '\\033[31mred\\033[0m words'" } } }, { say: "Look at `src/cart.ts`:\n\n```ts\nconst total = 1;\n```" });
+  const { page } = await desk.start();
+  const chat = page.getByRole("main", { name: "Chat" });
+  const box = page.getByLabel("Message");
+  await box.fill("why is it wrong @src/cart.ts ");
+  await expect(chat.getByRole("list", { name: "Files added" })).toContainText("cart.ts");
+  await chat.getByRole("button", { name: "Remove cart.ts" }).click();
+  await expect(box).toHaveValue("why is it wrong ");
+  await box.press("Enter");
+  await page.getByRole("group", { name: "Run this command?" }).getByRole("button", { name: /Run it/ }).click();
+  await expect(chat.locator(".code-block")).toContainText("TypeScript");
+  await expect(chat.getByText(/^Worked for /)).toBeVisible();
+
+  await chat.locator(".step", { hasText: "Run" }).click();
+  await expect(chat.locator(".output")).toHaveText(/^red words/);
+  await chat.getByRole("link", { name: "src/cart.ts" }).last().click();
+  await expect(page.getByRole("tab", { name: /cart\.ts/ })).toBeVisible();
+});

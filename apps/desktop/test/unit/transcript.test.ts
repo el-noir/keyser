@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ChatEvent, Step } from "../../../../packages/protocol/src/messages.ts";
-import { apply, emptyTalk, rows, split, type Talk } from "../../src/renderer/state/transcript.ts";
+import { apply, emptyTalk, rows, split, summary, type Talk } from "../../src/renderer/state/transcript.ts";
 
 const play = (events: ChatEvent[], from: Talk = emptyTalk()) => events.reduce((talk, e) => apply(talk, e, 10_000), from);
 const step = (n: number, more: Partial<Step> = {}): Step => ({ n, tool: "read", verb: "Read", what: `f${n}`, state: "running", ...more });
@@ -40,4 +40,11 @@ test("the answer is what follows the last step", () => {
 test("files read one after the other share a line", () => {
   const found = rows([step(1), step(2), step(3, { tool: "edit", verb: "Edit" }), step(4), step(5, { state: "failed" })]);
   expect(found.map((r) => r.steps.map((s) => s.n))).toEqual([[1, 2], [3], [4], [5]]);
+});
+
+test("a run of steps is summed up in a few words", () => {
+  const steps = [step(1, { path: "a.ts", state: "ok" }), step(2, { path: "a.ts", state: "ok" }), step(3, { path: "b.ts", state: "ok" }), step(4, { tool: "edit", path: "a.ts", state: "ok" }), step(5, { tool: "bash", state: "failed" }), step(6, { tool: "web_fetch", state: "ok" })];
+  expect(summary(steps)).toBe("read 2 files, changed 1, ran 1 command, 1 other step");
+  expect(summary([step(1, { tool: "write", path: "a.ts" })])).toBe("changed 1 file");
+  expect(summary([])).toBe("");
 });
