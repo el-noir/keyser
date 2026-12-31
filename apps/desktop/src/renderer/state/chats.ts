@@ -128,7 +128,10 @@ export function ask<K extends keyof ChatMethods>(chat: Chat, method: K, params?:
 export const answer = (chat: Chat, id: number, reply: AskAnswer) => attempt(ask(chat, "answer", { id, answer: reply }));
 
 /** Sends what was typed. With a question open, the words answer it instead. */
-export async function send(chat: Chat, text: string): Promise<void> {
+export async function send(given: Chat, text: string): Promise<void> {
+  // The chat as it is now, not as it was when the screen was last drawn: it may have finished opening since, and putting
+  // the older one back would leave it waiting for a start that has already happened.
+  const chat = useChats.getState().chats[given.key] ?? given;
   if (chat.talk.status === "opening") return useChats.setState((s) => ({ chats: { ...s.chats, [chat.key]: { ...chat, draft: "", early: chat.early ? `${chat.early}\n${text}` : text } } }));
   const open = chat.talk.asks[0];
   const sent = open ? ask(chat, "answer", { id: open.id, answer: { choice: open.kind === "question" ? "option" : "instead", text } }) : ask(chat, "send", { text });

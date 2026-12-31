@@ -61,7 +61,10 @@ test("several chats work at the same time without mixing", async ({ desk }) => {
   }
   for (const name of ["alpha", "beta", "gamma"]) {
     await page.getByRole("tab", { name: new RegExp(`make ${name}`) }).click();
-    await expect(chat.getByText(`Made ${name} for you.`)).toBeVisible();
+    // When chats working side by side go wrong, what the chat shows instead says how.
+    await expect(chat.getByText(`Made ${name} for you.`)).toBeVisible().catch(async (e: Error) => {
+      throw new Error(`${e.message}\nThe chat shows: ${await chat.innerText()}\nThe model was asked ${desk.model.asked().length} times.`);
+    });
     for (const other of ["alpha", "beta", "gamma"]) if (other !== name) await expect(chat.getByText(`Made ${other} for you.`)).toHaveCount(0);
     expect(desk.read(`${name}.txt`)).toBe(`${name}\n`);
   }
