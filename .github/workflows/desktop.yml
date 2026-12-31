@@ -50,13 +50,23 @@ jobs:
           # The Mac signature uses no secret, so pull requests make the same app that a release does.
           CSC_FOR_PULL_REQUEST: "true"
           GH_TOKEN: ${{ github.token }}
-      - name: Install it on Windows, beside the terminal version
+      - name: Install it on Windows, with the keyser command for terminals
         if: runner.os == 'Windows'
         run: |
           mkdir -p "$LOCALAPPDATA/Programs/keyser"
           echo terminal > "$LOCALAPPDATA/Programs/keyser/keyser.exe"
           MSYS_NO_PATHCONV=1 ./dist/keyser-desktop-windows-x64.exe /S
           test "$(cat "$LOCALAPPDATA/Programs/keyser/keyser.exe")" = terminal
+          # With no terminal version there, the installer puts the keyser command in place and on the PATH,
+          # and removing the app takes away what it put.
+          rm "$LOCALAPPDATA/Programs/keyser/keyser.exe"
+          MSYS_NO_PATHCONV=1 ./dist/keyser-desktop-windows-x64.exe /S
+          "$LOCALAPPDATA/Programs/keyser/keyser.exe" --version | grep "^keyser "
+          powershell -NoProfile -Command '[Environment]::GetEnvironmentVariable("Path", "User")' | grep -i 'Programs\\keyser'
+          MSYS_NO_PATHCONV=1 "$LOCALAPPDATA/Programs/keyser-desktop/Uninstall Keyser.exe" /S "_?=$(cygpath -w "$LOCALAPPDATA/Programs/keyser-desktop")"
+          test ! -e "$LOCALAPPDATA/Programs/keyser/keyser.exe"
+          MSYS_NO_PATHCONV=1 ./dist/keyser-desktop-windows-x64.exe /S
+          "$LOCALAPPDATA/Programs/keyser/keyser.exe" --version | grep "^keyser "
           echo "KEYSER_APP_PROGRAM=$LOCALAPPDATA\\Programs\\keyser-desktop\\Keyser.exe" >> "$GITHUB_ENV"
       - name: Install it on a Mac
         if: runner.os == 'macOS'

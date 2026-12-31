@@ -6,9 +6,9 @@ import { account, refreshAccount, useApp } from "@/state/app.ts";
 import { KeyStep } from "./KeyStep.tsx";
 import { ModelStep, type Chosen } from "./ModelStep.tsx";
 import { Providers } from "./Providers.tsx";
-import { SignInStep } from "./SignInStep.tsx";
+import { FoundStep, SignInStep } from "./SignInStep.tsx";
 
-type Step = { at: "provider" } | { at: "key"; provider: ProviderRow } | { at: "browser"; provider: ProviderRow } | { at: "model"; provider: ProviderRow };
+type Step = { at: "provider" } | { at: "key"; provider: ProviderRow } | { at: "found"; provider: ProviderRow } | { at: "browser"; provider: ProviderRow } | { at: "model"; provider: ProviderRow };
 
 export interface Connected extends Chosen {
   provider: ProviderRow;
@@ -46,6 +46,8 @@ export function Connect({ intro, onDone, onCancel }: { intro: ReactNode; onDone:
     go({ at: "provider" });
   };
   const pick = (provider: ProviderRow) => {
+    // A sign-in that another program made is never used without saying so.
+    if (provider.ready && provider.borrowedFrom) return go({ at: "found", provider });
     if (provider.ready) return go({ at: "model", provider });
     if (provider.signIn === "key") return go({ at: "key", provider });
     if (provider.signIn === "browser") return startSignIn(provider);
@@ -72,6 +74,7 @@ export function Connect({ intro, onDone, onCancel }: { intro: ReactNode; onDone:
         </>
       )}
       {step.at === "key" && <KeyStep provider={step.provider} trouble={trouble} onBack={() => go({ at: "provider" })} onSave={(key) => run(account("saveKey", { provider: step.provider.id, key }), () => void toModel(step.provider))} />}
+      {step.at === "found" && <FoundStep provider={step.provider} onContinue={() => go({ at: "model", provider: step.provider })} onOther={() => startSignIn(step.provider)} onBack={() => go({ at: "provider" })} />}
       {step.at === "browser" && <SignInStep provider={step.provider} onBack={leaveSignIn} onCode={(code) => run(account("submitCode", { code }), () => void toModel(step.provider))} />}
       {step.at === "model" && <ModelStep provider={step.provider} onBack={() => go({ at: "provider" })} onDone={(chosen) => onDone({ ...chosen, provider: step.provider })} {...(step.provider.signIn === "key" ? { onChangeKey: () => go({ at: "key", provider: step.provider }) } : {})} />}
       {trouble && step.at !== "key" && <div className="trouble" role="alert">{trouble}</div>}

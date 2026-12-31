@@ -104,3 +104,30 @@ cd apps/desktop && bun install
 node node_modules/electron/install.js
 bun run dist        # the installer is written to apps/desktop/dist/
 ```
+
+## A sign-in found in Claude Code
+
+If Claude Code is installed and signed in on the computer, Keyser can use that sign-in for the Claude plan, so nothing
+opens in your browser. The app says so when you choose the Claude plan, and offers **Sign in with a different account**,
+which opens the browser. Your own sign-in is then used instead; signing out of it in Settings goes back to the one that
+was found. Keyser never changes or removes Claude Code's own sign-in.
+
+## The keyser command in your terminal
+
+One download gives you both. The Windows installer also puts the `keyser` command in
+`%LOCALAPPDATA%\Programs\keyser` and on your PATH, the same place the terminal installer uses, and removing the app
+takes away what it added. On a Mac and on Linux the app puts it in `~/.local/bin` the first time it starts. If a
+`keyser` is already there and is the same version or newer, it is left alone. Settings shows where the command is, the
+line to add when your shell does not look in that folder, and a button to remove it.
+
+## Updates
+
+When a newer version is out, an **Update** button appears at the side, above Settings, and in Settings under
+"Updates and the terminal". Keyser downloads the new version, checks it against the release's checksums and then:
+
+- on Windows, runs the new installer, which also updates the `keyser` command and opens the app again;
+- on Linux, replaces the AppImage and starts it again;
+- on a Mac, opens the downloaded disk image for you to drag onto Applications, because the app is not signed.
+
+Keyser looks for a new version once a day. It does not look in private mode. In the terminal, `keyser update` does the
+same for the terminal version, and a session says in one line when a newer version is out.

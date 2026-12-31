@@ -9,6 +9,8 @@ import { mcp, skills } from "./commands/mcp.ts";
 import { overnight } from "./commands/overnight.ts";
 import { memory } from "./commands/memory.ts";
 import { run } from "./commands/run.ts";
+import { appCommand, update } from "./commands/update.ts";
+import { updateNotice } from "./update/release.ts";
 import { best } from "./commands/best.ts";
 import { receipt, replay } from "./commands/proof.ts";
 import { evidence, findings, report, scope } from "./commands/scope.ts";
@@ -22,7 +24,7 @@ import { interactive } from "./io/input.ts";
 import { USAGE, UsageError } from "./io/usage.ts";
 import pkg from "../package.json" with { type: "json" };
 
-const COMMANDS = ["fix", "best", "overnight", "receipt", "replay", "scope", "findings", "report", "evidence", "providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "help", "version"];
+const COMMANDS = ["fix", "best", "overnight", "receipt", "replay", "scope", "findings", "report", "evidence", "providers", "login", "logout", "run", "chat", "setup", "models", "model", "doctor", "config", "init", "mcp", "skills", "update", "help", "version"];
 
 /** How many single-letter changes turn one word into the other. */
 export function distance(a: string, b: string): number {
@@ -118,6 +120,10 @@ async function main(argv: string[]): Promise<number> {
       return memory(rest);
     case "overnight":
       return overnight(rest);
+    case "update":
+      return update(rest, pkg.version);
+    case "app-command":
+      return appCommand(rest, pkg.version);
   }
   // For apps such as the desktop one, which speak JSON lines (packages/protocol). Not in the help: nobody types it.
   if (command === "serve" && rest[0] === "account") return serveAccount(pkg.version);
@@ -135,6 +141,9 @@ async function main(argv: string[]): Promise<number> {
     // The task picked at the end of setup becomes the first message, unless words were already given.
     if (first.firstTask && !argv.some((arg) => !arg.startsWith("-"))) return chat([...argv, first.firstTask], pkg.version);
   }
+  // Asked for private, nothing is sent out, not even to look for a newer version.
+  const newer = interactive() && !argv.includes("--private") ? updateNotice(pkg.version) : undefined;
+  if (newer) process.stderr.write(newer + "\n");
   return chat(argv, pkg.version);
 }
 
@@ -150,7 +159,7 @@ else if (import.meta.main) {
       const unknown = (e as { code?: string })?.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'(-[^']*)'/.exec(message)?.[1]?.split("=")[0] : undefined;
       if (unknown) message = `There is no option ${unknown}.${nearFlag(unknown) ? ` Did you mean ${nearFlag(unknown)}?` : ""}`;
       process.stderr.write(`keyser: ${message}\n`);
-      if (e instanceof UsageError || (e as { code?: string })?.code?.startsWith("ERR_PARSE_ARGS")) process.stderr.write("\nRun `keyser --help` for the commands and flags.\n");
+      if (e instanceof UsageError || String((e as { code?: unknown })?.code ?? "").startsWith("ERR_PARSE_ARGS")) process.stderr.write("\nRun `keyser --help` for the commands and flags.\n");
       process.exit(2);
     },
   );

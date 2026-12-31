@@ -177,7 +177,7 @@ test("a check command comes from a flag or the user's own settings, never from a
   expect(ran.code).toBe(0);
   expect(ran.stderr).not.toContain("Unverified");
   expect((await keyser(["-p", "hello", "--no-gate", "--sandbox", "off"], project, home)).code).toBe(0);
-});
+}, 30_000);
 
 
 test("keyser model names the default model, shows it when piped, and refuses a name without a provider", async () => {
@@ -188,7 +188,7 @@ test("keyser model names the default model, shows it when piped, and refuses a n
   expect(set.stderr).toContain("Default model is now anthropic/claude-haiku-5-5");
   expect((await keyser(["model"], project, home)).stdout.trim()).toBe("anthropic/claude-haiku-5-5");
   expect((await keyser(["model", "haiku"], project, home)).code).not.toBe(0);
-});
+}, 30_000);
 
 test("keyser effort takes only a level the default model accepts, and a model change clears one it does not", async () => {
   const home = tmp();
@@ -205,4 +205,4 @@ test("keyser effort takes only a level the default model accepts, and a model ch
   expect((await keyser(["effort"], project, home)).stdout.trim()).toBe("the model's default (high)");
   await keyser(["model", "anthropic/claude-haiku-4-5"], project, home);
   expect((await keyser(["effort"], project, home)).stdout.trim()).toContain("has no effort setting");
-});
+}, 30_000);

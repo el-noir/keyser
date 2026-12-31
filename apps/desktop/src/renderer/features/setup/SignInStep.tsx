@@ -3,6 +3,7 @@
 import { ArrowSquareOut } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ProviderRow } from "@protocol/messages.ts";
+import { arrows } from "@/lib/keys.ts";
 import { useApp } from "@/state/app.ts";
 
 export function SignInStep({ provider, onCode, onBack }: { provider: ProviderRow; onCode: (code: string) => Promise<void>; onBack: () => void }) {
@@ -18,6 +19,21 @@ export function SignInStep({ provider, onCode, onBack }: { provider: ProviderRow
         <button className="button" onClick={onBack}>Back</button>
         {url && <button className="button" onClick={() => void window.keyser.call("openLink", { url })}>Open the page again<ArrowSquareOut size={13} /></button>}
       </div>
+    </>
+  );
+}
+
+/** Another program on this computer is signed in already. Its sign-in is used only once the person says so. */
+export function FoundStep({ provider, onContinue, onOther, onBack }: { provider: ProviderRow; onContinue: () => void; onOther: () => void; onBack: () => void }) {
+  return (
+    <>
+      <h1>{provider.borrowedFrom} is already signed in</h1>
+      <p>{provider.borrowedFrom} on this computer is signed in to a Claude plan, and Keyser can use that sign-in. Nothing opens in your browser. You can also sign in with another account, which Keyser then uses instead.</p>
+      <div className="choices" onKeyDown={arrows}>
+        <button className="choice" autoFocus onClick={onContinue}><span>Continue with the {provider.borrowedFrom} sign-in</span></button>
+        <button className="choice" onClick={onOther}><span>Sign in with a different account</span><span className="dim hint">opens your browser</span></button>
+      </div>
+      <div className="foot"><button className="button" onClick={onBack}>Back</button></div>
     </>
   );
 }

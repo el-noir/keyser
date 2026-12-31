@@ -10,6 +10,8 @@ import { SETTING_KEYS, loadSettings, saveUserSetting, type SettingKey } from "..
 import { checkModelName, effortsFor, listFailure, listModels } from "../providers/models.ts";
 import { loadSession as loadClaudeSession } from "@agent-harness/core/auth/claude.ts";
 import { listSessions } from "../session/store.ts";
+import { commandState, installCommand, removeCommand } from "../commands/update.ts";
+import { updateState } from "../update/release.ts";
 import { CLAUDE_ABOUT, SignIns } from "./signin.ts";
 import { serve, type Wire } from "./wire.ts";
 
@@ -35,9 +37,11 @@ async function providerRows(): Promise<ProviderRow[]> {
     }
     if (entry.auth === "chatgpt") return { id, name, ready: status.ready, plan: true, note: status.ready ? status.text : "sign in with your ChatGPT plan", signIn: status.ready ? "none" : "browser" };
     if (entry.auth === "claude") {
-      // Signing in here is keyser's own browser sign-in, as in the terminal. A sign-in that came from Claude Code is shown but not ours to undo.
-      const own = loadClaudeSession()?.source === "keyser";
-      return { id, name, ready: status.ready, needsCode: true, about: CLAUDE_ABOUT, note: status.ready ? status.text : "sign in with your Claude plan", signIn: status.ready ? "none" : "browser", ...(own || !status.ready ? { plan: true } : {}) };
+      // Signing in here is keyser's own browser sign-in, as in the terminal. A sign-in found in Claude Code works too, but it
+      // is said so, it is not ours to undo, and the person can still sign in themselves.
+      const borrowed = status.ready && loadClaudeSession()?.source !== "keyser";
+      const note = !status.ready ? "sign in with your Claude plan" : borrowed ? "using the sign-in from Claude Code on this computer" : status.text;
+      return { id, name, ready: status.ready, needsCode: true, about: CLAUDE_ABOUT, note, signIn: status.ready && !borrowed ? "none" : "browser", ...(borrowed ? { borrowedFrom: "Claude Code" } : { plan: true }) };
     }
     if (entry.auth) return status.ready ? { id, name, ready: true, note: status.text, signIn: "none" } : undefined;
     return { id, name, ready: status.ready, note: status.ready ? status.text.replace("by keyser login", "on this computer") : "needs an API key", signIn: entry.keyEnv ? "key" : "none", ...(KEY_PAGES[id] ? { keyPage: `https://${KEY_PAGES[id]}` } : {}) };
@@ -104,6 +108,8 @@ export async function serveAccount(version: string): Promise<number> {
       saveUserSetting(key as SettingKey, value ?? undefined);
       return null;
     },
+    update: ({ fresh }) => updateState(version, { fresh }),
+    command: ({ do: what }) => (what === "install" ? installCommand(version) : what === "remove" ? removeCommand() : commandState()),
   });
   send = (event) => wire.emit(event);
   await wire.closed;

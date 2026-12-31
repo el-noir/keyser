@@ -24,6 +24,8 @@ nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
+  # Puts the keyser command on the PATH as well, and takes it away again on removal.
+  include: build/installer.nsh
 mac:
   artifactName: keyser-desktop-mac-${arch}.${ext}
   # Signed with no certificate. Without any signature at all, a downloaded app is reported as damaged and cannot be opened.
