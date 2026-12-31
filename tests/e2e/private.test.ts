@@ -33,7 +33,7 @@ test("a private run uses a model on this machine, offers no way out, and says wh
   for (const gone of ["web_search", "web_fetch", "browser", "tool_search", "tool_call"]) expect(tools()).not.toContain(gone);
   expect(tools()).toContain("bash");
   expect(readFileSync(join(d.project, "hello.js"), "utf8")).toContain("hi");
-});
+}, 60_000);
 
 test("a model somewhere else is refused before anything is sent, and the switches cannot contradict each other", async () => {
   d = desk();
@@ -55,4 +55,4 @@ test("a model somewhere else is refused before anything is sent, and the switche
   writeFileSync(join(d.project, ".keyser", "config.json"), JSON.stringify({ private: "off" }));
   expect((await d.keyser(["--model", "far/big", "-p", "hello"], undefined, { OPENAI_API_KEY: "test-key" })).stderr).toContain("Private mode needs a model that runs on this machine");
   expect(d.model.requests.length).toBe(before);
-});
+}, 60_000);

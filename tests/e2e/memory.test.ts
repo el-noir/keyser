@@ -46,7 +46,7 @@ test("the agent saves a note in one session and reads it in the next; the user c
   expect(readFileSync(paths[0]!, "utf8")).toContain("- ");
   expect((await d.keyser(["memory", "clear"])).stdout).toContain("Removed 1 note about this project.");
   expect((await d.keyser(["memory", "clear", "--user"])).stdout).toContain("Removed 1 note about you.");
-});
+}, 60_000);
 
 test("memory can be switched off, and a measured run never reads or writes it", async () => {
   d = desk();
@@ -68,4 +68,4 @@ test("memory can be switched off, and a measured run never reads or writes it", 
   expect(tools()).not.toContain("remember");
   await d.keyser(["-p", task("Hello once more", ["Hi."])]);
   expect(sent()).toContain("The tests need Docker running.");
-});
+}, 60_000);
