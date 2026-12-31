@@ -54,3 +54,4 @@
 .finder ul { list-style: none; padding: 0; margin-top: 6px; max-height: 50vh; overflow: auto; }
 .finder li { display: flex; gap: 9px; align-items: center; height: 31px; padding: 0 10px; border-radius: 5px; }
 .finder li[aria-selected="true"] { background: var(--selected); }
+.rail button.update { color: var(--working); }

@@ -102,7 +102,8 @@ export function installCommand(current: string, env: Env = process.env, path: Us
   if (resolve(program) !== resolve(process.execPath)) {
     const existed = existsSync(program);
     const theirs = existed ? versionOf(program) : undefined;
-    if (!theirs || later(current, theirs)) {
+    // One that is there but does not say its version is somebody else's business, and is not touched.
+    if (!existed || (theirs && later(current, theirs))) {
       putProgram(process.execPath, program);
       marker.created ||= !existed;
     }

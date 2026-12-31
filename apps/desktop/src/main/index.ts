@@ -5,6 +5,7 @@ import { answerWindows } from "./ipc.ts";
 import { setMenu } from "./menu.ts";
 import { declarePage, servePage } from "./page.ts";
 import * as store from "./store.ts";
+import { syncCommand } from "./update.ts";
 import { AppWindow, BROWSER_PARTITION } from "./window.ts";
 
 /** A folder given on the command line: `keyser-desktop path/to/project`. */
@@ -52,5 +53,6 @@ else {
     }
     await readShellEnvironment();
     await openWindow(folderIn(process.argv));
+    syncCommand();
   });
 }

@@ -21,6 +21,10 @@ export interface Desk {
   commit: () => void;
   settings: (values: Record<string, unknown>) => void;
   providers: (values: Record<string, unknown>) => void;
+  /** What the app is started with. A test adds to it before `start`. */
+  env: Record<string, string>;
+  /** The home folder the app and the keyser program see. */
+  home: string;
   /** Opens the app on the project, or with nothing open. */
   start: (options?: { empty?: boolean }) => Promise<{ app: ElectronApplication; page: Page }>;
 }
@@ -42,7 +46,7 @@ export const test = base.extend<{ desk: Desk }>({
     const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: root, env, stdio: "ignore" });
     const apps: ElectronApplication[] = [];
     await use({
-      root, model, settings, providers,
+      root, model, settings, providers, env, home,
       file: (path, text) => {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), text);
