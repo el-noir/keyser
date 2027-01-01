@@ -171,6 +171,7 @@ export function hostFor(session: Session, version: string): ConversationHost {
     resume: async (wanted) => {
       const saved = readSession(session.cwd, wanted);
       if (!saved) throw new Error("That conversation is no longer saved, or its file is damaged.");
+      if (saved.private && !session.private) throw new Error(`That conversation was held in private mode, and this session is not. Open it with: keyser --session ${saved.id}`);
       await session.start({ model: saved.model, messages: saved.messages, checkpointsFor: saved.id });
       kept.turnTo(saved.id, saved);
       return saved.title;

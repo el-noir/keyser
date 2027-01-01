@@ -263,7 +263,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   let words: Words = (values.words as Words | undefined) ?? settings.values.words ?? "technical";
   const gateOn = !values["no-gate"] && (Boolean(values.check) || values.gate || settings.values.gate !== "off");
   // Private mode: the model runs on this machine, nothing else is reachable, and every request is checked and counted.
-  const privateOn = values.private || settings.values.private === "on";
+  // A conversation held in private stays so when it is carried on from a command line, where one forgotten flag would
+  // send all of it out. In the app the person sees the setting.
+  const wasPrivate = Boolean(resumed?.private) && !opts.served;
+  const privateOn = values.private || settings.values.private === "on" || wasPrivate;
+  if (wasPrivate && !values.private && settings.values.private !== "on") process.stderr.write("keyser: this conversation was held in private mode, so it is carried on in private mode. Start a new one to work without it.\n");
   if (privateOn && values["allow-net"]) throw new UsageError("--private keeps commands off the network, and --allow-net lets them on it. Use one or the other.");
   const egress = privateOn ? guardEgress() : undefined;
   const web = !privateOn && !values["no-web"] && settings.values.web !== "off";

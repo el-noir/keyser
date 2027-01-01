@@ -69,7 +69,7 @@ export class Keeper {
 
   private write(working: boolean): "saved" | "taken" {
     const { session, id, title, said } = this;
-    return saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages, said }, process.env, { working });
+    return saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages, said, ...(session.private ? { private: true } : {}) }, process.env, { working });
   }
 }
 
