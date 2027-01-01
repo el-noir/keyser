@@ -60,11 +60,12 @@ async function system(app: ElectronApplication, onClose: number) {
   };
 }
 
-const sessions = (desk: Desk) => {
+const saved = (desk: Desk, ending: string) => {
   const dir = join(desk.home, "sessions");
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).flatMap((d) => readdirSync(join(dir, d)).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(dir, d, f), "utf8")) as { id: string; title: string }));
+  return readdirSync(dir).flatMap((d) => readdirSync(join(dir, d)).filter((f) => f.endsWith(ending)).map((f) => readFileSync(join(dir, d, f), "utf8")));
 };
+const sessions = (desk: Desk) => saved(desk, ".json").map((text) => JSON.parse(text) as { id: string; title: string });
 
 test("the agent carries on with the window closed, says when it is done, and everything is there afterwards", async ({ desk }) => {
   desk.file("readme.md", "# shop\n");
@@ -175,6 +176,8 @@ test("work cut off by a computer that goes off is offered again", async ({ desk 
   await say(first.page, "write the notes");
   await expect(first.page.locator(".step", { hasText: "notes.txt" })).toBeVisible();
   await expect.poll(() => sessions(desk).length).toBe(1);
+  // A step is on the screen a moment before it is in the file.
+  await expect.poll(() => saved(desk, ".steps").join()).toContain("Wrote notes.txt");
   await expect.poll(() => (existsSync(join(desk.env.KEYSER_APP_DATA!, "app.json")) ? readFileSync(join(desk.env.KEYSER_APP_DATA!, "app.json"), "utf8") : "")).toContain('"title": "write the notes"');
   // Everything goes at once, as it does when the power is cut.
   await pullThePlug(first.app);
