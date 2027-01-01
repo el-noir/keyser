@@ -50,6 +50,17 @@ test("a phone scans the code, is let in with a yes, answers the agent and is rem
   const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" })).catch(() => chromium.launch({ channel: "msedge" }));
   const phone = await (await browser.newContext({ ...devices["Pixel 7"], colorScheme: "dark" })).newPage();
   phone.on("pageerror", (e) => console.log("phone page error:", e.message));
+  // What went over the phone's link, for when it does not come back: sizes and times only.
+  const wire: string[] = [];
+  const began = Date.now();
+  phone.on("websocket", (ws) => {
+    const note = (what: string) => void wire.push(`${Date.now() - began} ${what}`);
+    note("opened");
+    ws.on("framesent", (f) => note(`sent ${f.payload.length}`));
+    ws.on("framereceived", (f) => note(`got ${f.payload.length}`));
+    ws.on("socketerror", (e) => note(`error ${e}`));
+    ws.on("close", () => note("closed"));
+  });
   const link = new URL(state.invite!.link);
   link.hostname = "127.0.0.1";
   await phone.goto(link.href);
@@ -90,7 +101,10 @@ test("a phone scans the code, is let in with a yes, answers the agent and is rem
 
   // Opened again without a code, the phone comes back with the key it was given.
   await phone.goto(`http://127.0.0.1:${state.port}/`);
-  await expect(phone.getByRole("button", { name: /first job/ })).toBeVisible();
+  // When the phone does not come back, what it shows instead says how far it got.
+  await expect(phone.getByRole("button", { name: /first job/ })).toBeVisible().catch(async (e: Error) => {
+    throw new Error(`${e.message}\nThe phone shows: ${await phone.locator("body").innerText()}\nThe computer knows these phones: ${JSON.stringify((await phones(page)).devices)}\nThe link, in milliseconds: ${wire.slice(-40).join(", ")}`);
+  });
 
   // Removed on the computer, it is out at once and stays out.
   await page.getByRole("button", { name: "Phone", exact: true }).click();

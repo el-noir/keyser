@@ -68,11 +68,14 @@ function tell() {
   const app = useApp.getState();
   const { chats, order, active } = useChats.getState();
   const look = useLook.getState();
+  const now = Date.now();
+  const busy = app.project ? order.filter((key) => chats[key] && ["asking", "working"].includes(miniOf(chats[key]!, now).phase)) : [];
   const found = app.project ? pickMini(order.flatMap((key) => (chats[key] ? [chats[key]] : [])), active, Date.now()) : undefined;
   const state: MiniState = {
     chat: found?.chat.engine ?? "", title: found?.chat.title ?? "", project: app.project?.name ?? "",
     ...(found?.view ?? { phase: "idle" as const, headline: "Ready", subject: "", kind: "think", since: null, steps: 0, lines: [] }),
     ...(app.project && chats[active] ? { front: { chat: chats[active].engine ?? "", title: chats[active].title } } : {}),
+    others: busy.filter((key) => key !== found?.chat.key).length,
     dark: app.dark, accent: look.accent, motion: look.motion, pinned: look.pinned && !!app.project, away: look.mini,
   };
   const text = JSON.stringify(state);
