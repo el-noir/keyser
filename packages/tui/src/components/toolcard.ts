@@ -150,6 +150,8 @@ export class ToolCard implements Component {
   private declined = false;
   private started = Date.now();
   private took = 0;
+  /** A finished card does not change, and a long session holds thousands. Each is drawn once per width and style. */
+  private drawn: { width: number; style: DiffStyle; rows: string[] } | undefined;
 
   constructor(readonly name: string, readonly input: Record<string, unknown>) {}
 
@@ -168,7 +170,9 @@ export class ToolCard implements Component {
     return this.result !== undefined;
   }
 
-  invalidate(): void {}
+  invalidate(): void {
+    this.drawn = undefined;
+  }
 
   /** The few words at the right end of the first row: how big the change was, or how long it took. */
   private note(): string {
@@ -184,6 +188,13 @@ export class ToolCard implements Component {
   }
 
   render(width: number): string[] {
+    if (this.drawn?.width === width && this.drawn.style === diffStyle) return this.drawn.rows;
+    const rows = this.draw(width);
+    if (this.result) this.drawn = { width, style: diffStyle, rows };
+    return rows;
+  }
+
+  private draw(width: number): string[] {
     const room = Math.max(20, width - 2);
     const body = room - 5;
     const mark = !this.result ? cyan(pulse()) : this.declined ? dim("⊘") : this.result.isError ? red("●") : green("●");

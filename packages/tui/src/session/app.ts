@@ -1,5 +1,5 @@
 // The terminal interface: a transcript that fills as the agent works, a composer at the bottom, and a status line.
-import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
+import { CombinedAutocompleteProvider, Container, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
 import type { Summary } from "@agent-harness/core/trace.ts";
 import type { Message, ToolCall } from "@agent-harness/core/types.ts";
 import { nextMode, questionFor, type ApprovalMode, type Question } from "./approvals.ts";
@@ -38,15 +38,20 @@ export function usageLine(summaries: Summary[]): string {
 /** What the user sent: a coloured bar down its left side sets it apart from the agent's words. */
 class UserMessage implements Component {
   private inner: Text;
+  private drawn: { width: number; rows: string[] } | undefined;
   constructor(text: string, private note = "") {
     this.inner = new Text(bold(text), 0, 0);
   }
   invalidate(): void {
+    this.drawn = undefined;
     this.inner.invalidate();
   }
   render(width: number): string[] {
-    const rows = this.inner.render(Math.max(10, width - 4)).map((row) => ` ${accent("▌")} ${row}`);
-    return ["", ...rows, ...(this.note ? [` ${accent("▌")} ${dim(this.note)}`] : []), ""];
+    if (this.drawn?.width !== width) {
+      const rows = this.inner.render(Math.max(10, width - 4)).map((row) => ` ${accent("▌")} ${row}`);
+      this.drawn = { width, rows: ["", ...rows, ...(this.note ? [` ${accent("▌")} ${dim(this.note)}`] : []), ""] };
+    }
+    return this.drawn.rows;
   }
 }
 
@@ -79,7 +84,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   /** The line that says an answer was lost and is asked for again. One line, however often that happens. */
   let lost: { view: Text; why: string } | undefined;
   let cards: ToolCard[] = [];
-  let transcript: Component[] = [];
+  /** What has been said and done. In a container of its own, so a long one costs nothing while only the lines below it change. */
+  const transcript = new Container();
   let tail: Component[] = [];
   let onNote: ((text: string) => void) | undefined;
   let closePicker: (() => void) | undefined;
@@ -110,10 +116,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     tui.requestRender();
   };
   const insert = (c: Component) => {
-    for (const t of tail) tui.removeChild(t);
-    tui.addChild(c);
-    transcript.push(c);
-    for (const t of tail) tui.addChild(t);
+    transcript.addChild(c);
     tui.requestRender();
   };
   /** Closes the text being streamed, taking the caret off its end. */
@@ -515,13 +518,14 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     pick,
     send,
     clear: () => {
-      for (const c of transcript) tui.removeChild(c);
-      transcript = [];
+      transcript.clear();
       tui.requestRender(true);
     },
     mode: () => mode,
     look: (key, value) => {
       const took = look(key, value);
+      // What was drawn before is drawn again in the new look.
+      tui.invalidate();
       tui.requestRender(true);
       return took;
     },
@@ -619,13 +623,13 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     tui.addChild(new Spacer(1));
     tui.addChild(welcome({ version: host.version, model: session.model, folder: shortPath(session.cwd), branch, safety }, Date.now()));
     animate(WELCOME_MS);
-    if (host.resumedTitle) {
-      insert(new Text(dim(`Continuing "${host.resumedTitle}"`), 1, 1));
-      for (const line of recap(session.agent.messages)) insert(new Text(line, 1, 0));
-      insert(new Spacer(1));
-    }
     // The greeting stays when /new clears the conversation.
-    transcript = [];
+    if (host.resumedTitle) {
+      tui.addChild(new Text(dim(`Continuing "${host.resumedTitle}"`), 1, 1));
+      for (const line of recap(session.agent.messages)) tui.addChild(new Text(line, 1, 0));
+      tui.addChild(new Spacer(1));
+    }
+    tui.addChild(transcript);
     // The box to type in and the status lines go under it, from the first moment.
     compose();
     refresh();

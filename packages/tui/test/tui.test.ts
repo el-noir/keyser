@@ -8,7 +8,7 @@ import { setMotion } from "../src/style/motion.ts";
 import type { Terminal } from "@earendil-works/pi-tui";
 import type { TuiHost } from "../src/session/host.ts";
 import { COMMANDS, parseCommand } from "../src/session/slash.ts";
-import { ToolCard, describeCall, diffLines } from "../src/components/toolcard.ts";
+import { ToolCard, describeCall, diffLines, setDiffStyle } from "../src/components/toolcard.ts";
 
 const plain = (rows: string[]) => rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""));
 
@@ -875,4 +875,47 @@ test("an answer lost on the way leaves the screen, and one line says so until it
   const stopped = await screen();
   expect(stopped).not.toContain("Trying again");
   expect(stopped).toContain("Interrupted.");
+});
+
+test("what is finished is drawn once, however long the conversation, and again in a new look", async () => {
+  const card = new ToolCard("edit", { path: "a.ts", old: "one", new: "two" });
+  card.finish({ id: "1", name: "edit", output: "ok", isError: false });
+  // The very same rows, which is how the screen knows that nothing above the typing box moved.
+  expect(card.render(120)).toBe(card.render(120));
+  expect(card.render(40)).not.toBe(card.render(120));
+
+  const t = fakeTerminal();
+  const styles = ["inline", "split"].map((value) => ({ value, description: "" }));
+  const host = fakeHost({ look: { diff: "inline" }, settings: () => [{ key: "diff", label: "Edits", value: "inline", choices: styles }] });
+  const agent = host.session.agent as unknown as { run: (text: string) => Promise<unknown> };
+  let draws = 0;
+  agent.run = async () => {
+    for (let i = 0; i < 300; i++) {
+      // Each time a card looks up what it holds, it is being drawn.
+      host.session.ui.onToolCall("write", { path: `f${i}.txt`, get content() { draws++; return "x"; } });
+      host.session.ui.onToolResult({ id: String(i), name: "write", output: "ok", isError: false });
+      if (i % 30 === 0) await new Promise((r) => setTimeout(r, 20));
+    }
+    host.session.ui.onToolCall("edit", { path: "b.ts", old: "before", new: "after" });
+    host.session.ui.onToolResult({ id: "e", name: "edit", output: "ok", isError: false });
+    await settle();
+    return { status: "done", summary: { turns: 1, toolCalls: 1, usage: {} } };
+  };
+  const done = runTui(host, t.terminal);
+  await settle();
+  for (const ch of "go\r") t.type(ch);
+  await new Promise((r) => setTimeout(r, 800));
+  const drawnFor = draws;
+  for (const ch of "hello") { t.type(ch); await new Promise((r) => setTimeout(r, 30)); }
+  expect(draws).toBe(drawnFor);
+  // Cards already on the screen take on the new look.
+  const before = t.drawn().length;
+  t.type("\x15");
+  for (const ch of "/settings\r") t.type(ch);
+  await settle();
+  for (const key of ["\r", "\x1b[B", "\r", "\x1b"]) { t.type(key); await settle(); }
+  setDiffStyle("auto");
+  expect(t.drawn().slice(before)).toMatch(/- before +│ \+ after/);
+  for (const ch of "/quit\r") t.type(ch);
+  await done;
 });
