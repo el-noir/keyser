@@ -1,7 +1,8 @@
 // First-time setup as one screen that stays put. A rail across the top shows where you are, the answers so far sit
 // under it, and the question for the current step is below them. Going back removes the last answer instead of
 // printing the question again further down the terminal.
-import { Input, ProcessTerminal, SelectList, TuiMainScreen, matchesKey, visibleWidth, type Component, type Terminal } from "@earendil-works/pi-tui";
+import { Input, ProcessTerminal, SelectList, matchesKey, visibleWidth, type Component, type Terminal } from "@earendil-works/pi-tui";
+import { Screen } from "../style/screen.ts";
 import { arrived, glyph, motion, pulse, shimmer, spinner } from "../style/motion.ts";
 import type { Choice } from "./prompt.ts";
 import { accent, accent2, bold, dim, green, red, selectTheme, yellow } from "../style/theme.ts";
@@ -144,7 +145,7 @@ export class Wizard {
   finished = false;
   answers: [string, string][] = [];
   error: Ask["error"];
-  private tui: TuiMainScreen | undefined;
+  private tui: Screen | undefined;
   private body: Component[] = [];
   private head = new Head(this);
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -152,9 +153,9 @@ export class Wizard {
 
   constructor(readonly steps: string[], readonly subtitle = "A minute of setup, then you are working.", private readonly terminal: () => Terminal = () => new ProcessTerminal()) {}
 
-  private open(): TuiMainScreen {
+  private open(): Screen {
     if (this.tui) return this.tui;
-    const tui = new TuiMainScreen(this.terminal());
+    const tui = new Screen(this.terminal());
     tui.addChild(this.head);
     tui.start();
     // The rail's mark and the logo move; a slow tick is enough for both.

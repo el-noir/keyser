@@ -1,6 +1,7 @@
 // One arrow-key question outside a session, for first-time setup. The list is drawn in place and removed afterwards,
 // leaving a single line that records the answer.
-import { ProcessTerminal, SelectList, Text, TuiMainScreen, matchesKey } from "@earendil-works/pi-tui";
+import { ProcessTerminal, SelectList, Text, matchesKey } from "@earendil-works/pi-tui";
+import { Screen } from "../style/screen.ts";
 import { accent, bold, dim, green, selectTheme } from "../style/theme.ts";
 
 export interface Choice {
@@ -12,7 +13,7 @@ export interface Choice {
 /** Asks one question. Typing narrows the list. Resolves with the chosen value, or undefined when the user backs out. */
 export function pickOne(step: string, question: string, choices: Choice[]): Promise<string | undefined> {
   return new Promise((resolve) => {
-    const tui = new TuiMainScreen(new ProcessTerminal());
+    const tui = new Screen(new ProcessTerminal());
     const rows = Math.min(12, choices.length);
     // Typing matches anywhere in a row, so "claude" finds the provider listed as "anthropic (Claude)".
     const matching = () => choices.filter((c) => `${c.label} ${c.description ?? ""}`.toLowerCase().includes(filter.toLowerCase()));

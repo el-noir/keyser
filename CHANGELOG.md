@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A session in the terminal is saved when you send a message and after every step. After a closed window, a restart or a
+  crash, `keyser` says what was cut off and offers to carry on with it.
+- However Keyser ends, the commands and background jobs it started end with it, and the terminal is left as it was.
+- The same conversation open in two windows becomes two conversations, and neither loses a word.
+- A full disk, a folder that may not be written, or a damaged conversation file no longer stops the work. Keyser says so
+  once and goes on.
+- What a command prints, what is in a file and what the model writes is shown as plain text, and can no longer act on
+  your terminal.
+- Long sessions stay quick to type in, and the list of conversations opens at once, however long they are.
+- The session works in a window of any width.
+- A background job that never stops printing is stopped before it fills the disk, and the agent is told.
 - Keyser carries on when the connection drops, the provider is overloaded, or the model goes quiet in the middle of an
   answer. The half answer is taken back and asked for again, and one line says what happened and when the next try is.
   Close your laptop in the middle of a task, and the task carries on when you open it.

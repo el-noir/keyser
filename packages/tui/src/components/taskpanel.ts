@@ -5,6 +5,7 @@ import { Panel } from "./panel.ts";
 import type { ProofMeter } from "./proofmeter.ts";
 import { accent, bold, dim, green, red } from "../style/theme.ts";
 import { diffLines, todoRows } from "./toolcard.ts";
+import { spelled } from "../style/harmless.ts";
 
 export type PanelMode = "auto" | "on" | "off";
 
@@ -34,7 +35,7 @@ export class TaskPanel implements Component {
       this.plan = rows.length ? { done: rows.filter((r) => r.mark === "x").length, total: rows.length, now: (rows.find((r) => r.mark === "~") ?? rows.find((r) => r.mark === " "))?.text ?? "" } : undefined;
     }
     if (name !== "edit" && name !== "write") return;
-    const path = String(input.path ?? "");
+    const path = spelled(String(input.path ?? ""));
     const diff = diffLines(name, input);
     const was = this.files.get(path);
     const added = diff.filter((d) => d.sign === "+").length;

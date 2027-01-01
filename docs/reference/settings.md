@@ -54,8 +54,9 @@ off: only a flag or your own file can.
 | `~/.keyser/chatgpt.json` | The ChatGPT sign-in |
 | `~/.keyser/providers.json` | Your own providers. See [Providers](../guides/providers.md) |
 | `~/.keyser/AGENTS.md` | Your instructions for every project |
-| `~/.keyser/sessions/` | Saved sessions, one folder per project |
+| `~/.keyser/sessions/` | Saved sessions, one folder per project. Beside a session, `.steps` holds the steps of work that is going on or was cut off, and `.bak` the save before the last |
 | `~/.keyser/traces/` | One folder per run: token counts, cost and every step |
+| `~/.keyser/logs/` | What went wrong, when `keyser` stopped because of a fault of its own |
 
 Set `KEYSER_HOME` to keep the folder somewhere else. A folder from an earlier version, `~/.ah` or `~/.agent-harness`, is renamed to
 `~/.keyser` the first time you run `keyser`.

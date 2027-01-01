@@ -15,6 +15,7 @@ import { createSandbox, describeSandbox, holdsNetwork, wrapCommand, type Sandbox
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
 import { findBrowser } from "@agent-harness/browser/cdp.ts";
 import { BrowserSession } from "@agent-harness/browser/tool.ts";
+import { Guard } from "@agent-harness/tools/guard.ts";
 import { JobManager } from "@agent-harness/tools/jobs.ts";
 import { LspHub } from "@agent-harness/lsp/client.ts";
 import { HELPER_TOOLS, type HelperRunner } from "@agent-harness/tools/task.ts";
@@ -28,13 +29,17 @@ import { loadSkills } from "@agent-harness/tools/skills.ts";
 import { loadMcpConfig, lspTrusted, skillDirs, trustLsp } from "../config/mcp.ts";
 import type { TodoItem } from "@agent-harness/tools/todo.ts";
 import { sessionTools } from "./tools.ts";
-import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
+import { summarize } from "@agent-harness/core/trace.ts";
 import { zeroUsage, type Activity, type Message, type ToolCall, type ToolResult } from "@agent-harness/core/types.ts";
 import { CheckpointStore } from "@agent-harness/core/proof/checkpoint.ts";
 import { CompletionGate, type GateVerdict } from "@agent-harness/core/proof/gate.ts";
 import { loadSettings, type ApprovalMode } from "../config/settings.ts";
+import { show } from "../io/show.ts";
 import { UsageError } from "../io/usage.ts";
-import { listSessions, newSessionId, sessionsDir, type SavedSession } from "./store.ts";
+import { newSessionId, readSession, scanSessions, sessionsDir, type OpenedSession, type SessionHead } from "./store.ts";
+import { watchSignals } from "../io/leaving.ts";
+import { SessionTrace, newTraceDir, workFolder } from "./trace.ts";
+import { when } from "@agent-harness/tui/setup/prompt.ts";
 import { SnapshotStore } from "@agent-harness/tools/snapshots.ts";
 import { buildReceipt, readTrace, saveReceipt, type Receipt } from "../proof/receipt.ts";
 import { EvidenceLog } from "@agent-harness/security/evidence.ts";
@@ -117,7 +122,7 @@ export interface Session {
   /** The task given with --prompt-file, --prompt or as plain words, if any. */
   task: string | undefined;
   /** The saved session being continued, when -c, -r or --session was given. */
-  resumed: SavedSession | undefined;
+  resumed: OpenedSession | undefined;
   /** One line on how commands are confined, for the session header. */
   sandboxNote: string;
   /** True when commands really run inside a sandbox, so they need no question in auto-edit mode. */
@@ -190,7 +195,7 @@ export interface Session {
 }
 
 /** Parses the flags, builds the agent, and hands it to `use`. A failure anywhere still leaves an error summary in the trace directory. */
-export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SavedSession[]) => Promise<SavedSession | undefined>, opts: { checkpoints?: boolean; interactive?: boolean; memory?: boolean; /** Another program shows the session and puts its questions to a person, so no terminal is needed for either. */ served?: boolean } = {}): Promise<number> {
+export async function withSession(args: string[], use: (session: Session) => Promise<number>, pick?: (sessions: SessionHead[]) => Promise<SessionHead | undefined>, opts: { checkpoints?: boolean; interactive?: boolean; memory?: boolean; /** Another program shows the session and puts its questions to a person, so no terminal is needed for either. */ served?: boolean } = {}): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -233,12 +238,15 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const settings = loadSettings(cwd);
   for (const warning of settings.warnings) process.stderr.write(`keyser: ${warning}\n`);
 
-  let resumed: SavedSession | undefined;
+  let resumed: OpenedSession | undefined;
   if (values.continue || values.resume || values.session) {
-    const saved = listSessions(cwd);
-    if (values.session) resumed = saved.find((s) => s.id.startsWith(values.session!));
-    else if (values.continue) resumed = saved[0];
-    else resumed = await pick?.(saved);
+    const { sessions: saved, damaged } = scanSessions(cwd);
+    if (!opts.served) for (const path of damaged) process.stderr.write(`keyser: a saved conversation cannot be read, because its file is damaged: ${path}\n`);
+    const chosen = values.session ? saved.find((s) => s.id.startsWith(values.session!)) : values.continue ? saved[0] : await pick?.(saved);
+    resumed = chosen && readSession(cwd, chosen.id);
+    if (chosen && !resumed) throw new UsageError(`"${chosen.title}" cannot be opened: its file is damaged, and there is no earlier copy of it.`);
+    if (resumed?.copyFrom) process.stderr.write(`keyser: the file of this conversation was damaged, so the copy saved before it is used. What was said after ${when(resumed.copyFrom)} is missing.\n`);
+    if (resumed?.working?.live) process.stderr.write("keyser: another window is working on this conversation right now. What you do here is kept as a copy of its own.\n");
     if (!resumed) throw new UsageError(values.session ? `No saved session here starts with "${values.session}".` : saved.length ? "No session was picked." : `No saved sessions for ${cwd}.`);
   }
 
@@ -282,11 +290,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // What one task may cost. The flag wins over the saved setting.
   let budget = numberFlag("budget") ?? (settings.values.budget ? Number(settings.values.budget) : undefined);
   const money = (usd: number) => `$${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}`;
-  const newTraceDir = () => join(homeDir(), "traces", new Date().toISOString().replace(/[:.]/g, "-"));
   const firstTraceDir = resolve(values["trace-dir"] ?? newTraceDir());
 
   // Background jobs belong to this process: they are stopped when it ends, however it ends.
-  const jobs = new JobManager(join(firstTraceDir, "jobs"));
+  const guard = new Guard();
+  const jobs = new JobManager(join(firstTraceDir, "jobs"), undefined, guard);
   process.on("exit", () => jobs.stopAll());
   // MCP servers and skills are fixed for the session, so the tool definitions that name them never change.
   const mcpConfig = loadMcpConfig(cwd);
@@ -333,15 +341,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   let helpers = 0;
 
   const abort = new AbortController();
-  let interrupts = 0;
-  process.on("SIGINT", () => {
-    if (++interrupts > 1) process.exit(130);
-    abort.abort(new Error("interrupted"));
-  });
-  process.on("SIGTERM", () => abort.abort(new Error("terminated")));
+  watchSignals(() => abort.abort(new Error("interrupted")));
 
   const quiet = values.quiet;
-  const err = (s: string) => { if (!quiet) process.stderr.write(s); };
+  const err = (s: string) => { if (!quiet) show(process.stderr, s); };
+  // Where the conversation is saved as well, that is what the person is told about: it fails for the same reason.
+  const noRecord = (why: string) => { if (!opts.interactive) process.stderr.write(`keyser: the record of this run is not complete, because it could not be written: ${why}\n`); };
   let midLine = false;
   const ui: SessionUi = {
     onText: (delta) => { err(delta); midLine = !delta.endsWith("\n"); },
@@ -401,12 +406,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const sentAt = new WeakMap<object, string>();
   const storeFor = (key: string | undefined) => {
     if (!key) return undefined;
-    if (!stores.has(key)) stores.set(key, SnapshotStore.open(join(homeDir(), "snapshots", basename(sessionsDir(cwd)), key), cwd));
+    if (!stores.has(key)) stores.set(key, SnapshotStore.open(workFolder("snapshots", basename(sessionsDir(cwd)), key), cwd));
     return stores.get(key);
   };
   /** Builds an agent for one model. A failure is the harness's own, and the trace directory must still say so. */
   const build = async (model: string, traceDir: string, checkpointsFor?: string) => {
-    const trace = new FileTrace(traceDir);
+    const trace = new SessionTrace(traceDir, noRecord);
     const startedAt = Date.now();
     if (isClaudeCode(model)) {
       // The user's installed Claude Code does the work, signed in by the user in that program. Nothing of keyser's engine runs.
@@ -491,7 +496,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
           provider, profile: target.profile, model, system, tools: helperTools, cwd,
           spillDir: join(helperDir, "outputs"),
           sandbox: sandbox.enabled ? sandbox : undefined,
-          trace: new FileTrace(helperDir),
+          trace: new SessionTrace(helperDir, noRecord),
           maxTurns: 40,
           patienceSeconds,
           signal: abort.signal,
@@ -563,7 +568,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
                 if (taken && step.kind === "run") sentAt.set(taken, text);
               },
             }
-          : checkpointsFor ? { checkpoints: new CheckpointStore(join(homeDir(), "checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
+          : checkpointsFor ? { checkpoints: new CheckpointStore(workFolder("checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
         // The hooks are looked up on each call, so an interface can take them over after the agent exists.
         onText: (delta) => ui.onText(delta),
         onActivity: (activity) => ui.onActivity?.(activity),
@@ -571,9 +576,13 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         onToolCall: (name, input) => {
           // In an engagement, everything the agent does is on the record, not only what reached the network.
           if (!["read", "search", "todo", "ask", "lsp"].includes(name)) evidence?.add("action", { tool: name, input });
+          if (name === "bash") guard.commandBegan();
           ui.onToolCall(name, input);
         },
-        onToolResult: (r) => ui.onToolResult(r),
+        onToolResult: (r) => {
+          if (r.name === "bash") guard.commandEnded();
+          ui.onToolResult(r);
+        },
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
         onCompact: (result) => {
           // The messages a point counted are gone after a summary; its files can still be restored.
@@ -696,7 +705,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         files = undefined;
       }
       const receipt = buildReceipt(readTrace(session.traceDir), files);
-      if (receipt) saveReceipt(session.traceDir, receipt);
+      try {
+        if (receipt) saveReceipt(session.traceDir, receipt);
+      } catch {
+        // It is shown all the same.
+      }
       return receipt;
     },
     undo: () => {

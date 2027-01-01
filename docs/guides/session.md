@@ -13,7 +13,7 @@ two lines under it show the model, how often the agent asks, the sandbox, the fo
 | Shift+Tab | Change when the agent asks before acting |
 | `/` | Complete a command |
 | `@` | Complete a file name |
-| Ctrl+C | Clear what you typed. Twice on an empty line quits |
+| Ctrl+C | Clear what you typed. Twice on an empty line quits, also while the agent works |
 
 You can type while the agent works. A message sent then reaches it before its next step, without stopping it.
 
@@ -129,6 +129,28 @@ once, because waiting does not fix those.
 
 A model on your own computer is given longer before Keyser takes it for stuck: an hour to start its answer, and
 15 minutes between two words.
+
+## When it ends, or is cut off
+
+The conversation is saved when you send a message and again after every step, so closing the window, a restart or a
+crash loses nothing that was said or done. However `keyser` ends, it stops the commands and background jobs it
+started, and puts the terminal back as it was.
+
+When the last work in a folder was cut off in the middle, the next `keyser` there says so and offers to carry on. To
+do something else, just start typing. `/resume` marks such conversations as "cut off".
+
+- **Two windows.** When the same conversation is carried on in two windows, the second one to save continues as a
+  conversation of its own, with "(copy)" in its name, and says so. Nothing either of them wrote is lost.
+- **A full disk, or a folder that may not be written.** The work goes on. The session says once that the conversation
+  is not being saved and why, keeps trying, and says when it is saved again.
+- **A damaged file.** Of each conversation the save before the last is kept too. When the file itself cannot be read,
+  that one is opened, and a line says from when it is.
+- **A fault in keyser itself.** The conversation is saved, and the details are written to a file under
+  `~/.keyser/logs`. They say what went wrong inside the program. Nothing is sent anywhere.
+
+What a command prints, what is in a file and what the model writes are shown as plain text: codes in them that would
+clear the screen, rename the window or fill the clipboard are taken out. In a question they are written out, such as
+`\x1b`, so you see exactly what you agree to.
 
 ## Undo
 

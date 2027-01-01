@@ -75,7 +75,7 @@ test("a flag-free first run: setup saves a tested default, then sessions open, s
   const sent = server.bodies[2]!.messages.filter((m) => m.role !== "system").map((m) => m.content);
   expect(sent).toEqual(["remember the word kiwi", "reply 2", "which word?"]);
   // Continuing adds to the same session instead of starting another.
-  expect(readdirSync(sessionsDir(project, { KEYSER_HOME: home }))).toHaveLength(1);
+  expect(readdirSync(sessionsDir(project, { KEYSER_HOME: home })).filter((name) => name.endsWith(".json"))).toHaveLength(1);
 
   const once = await keyser(["-p", "one question"], project, home);
   expect(once.stdout).toBe("reply 4\n");

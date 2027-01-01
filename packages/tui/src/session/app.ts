@@ -1,10 +1,12 @@
 // The terminal interface: a transcript that fills as the agent works, a composer at the bottom, and a status line.
-import { CombinedAutocompleteProvider, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
+import { CombinedAutocompleteProvider, Container, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
 import type { Summary } from "@agent-harness/core/trace.ts";
 import type { Message, ToolCall } from "@agent-harness/core/types.ts";
 import { nextMode, questionFor, type ApprovalMode, type Question } from "./approvals.ts";
 import { Footer, gitBranch, shortPath } from "../components/footer.ts";
 import { Panel } from "../components/panel.ts";
+import { when } from "../setup/prompt.ts";
+import { clean, holdsUnseen, spelled } from "../style/harmless.ts";
 import { arrived, caret, comet, fade, motion, setMotion, shimmer, spinner, wantsMotion } from "../style/motion.ts";
 import { ProofMeter } from "../components/proofmeter.ts";
 import { WELCOME_MS, welcome } from "../components/welcome.ts";
@@ -12,11 +14,17 @@ import type { TuiHost } from "./host.ts";
 import { explainCall } from "./plainwords.ts";
 import { COMMANDS, confirmUnprotected, parseCommand, type CommandContext } from "./slash.ts";
 import { TaskPanel, type PanelMode } from "../components/taskpanel.ts";
+import { Screen } from "../style/screen.ts";
 import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow, magenta, setEdge, setTheme } from "../style/theme.ts";
 import { ToolCard, callParts, diffLines, setDiffStyle, type DiffStyle } from "../components/toolcard.ts";
 
 /** Commands that are safe to run while the agent is in the middle of a turn. */
 const ANY_TIME = new Set(["help", "cost", "mode", "permissions", "diff", "quit"]);
+
+/** What is sent when cut-off work is carried on. The desktop app sends the same. */
+const CARRY_ON = "Carry on from where you stopped.";
+/** A command that ignores being asked to stop is ended after two seconds, so this is enough for any. */
+const STOPPING_MS = 3000;
 
 const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 
@@ -32,22 +40,27 @@ export function usageLine(summaries: Summary[]): string {
 /** What the user sent: a coloured bar down its left side sets it apart from the agent's words. */
 class UserMessage implements Component {
   private inner: Text;
+  private drawn: { width: number; rows: string[] } | undefined;
   constructor(text: string, private note = "") {
     this.inner = new Text(bold(text), 0, 0);
   }
   invalidate(): void {
+    this.drawn = undefined;
     this.inner.invalidate();
   }
   render(width: number): string[] {
-    const rows = this.inner.render(Math.max(10, width - 4)).map((row) => ` ${accent("▌")} ${row}`);
-    return ["", ...rows, ...(this.note ? [` ${accent("▌")} ${dim(this.note)}`] : []), ""];
+    if (this.drawn?.width !== width) {
+      const rows = this.inner.render(Math.max(10, width - 4)).map((row) => ` ${accent("▌")} ${row}`);
+      this.drawn = { width, rows: ["", ...rows, ...(this.note ? [` ${accent("▌")} ${dim(this.note)}`] : []), ""] };
+    }
+    return this.drawn.rows;
   }
 }
 
 /** Runs the interface until the user leaves. Resolves with the process exit code. */
 export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()): Promise<number> {
   const { session } = host;
-  const tui = new TuiMainScreen(terminal);
+  const tui = new Screen(terminal);
   const editor = new Editor(tui, editorTheme);
   const branch = gitBranch(session.cwd);
   setMotion(wantsMotion(process.env, terminal instanceof ProcessTerminal && Boolean(process.stdout.isTTY), host.animations));
@@ -73,7 +86,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   /** The line that says an answer was lost and is asked for again. One line, however often that happens. */
   let lost: { view: Text; why: string } | undefined;
   let cards: ToolCard[] = [];
-  let transcript: Component[] = [];
+  /** What has been said and done. In a container of its own, so a long one costs nothing while only the lines below it change. */
+  const transcript = new Container();
   let tail: Component[] = [];
   let onNote: ((text: string) => void) | undefined;
   let closePicker: (() => void) | undefined;
@@ -87,6 +101,11 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const always = new Set<string>();
   const spent = new Map<object, Summary>();
   let finish: (code: number) => void = () => {};
+  /** The message being worked on, the work itself, and whether the program is ending under it without the person asking. */
+  let task = "";
+  let running: Promise<void> | undefined;
+  let cutShort = false;
+  let unsaved = "";
 
   const panel = new TaskPanel(meter, () => (spent.size ? usageLine([...spent.values()]) : ""));
   for (const key of ["theme", "diff", "panel"] as const) look(key, host.look?.[key]);
@@ -99,10 +118,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     tui.requestRender();
   };
   const insert = (c: Component) => {
-    for (const t of tail) tui.removeChild(t);
-    tui.addChild(c);
-    transcript.push(c);
-    for (const t of tail) tui.addChild(t);
+    transcript.addChild(c);
     tui.requestRender();
   };
   /** Closes the text being streamed, taking the caret off its end. */
@@ -119,6 +135,18 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     insert(new UserMessage(text, note));
   };
   const refresh = () => tui.requestRender();
+  /** Saves the conversation as it stands. The work goes on when that fails, and the person is told once. */
+  const keep = (working: boolean) => {
+    try {
+      host.save(task, working);
+      if (unsaved) say(dim("This conversation is being saved again."));
+      unsaved = "";
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      if (!unsaved) say(yellow(`This conversation is not being saved: ${why}. The work goes on, and saving is tried again as it does.`));
+      unsaved = why;
+    }
+  };
   /** Keeps the screen redrawing for a short arrival or fade, then stops. Does nothing when motion is off. */
   const animate = (ms: number) => {
     if (!motion()) return;
@@ -175,10 +203,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     });
 
   /** Takes something that was shown off the screen again. */
-  const remove = (c: Component) => {
-    tui.removeChild(c);
-    transcript = transcript.filter((t) => t !== c);
-  };
+  const remove = (c: Component) => transcript.removeChild(c);
   // What the agent shows and asks goes through these.
   session.ui.onRetry = (retry) => {
     if (block && retry.takeBack) {
@@ -204,7 +229,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       insert(block.view);
     }
     if (!block.text) working("Writing");
-    block.text += delta;
+    block.text += clean(delta);
     block.view.setText(block.text + caret());
     tui.requestRender();
   };
@@ -216,6 +241,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     cards.push(card);
     insert(card);
     working(callParts(name, input).join(" ").slice(0, 60));
+    if (busy) keep(true);
   };
   session.ui.onToolResult = (result) => {
     const card = cards.find((c) => !c.done && c.name === result.name);
@@ -224,6 +250,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (card) panel.saw(card.name, card.input, result.isError);
     working("Thinking");
     tui.requestRender();
+    if (busy) keep(true);
   };
   session.ui.onGate = (verdict) => {
     endBlock();
@@ -233,7 +260,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   };
   session.ui.onNotice = (text) => {
     block = undefined;
-    say(yellow(text));
+    say(yellow(clean(text)));
   };
   session.ui.onCompact = (result) => {
     endBlock();
@@ -248,6 +275,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       onNote = (text) => {
         onNote = undefined;
         showUser(text);
+        host.heard?.(text);
         resolve(`The user said: ${text}`);
       };
     });
@@ -258,7 +286,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
       call.name === "browser" ? "The agent wants to open this web page in its browser:" : "The agent wants to read this web page:",
       "",
-      `  ${bold(String(call.input.url ?? "").trim())}`,
+      `  ${bold(spelled(String(call.input.url ?? "").trim()))}`,
       "",
       dim(asked.why),
     ]);
@@ -282,9 +310,9 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   };
   // The agent's own question: its choices, plus room for an answer it did not think of.
   session.ui.ask = async (asked, options) => {
-    const question = new Panel(accent(bold("The agent has a question")), accent, () => [asked]);
+    const question = new Panel(accent(bold("The agent has a question")), accent, () => [clean(asked)]);
     working("Waiting for your answer");
-    const answer = await pick("", [...options.map((label, i) => ({ value: `o${i}`, label, ...(i === 0 ? { description: "recommended" } : {}) })), { value: "other", label: "Something else", description: "type your own answer" }], question);
+    const answer = await pick("", [...options.map((label, i) => ({ value: `o${i}`, label: clean(label), ...(i === 0 ? { description: "recommended" } : {}) })), { value: "other", label: "Something else", description: "type your own answer" }], question);
     working("Thinking");
     cards.find((c) => !c.done && c.name === "ask")?.restart();
     if (answer === undefined) return undefined;
@@ -309,20 +337,28 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const [verb, what] = callParts(call.name, call.input);
     const isCommand = asked.kind === "command";
     const note = asked.kind === "note";
-    const outside = asked.kind === "outside" ? String(call.input.name ?? "") : undefined;
+    const outside = asked.kind === "outside" ? spelled(String(call.input.name ?? "")) : undefined;
+    const sent = spelled(String(call.input.args ?? "{}")).replace(/\s+/g, " ");
+    const command = spelled(String(call.input.command ?? "").trim());
     const prefix = asked.rememberAll?.map((p) => `"${p}"`).join(" and ");
     const diff = diffLines(call.name, call.input);
     const why = mode === "ask" && asked.canStopAsking ? `${asked.why} Shift+Tab changes that.` : asked.why;
+    // What the eye would miss is said: characters that do not show, and a command that is longer than the window.
+    const careful = [
+      ...(holdsUnseen(call.input) ? ["Careful: this holds characters that do not show, or that change how the text around them looks. They are written out here, like \\x1b or \\u202e."] : []),
+      ...(isCommand && command.split("\n").length > terminal.rows - 16 ? [`Careful: this command has ${command.split("\n").length} lines. Scroll up to read all of it.`] : []),
+    ];
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
       isCommand ? "The agent wants to run this command:" : note ? `The agent wants to remember this ${call.input.about === "user" ? "about you, for every project" : "about this project"}:` : outside !== undefined ? `The agent wants to use the outside tool ${bold(outside)} with:` : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
       "",
-      ...(outside !== undefined ? [`  ${String(call.input.args ?? "{}").replace(/\s+/g, " ").slice(0, 400)}`] : []),
-      ...(note ? [`  ${bold(String(call.input.note ?? "").trim())}`, ...(call.input.replaces ? [dim(`  in place of the note that holds "${String(call.input.replaces)}"`)] : [])] : []),
-      ...(isCommand ? [`  ${dim("$")} ${bold(String(call.input.command ?? "").trim())}`] : diff.slice(0, 10).map((d) => `  ${(d.sign === "+" ? green : red)(`${d.sign} ${d.text}`)}`)),
+      ...(outside !== undefined ? [`  ${sent.slice(0, 400)}${sent.length > 400 ? dim(` … ${sent.length - 400} more characters`) : ""}`] : []),
+      ...(note ? [`  ${bold(spelled(String(call.input.note ?? "").trim()))}`, ...(call.input.replaces ? [dim(`  in place of the note that holds "${spelled(String(call.input.replaces))}"`)] : [])] : []),
+      ...(isCommand ? [`  ${dim("$")} ${bold(command)}`] : diff.slice(0, 10).map((d) => `  ${(d.sign === "+" ? green : red)(`${d.sign} ${d.text}`)}`)),
       ...(diff.length > 10 ? [dim(`  … ${diff.length - 10} more lines`)] : []),
       "",
       // Looked up from the command itself, never the model's own account of it.
       ...(session.words === "plain" ? [bold("In plain words"), ...explainCall(call.name, call.input, diff).map((line) => (line.startsWith("Careful:") ? yellow(`  ${line}`) : `  ${line}`)), ""] : []),
+      ...careful.map((line) => yellow(line)),
       dim(why),
     ]);
     working("Waiting for your answer");
@@ -362,13 +398,15 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     endBlock();
     // The receipt is stamped in: its rows arrive one after another.
     const born = Date.now();
-    const lines = receipt.rows.flatMap((r) => r.lines.map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`));
+    const lines = receipt.rows.flatMap((r) => r.lines.map(spelled).map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`));
     insert(new Panel(colour(bold(receipt.testFirst ?? receipt.proved ? "Receipt ✓" : "Receipt")), colour, () => lines.map((line, i) => (i < Math.ceil(arrived(born, 450) * lines.length) ? line : ""))));
     animate(500);
   };
 
-  const send = async (text: string) => {
+  const send = (text: string) => (running = work(text));
+  const work = async (text: string) => {
     busy = true;
+    task = text;
     endBlock();
     cards = [];
     showUser(text === host.initPrompt ? "/init" : text);
@@ -387,20 +425,24 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const agent = session.agent;
     let ended: "ok" | "bad" | "work" = "work";
     try {
-      const result = await agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      const run = agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      // The message is in the conversation from here on, so nothing typed is lost whatever happens next.
+      keep(true);
+      const result = await run;
       fresh = false;
       spent.set(agent, result.summary);
       if (result.status === "aborted") say(dim("Interrupted. The conversation is kept; type to carry on."));
-      else if (result.error) say(red(`${result.status}: ${result.error}`));
+      else if (result.error) say(red(`${result.status}: ${clean(result.error)}`));
       else if (result.status === "max_turns") say(yellow(`Stopped at the turn limit after ${result.summary.turns} model calls. Type "continue" to carry on. To change the limit: the Turn limit row in /settings, or keyser config set turns off.`));
       else if (result.status !== "done" && result.status !== "max_cost") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
       ended = result.error ? "bad" : result.status === "done" ? "ok" : "work";
       if (result.unverified) say(yellow(`⚠ ${host.unverifiedLine(result.unverified)}`));
+      keep(cutShort);
       showReceipt();
-      host.save(text);
     } catch (e) {
       say(red(e instanceof Error ? e.message : String(e)));
       ended = "bad";
+      keep(cutShort);
     }
     // The edge of the typing box shows how the task ended, then settles.
     const endedAt = Date.now();
@@ -419,12 +461,62 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     refresh();
   };
 
-  const quit = () => {
+  let closing: Promise<string | undefined> | undefined;
+  /** Stops the work, gives the terminal back and saves. Says what became of the conversation. */
+  const close = () => (closing ??= (async () => {
     turn?.abort(new Error("interrupted"));
     loader.stop();
     clearInterval(ticker);
+    // First of all, since whoever ends the program may not wait for the rest.
+    if (busy) keep(true);
     tui.stop();
+    await Promise.race([running, new Promise((r) => setTimeout(r, STOPPING_MS))]);
+    // There may be room again by now.
+    if (unsaved) keep(false);
+    if (unsaved) return `This conversation could not be saved: ${unsaved}.`;
+    return task || host.resumedTitle ? "This conversation is saved. To carry on with it: keyser -c" : undefined;
+  })());
+  host.onLeaving?.(() => {
+    cutShort = busy;
+    return close();
+  });
+  const quit = () => void close().then((said) => {
+    if (said) terminal.write(`${unsaved ? yellow(said) : dim(said)}\r\n`);
     finish(0);
+  });
+
+  /** Work that was cut off, by a crash or a closed window, is offered again as the session opens. */
+  const offerToCarryOn = async () => {
+    const last = host.cutOff;
+    if (!last && !host.resumedCutOff) return;
+    const asked = pick("", [
+      { value: "go", label: "Carry on", description: "the agent goes on from where it stopped" },
+      ...(last ? [{ value: "open", label: "Open it and wait for me" }] : []),
+      { value: "leave", label: last ? "Leave it" : "Not now", description: last ? "it stays saved, under /resume" : "" },
+    ], new Panel(yellow(bold(last ? "The last work here was cut off" : "This work was cut off")), yellow, () => [
+      ...(last ? [bold(last.title || "(untitled)"), ""] : []),
+      dim(`Keyser stopped in the middle of it${last ? `, ${when(last.updated)}` : ""}. Everything up to then is kept.`),
+    ]));
+    // Someone who starts typing wants something else, and their words go in the box.
+    typeInPicker = (data) => {
+      if (data < " " && !data.startsWith("\x1b[200~")) return false;
+      closePicker?.();
+      editor.handleInput(data);
+      return true;
+    };
+    const answer = await asked;
+    try {
+      if (answer === "leave") host.settle?.(last?.id ?? "");
+      if (answer !== "go" && answer !== "open") return;
+      if (last) {
+        const title = await host.resume(last.id);
+        fresh = false;
+        say([dim(`Continuing "${title}".`), ...recap(session.agent.messages)].join("\n"));
+      }
+      if (answer === "go") void send(CARRY_ON);
+    } catch (e) {
+      say(red(e instanceof Error ? e.message : String(e)));
+    }
   };
 
   const context: CommandContext = {
@@ -433,13 +525,14 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     pick,
     send,
     clear: () => {
-      for (const c of transcript) tui.removeChild(c);
-      transcript = [];
+      transcript.clear();
       tui.requestRender(true);
     },
     mode: () => mode,
     look: (key, value) => {
       const took = look(key, value);
+      // What was drawn before is drawn again in the new look.
+      tui.invalidate();
       tui.requestRender(true);
       return took;
     },
@@ -480,6 +573,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (text.startsWith("/")) return void command(text);
     if (busy) {
       session.agent.steer(text);
+      host.heard?.(text);
+      keep(true);
       return showUser(text, session.agent.steerHint ?? "(the agent sees this before its next step)");
     }
     void send(text);
@@ -535,18 +630,21 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     tui.addChild(new Spacer(1));
     tui.addChild(welcome({ version: host.version, model: session.model, folder: shortPath(session.cwd), branch, safety }, Date.now()));
     animate(WELCOME_MS);
-    if (host.resumedTitle) {
-      insert(new Text(dim(`Continuing "${host.resumedTitle}"`), 1, 1));
-      for (const line of recap(session.agent.messages)) insert(new Text(line, 1, 0));
-      insert(new Spacer(1));
-    }
     // The greeting stays when /new clears the conversation.
-    transcript = [];
+    if (host.resumedTitle) {
+      tui.addChild(new Text(dim(`Continuing "${host.resumedTitle}"`), 1, 1));
+      for (const line of recap(session.agent.messages)) tui.addChild(new Text(line, 1, 0));
+      tui.addChild(new Spacer(1));
+    }
+    tui.addChild(transcript);
     // The box to type in and the status lines go under it, from the first moment.
     compose();
     refresh();
     tui.start();
-    if (host.firstTask?.trim()) void send(host.firstTask);
+    if (host.firstTask?.trim()) {
+      if (host.cutOff) say(dim(`The last conversation here, "${host.cutOff.title}", was cut off in the middle of its work. /resume opens it.`));
+      void send(host.firstTask);
+    } else void offerToCarryOn();
   });
 }
 
