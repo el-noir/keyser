@@ -2,7 +2,7 @@
 // with its file tools or with a command, can be put back. The record is a git repository of keyser's own, kept outside
 // the project. It never reads the project's git settings, so nothing in the folder can make it run a program.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface Snapshot {
@@ -55,7 +55,14 @@ export class SnapshotStore {
         mkdirSync(join(store.gitDir, "info"), { recursive: true });
         writeFileSync(join(store.gitDir, "info", "exclude"), SKIPPED.join("\n") + "\n");
       }
-      if (existsSync(store.indexFile)) store.points = JSON.parse(readFileSync(store.indexFile, "utf8")) as Snapshot[];
+      // Git leaves this behind when it is ended in the middle of a record, and then refuses every later one. The store is
+      // this session's alone, so whoever made it is gone.
+      rmSync(join(store.gitDir, "index.lock"), { force: true });
+      try {
+        if (existsSync(store.indexFile)) store.points = JSON.parse(readFileSync(store.indexFile, "utf8")) as Snapshot[];
+      } catch {
+        // Half-written. What came before cannot be found any more, and what comes now is recorded again.
+      }
       return store;
     } catch {
       return undefined;
@@ -103,7 +110,8 @@ export class SnapshotStore {
   }
 
   private save(): void {
-    writeFileSync(this.indexFile, JSON.stringify(this.points));
+    writeFileSync(`${this.indexFile}.tmp`, JSON.stringify(this.points));
+    renameSync(`${this.indexFile}.tmp`, this.indexFile);
   }
 
   list(): Snapshot[] {

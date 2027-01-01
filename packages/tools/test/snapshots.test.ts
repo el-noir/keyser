@@ -77,6 +77,26 @@ test("points survive reopening, and newer ones are dropped by a restore", () => 
   expect(store.list()[0]!.messages).toBeUndefined();
 });
 
+test("a session that was killed in the middle of a record goes on recording when it is opened again", () => {
+  const cwd = tmp();
+  const dir = join(tmp(), "s");
+  const store = SnapshotStore.open(dir, cwd)!;
+  writeFileSync(join(cwd, "a.txt"), "one\n");
+  const first = store.take({ kind: "run", label: "first" })!;
+  // What git and a half-finished write leave behind when everything is ended at once.
+  writeFileSync(join(dir, "git", "index.lock"), "");
+  const again = SnapshotStore.open(dir, cwd)!;
+  writeFileSync(join(cwd, "a.txt"), "two\n");
+  expect(again.take({ kind: "run", label: "second" })).toBeDefined();
+  expect(again.broken).toBeUndefined();
+  again.restore(first);
+  expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("one\n");
+  writeFileSync(join(dir, "points.json"), '[{"id":1,"ki');
+  const third = SnapshotStore.open(dir, cwd)!;
+  expect(third.list()).toEqual([]);
+  expect(third.take({ kind: "run", label: "third" })).toBeDefined();
+});
+
 test("a record taken in the background is the same record, and an unchanged folder is not stored twice", async () => {
   const cwd = tmp();
   const store = SnapshotStore.open(join(tmp(), "s"), cwd)!;
