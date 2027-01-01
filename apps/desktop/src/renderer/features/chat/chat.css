@@ -45,8 +45,8 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .step { --k: var(--k-other); display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 8px 0 0; border-radius: 7px; position: relative; }
 .k-read { --k: var(--k-read); } .k-edit { --k: var(--k-edit); } .k-run { --k: var(--k-run); } .k-web { --k: var(--k-web); } .k-other { --k: var(--k-other); } .k-think { --k: var(--k-think); }
 /* A step arrives from the left, and its mark lands a moment later. */
-.step-item { animation: step-in 0.34s var(--ease) both; }
-@keyframes step-in { from { opacity: 0; transform: translateX(-8px); } }
+.step-item { animation: row-in 0.34s var(--ease) both; }
+@keyframes row-in { from { opacity: 0; transform: translateX(-8px); } }
 .step-item .mark { animation: pop 0.42s var(--spring) 0.06s both; }
 .step.more { cursor: default; }
 .step.more:hover { background: linear-gradient(to right, transparent 26px, var(--hover) 26px); }
@@ -232,7 +232,6 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .fresh .hello { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
 .fresh .badge { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; margin-bottom: 22px; background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 22%, var(--raised)), var(--raised)); box-shadow: inset 0 0 0 1px var(--accent-line), inset 0 1px 0 #ffffff1f, 0 14px 44px color-mix(in srgb, var(--accent) 26%, transparent); color: var(--accent); animation: badge-in 0.7s var(--spring) both; }
 .fresh .badge .k-mark { color: var(--accent); }
-@keyframes badge-in { from { opacity: 0; transform: translateY(10px) scale(0.7) rotate(-8deg); } }
 .fresh h1 { font-size: 26px; font-weight: 620; letter-spacing: -0.028em; line-height: 1.2; animation: chat-in 0.5s var(--ease) 0.08s both; }
 .fresh h1 em { font-style: normal; background: var(--beam); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .fresh p { color: var(--text-2); margin: 8px 0 0; line-height: 1.5; user-select: text; font-size: 14.4px; animation: chat-in 0.5s var(--ease) 0.14s both; }
@@ -254,7 +253,6 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .chat::before { content: ""; position: absolute; left: -10%; right: -10%; bottom: -34%; height: 70%; background: radial-gradient(ellipse at 30% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%), radial-gradient(ellipse at 75% 100%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 58%); opacity: 0.35; transition: opacity 0.9s; pointer-events: none; animation: drift 14s ease-in-out infinite alternate; }
 .chat.working::before { opacity: 1; }
 .chat:has(.fresh)::before { opacity: 0.8; }
-@keyframes drift { from { transform: translateX(-4%) scaleY(0.92); } to { transform: translateX(4%) scaleY(1.08); } }
 .chat > * { position: relative; }
 .cut-off { display: flex; gap: 8px; align-items: center; padding: 10px 11px 10px 13px; font-size: 13px; background: var(--card); }
 .cut-off > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -276,32 +274,32 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .picture-veil .icon-button { position: fixed; top: 52px; right: 16px; width: 30px; height: 30px; background: #000000a8; color: #fff; }
 
 /* The live view of the work */
-.stage { --k: var(--accent); position: relative; border-radius: var(--r-4); background: linear-gradient(180deg, color-mix(in srgb, var(--k) 7%, var(--card)), var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 26%, var(--line)), 0 10px 34px #00000030; overflow: hidden; transition: box-shadow var(--slow); animation: chat-in 0.3s var(--ease) both; }
-.stage > header { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 0 14px 0 13px; font-size: 13.4px; min-width: 0; }
-.stage .doing { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
-.stage .doing b { font-weight: 550; color: var(--text); }
-.stage .doing b.mono { font-weight: 400; font-size: 12.4px; }
-.stage .shine { white-space: nowrap; }
+.now-stage { --k: var(--accent); position: relative; border-radius: var(--r-4); background: linear-gradient(180deg, color-mix(in srgb, var(--k) 7%, var(--card)), var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 26%, var(--line)), 0 10px 34px #00000030; overflow: hidden; transition: box-shadow var(--slow); animation: chat-in 0.3s var(--ease) both; }
+.now-stage > header { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 0 14px 0 13px; font-size: 13.4px; min-width: 0; }
+.now-stage .doing { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.now-stage .doing b { font-weight: 550; color: var(--text); }
+.now-stage .doing b.mono { font-weight: 400; font-size: 12.4px; }
+.now-stage .shine { white-space: nowrap; }
 /* A thin light that crosses the foot of the view for as long as something is going on. */
-.stage .sweep { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--k), transparent) 0 0 / 38% 100% no-repeat; animation: stage-sweep 1.5s linear infinite; }
+.now-stage .sweep { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--k), transparent) 0 0 / 38% 100% no-repeat; animation: stage-sweep 1.5s linear infinite; }
 @keyframes stage-sweep { from { background-position: -62% 0; } to { background-position: 162% 0; } }
-.stage .view { border-top: 1px solid color-mix(in srgb, var(--k) 16%, var(--line)); background: var(--editor); animation: view-in 0.28s var(--ease) both; }
+.now-stage .view { border-top: 1px solid color-mix(in srgb, var(--k) 16%, var(--line)); background: var(--editor); animation: view-in 0.28s var(--ease) both; }
 @keyframes view-in { from { opacity: 0; transform: translateY(-4px); } }
-.stage .file { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px 0 12px; font-size: 12.8px; }
-.stage .file b { font-weight: 550; white-space: nowrap; }
-.stage .view .code-lines { padding: 0 0 7px; max-height: 168px; overflow: hidden; }
+.now-stage .file { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px 0 12px; font-size: 12.8px; }
+.now-stage .file b { font-weight: 550; white-space: nowrap; }
+.now-stage .view .code-lines { padding: 0 0 7px; max-height: 168px; overflow: hidden; }
 /* A change is written out: each line is drawn from left to right, one after the other. */
-.stage .writing .code-line { animation: write-line 0.42s var(--ease) both; }
-.stage .writing .code-line:nth-child(2) { animation-delay: 0.09s; } .stage .writing .code-line:nth-child(3) { animation-delay: 0.18s; } .stage .writing .code-line:nth-child(4) { animation-delay: 0.27s; }
-.stage .writing .code-line:nth-child(5) { animation-delay: 0.36s; } .stage .writing .code-line:nth-child(6) { animation-delay: 0.45s; } .stage .writing .code-line:nth-child(n + 7) { animation-delay: 0.54s; }
+.now-stage .writing .code-line { animation: write-line 0.42s var(--ease) both; }
+.now-stage .writing .code-line:nth-child(2) { animation-delay: 0.09s; } .now-stage .writing .code-line:nth-child(3) { animation-delay: 0.18s; } .now-stage .writing .code-line:nth-child(4) { animation-delay: 0.27s; }
+.now-stage .writing .code-line:nth-child(5) { animation-delay: 0.36s; } .now-stage .writing .code-line:nth-child(6) { animation-delay: 0.45s; } .now-stage .writing .code-line:nth-child(n + 7) { animation-delay: 0.54s; }
 @keyframes write-line { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
-.stage .command { padding: 9px 13px 10px; font-size: 12.4px; line-height: 19px; }
-.stage .command .ran { display: flex; gap: 9px; align-items: center; color: var(--text); }
-.stage .command .cursor { width: 7px; height: 15px; border-radius: 1.5px; background: var(--k); animation: chat-blink 1s steps(1) infinite; flex: none; }
-.stage .command .said { margin-top: 5px; color: var(--text-2); white-space: pre; overflow: hidden; }
-.stage .command .said > div { overflow: hidden; text-overflow: ellipsis; animation: step-in 0.28s var(--ease) both; }
-.stage .reading .file { position: relative; overflow: hidden; }
-.stage.running .reading .file::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--k) 18%, transparent), transparent) 0 0 / 45% 100% no-repeat; animation: stage-sweep 1.1s linear infinite; }
+.now-stage .command { padding: 9px 13px 10px; font-size: 12.4px; line-height: 19px; }
+.now-stage .command .ran { display: flex; gap: 9px; align-items: center; color: var(--text); }
+.now-stage .command .cursor { width: 7px; height: 15px; border-radius: 1.5px; background: var(--k); animation: chat-blink 1s steps(1) infinite; flex: none; }
+.now-stage .command .said { margin-top: 5px; color: var(--text-2); white-space: pre; overflow: hidden; }
+.now-stage .command .said > div { overflow: hidden; text-overflow: ellipsis; animation: row-in 0.28s var(--ease) both; }
+.now-stage .reading .file { position: relative; overflow: hidden; }
+.now-stage.running .reading .file::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--k) 18%, transparent), transparent) 0 0 / 45% 100% no-repeat; animation: stage-sweep 1.1s linear infinite; }
 
 /* Where the time went */
 .tape { display: flex; align-items: center; gap: 12px; margin-top: -6px; min-width: 0; }
@@ -309,7 +307,7 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .tape .strip i { --k: var(--k-other); min-width: 2px; flex-basis: 0; border-radius: 3px; background: var(--k); opacity: 0.85; transition: flex-grow 0.25s linear, opacity var(--quick), transform var(--quick); }
 .tape .strip i.k-think { opacity: 0.5; }
 .tape .strip i:hover { opacity: 1; transform: scaleY(1.8); }
-.tape .strip i.now { opacity: 1; animation: tape-now 1.1s ease-in-out infinite; }
+.tape .strip i.now { opacity: 1; background: var(--accent); animation: tape-now 1.1s ease-in-out infinite; }
 @keyframes tape-now { 50% { opacity: 0.45; } }
 .tape .legend { display: flex; gap: 12px; font-size: 11.8px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tape .legend span { display: flex; align-items: center; gap: 5px; }
@@ -320,6 +318,8 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .composer.busy { border-color: transparent; }
 .composer.busy::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; background: conic-gradient(from var(--turn), transparent 0 58%, var(--accent) 78%, var(--accent-2) 88%, transparent 100%), var(--line-strong); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: beam 2.6s linear infinite; pointer-events: none; }
 .composer.busy .send { background: var(--selected); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.stage .follow { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 12px; font-size: 12.2px; color: var(--text-3); white-space: nowrap; transition: background var(--quick), color var(--quick); }
-.stage .follow:hover { background: var(--hover); color: var(--text); }
-.stage .follow[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.now-stage .follow { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 12px; font-size: 12.2px; color: var(--text-3); white-space: nowrap; transition: background var(--quick), color var(--quick); }
+.now-stage .follow:hover { background: var(--hover); color: var(--text); }
+.now-stage .follow[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.ask { border-color: color-mix(in srgb, var(--changed) 34%, var(--line-strong)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--changed) 7%, transparent), 0 14px 40px #0000003d; animation: ask-in 0.42s var(--spring) both; }
+@keyframes ask-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } }

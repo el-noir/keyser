@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The desktop app has a new look. The chat, the panes and the files each float on a panel of their own, and one
+  accent colour marks what is alive in the window. Settings > Look has six accents, and a choice of how much moves:
+  full, calm or off.
+- The desktop app shows Keyser working as it happens. A live view under the steps says what it is doing this moment,
+  writes out a change line by line and shows what a command printed. Each kind of step has a colour of its own, and a
+  strip under "Working" shows where the time went: the model, or the steps.
+- Follow Keyser's work: the file it is reading or editing is marked in the files list, and a file it changes opens
+  beside the chat with the change marked. The "Following" button on the live view, or Settings > Look, turns it off.
+- An empty chat in the desktop app offers three things to start with.
 - The desktop app keeps working when you close its window. Closing while Keyser is busy asks whether to keep
   working or stop. If it keeps working, a Keyser icon by the clock (the menu bar on a Mac) shows what it is doing,
   opens the window again and can stop the work. You get a notification when the work is done, and when Keyser has a

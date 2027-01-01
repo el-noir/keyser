@@ -47,7 +47,7 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
         {shown && work.length > 0 && <div className="work-list">{work.map((b, i) => <BlockView key={i} block={b} quiet live={working && (b.kind !== "text" || (i === work.length - 1 && !answer.length))} />)}</div>}
         <Pictures pictures={pictures} />
         {answer.map((b, i) => <BlockView key={i} block={b} live={working && i === answer.length - 1} />)}
-        {working && <Stage step={answer.length ? undefined : steps.at(-1)} activity={activity} answering={answer.some((b) => b.kind === "text")} />}
+        {working && !chat.talk.asks.length && <Stage step={answer.length ? undefined : steps.at(-1)} activity={activity} answering={answer.some((b) => b.kind === "text")} />}
         {!working && <Result turn={turn} steps={steps} chat={chat} last={last} />}
       </div>
     </>

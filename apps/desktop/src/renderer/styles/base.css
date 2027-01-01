@@ -24,6 +24,8 @@ kbd { font: 11.5px var(--ui); opacity: 0.62; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px) scale(0.985); } }
 @keyframes drop { from { opacity: 0; transform: translateY(-4px) scale(0.985); } }
 @keyframes appear { from { opacity: 0; } }
+@keyframes badge-in { from { opacity: 0; transform: translateY(10px) scale(0.7) rotate(-8deg); } }
+@keyframes drift { from { transform: translateX(-4%) scaleY(0.92); } to { transform: translateX(4%) scaleY(1.08); } }
 @keyframes pop { from { opacity: 0; transform: scale(0.5); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes beam { to { --turn: 360deg; } }

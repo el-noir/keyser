@@ -30,7 +30,7 @@ The files are not signed with a paid certificate, so each system asks once befor
 
 | Part | What it does |
 | --- | --- |
-| Tabs along the top | One chat each. A blue dot means it is working, a yellow one that it waits for your answer |
+| Tabs along the top | One chat each. A turning ring means it is working, a yellow dot that it waits for your answer |
 | The chat | Your messages, each step as it happens, the answer, what changed and what shows that it works |
 | Files | The project's folders. Changed files are yellow with an M, new ones green with an A. Right-click for more |
 | Terminal | Your own shell in the project folder |
@@ -40,6 +40,22 @@ The files are not signed with a paid certificate, so each system asks once befor
 
 Drag a pane's tab to move it, split the area or put panes together. Each project remembers what was open. Terminals are
 not brought back.
+
+## Watching Keyser work
+
+While Keyser works, the chat shows it as it happens:
+
+- Each step arrives as a line with a coloured mark: blue for reading and searching, green for changing files, violet
+  for commands, teal for the web and the browser.
+- Under the steps a live view says what Keyser is doing this moment. A change is written out line by line, and a
+  command shows what it printed when it ends.
+- A strip under "Working" shows where the time went. The grey pieces are the model thinking, the coloured ones are
+  steps. Point at a piece to see which step it was and how long it took.
+- With **Following** on, the file Keyser is reading or editing is marked in the files list, and a file it changes
+  opens beside the chat with the change marked. Click **Following** on the live view to turn that off.
+
+**Settings > Look** has the accent colour, how much moves in the window (full, calm or off), and the same Follow
+switch. These are kept on this computer.
 
 ## The first start
 

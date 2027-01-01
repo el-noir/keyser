@@ -27,7 +27,7 @@ export function Stage({ step, activity, answering }: { step: Step | undefined; a
   const headline = activity || (running ? DOING[step.tool] ?? step.verb : answering ? "Writing the answer" : "Thinking");
   const subject = running && !activity ? (path ? nameOf(path) : step.what) : "";
   return (
-    <section className={`stage k-${step ? kindOf(step.tool) : "think"}${running ? " running" : ""}`} aria-label="What Keyser is doing now">
+    <section className={`now-stage k-${step ? kindOf(step.tool) : "think"}${running ? " running" : ""}`} aria-label="What Keyser is doing now">
       <header>
         <Mark state={running ? "doing" : "thinking"} size={17} />
         <span className="doing"><span className="shine ambient">{headline}</span>{subject && <b className={path ? "cut" : "cut mono"}>{subject}</b>}</span>

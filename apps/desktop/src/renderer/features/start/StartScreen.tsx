@@ -9,9 +9,9 @@ import "./start.css";
 export function StartScreen() {
   const { recent, account } = useApp();
   return (
-    <main className="start">
+    <main className="start ambient">
       <div onKeyDown={arrows}>
-        <Logo size={34} />
+        <span className="hero-badge"><Logo size={28} /></span>
         <h1>Open a project</h1>
         <p>Keyser works inside one folder at a time. Choose a folder with your code, or an empty one to start something new.</p>
         <button className="button main" autoFocus onClick={pickFolder}><FolderOpen size={15} />Open folder</button>

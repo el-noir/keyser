@@ -1,0 +1,54 @@
+import { expect, test } from "bun:test";
+import { nextLength } from "../../src/renderer/features/chat/smooth.ts";
+import { readLook } from "../../src/renderer/state/look.ts";
+import { apply, emptyTalk, kindOf, tape, type Talk } from "../../src/renderer/state/transcript.ts";
+
+const step = (n: number, tool: string, state: "running" | "ok" = "running") => ({ n, tool, verb: tool, what: "x", state });
+
+test("where the time of an answer went is told from when each step began and ended", () => {
+  let talk: Talk = { ...emptyTalk(), status: "ready" };
+  const at = (event: Parameters<typeof apply>[1], now: number) => void (talk = apply(talk, event, now));
+  at({ type: "item", item: { kind: "user", text: "fix it" } }, 1000);
+  at({ type: "working", since: 1000 }, 1000);
+  at({ type: "item", item: { kind: "step", step: step(1, "read") } }, 3000);
+  at({ type: "step", step: step(1, "read", "ok") }, 3500);
+  at({ type: "item", item: { kind: "step", step: step(2, "bash") } }, 5000);
+  // Still running: it reaches to now.
+  const live = tape(talk.turns[0]!, 7000);
+  expect(live.parts.map((p) => [p.kind, Math.round(p.seconds * 10) / 10])).toEqual([["think", 2], ["read", 0.5], ["think", 1.5], ["run", 2]]);
+  expect(live.parts.reduce((sum, p) => sum + p.size, 0)).toBeCloseTo(1);
+  at({ type: "step", step: step(2, "bash", "ok") }, 8000);
+  at({ type: "idle", status: "done" }, 9000);
+  const done = tape(talk.turns[0]!, 99_000);
+  expect([done.model, done.tools]).toEqual([4.5, 3.5]);
+  expect(done.parts.at(-1)).toMatchObject({ kind: "think", seconds: 1 });
+});
+
+test("a conversation that was opened again has no times, and so no strip", () => {
+  const talk = apply(emptyTalk(), { type: "ready", state: null as never, items: [{ kind: "user", text: "hello" }, { kind: "step", step: step(-1, "read", "ok") }] }, 5000);
+  expect(tape(talk.turns[0]!, 6000).parts).toEqual([]);
+});
+
+test("steps are coloured by what they are", () => {
+  expect(["read", "search", "edit", "write", "bash", "browser", "todo"].map(kindOf)).toEqual(["read", "read", "edit", "edit", "run", "web", "other"]);
+});
+
+test("text that arrived in one piece is shown in a few steps, and always ends whole", () => {
+  let shown = 0;
+  let frames = 0;
+  while (shown < 900 && frames < 200) {
+    shown = nextLength(shown, 900);
+    frames++;
+  }
+  expect(shown).toBe(900);
+  expect(frames).toBeGreaterThan(10);
+  expect(frames).toBeLessThan(70);
+  expect(nextLength(900, 900)).toBe(900);
+});
+
+test("a saved look with something unknown in it falls back to how the app starts", () => {
+  expect(readLook(null)).toEqual({ accent: "ember", motion: "full", follow: true });
+  expect(readLook('{"accent":"ocean","motion":"calm","follow":false}')).toEqual({ accent: "ocean", motion: "calm", follow: false });
+  expect(readLook('{"accent":"plaid","motion":"wild","follow":"yes"}')).toEqual({ accent: "ember", motion: "full", follow: true });
+  expect(readLook("not json")).toEqual({ accent: "ember", motion: "full", follow: true });
+});
