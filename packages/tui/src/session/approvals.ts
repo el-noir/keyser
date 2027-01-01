@@ -17,12 +17,11 @@ const FILE_TOOLS = new Set(["write", "edit"]);
  * `commandsSandboxed` is true when commands really run confined: no network, writes only inside the project.
  */
 export function needsApproval(mode: ApprovalMode, tool: string, commandsSandboxed: boolean, webSeen = false): boolean {
-  // Text from the web can carry instructions aimed at the agent. Where nothing confines commands, one that follows
-  // web content waits for the user even with asking turned off.
   // A note outlives the session. One written after web content could carry that content's instructions into every
   // later session, so it waits for the user whatever the mode. Otherwise it is like an edit: asked about only in ask mode.
   if (tool === "remember") return mode === "ask" || webSeen;
-  if (mode === "full-auto") return tool === "bash" && !commandsSandboxed && webSeen;
+  // "Never ask" means never: the user was told what that leaves unprotected when they chose it.
+  if (mode === "full-auto") return false;
   if (mode === "ask") return true;
   if (FILE_TOOLS.has(tool)) return false;
   // An outside tool acts beyond the project and beyond the sandbox, so only "never ask" lets it through.
@@ -42,23 +41,82 @@ export function modeChoices(sandboxed: boolean): { value: ApprovalMode; label: s
   ];
 }
 
-/** Characters that let one command line run another, redirect output or substitute a result. */
-const SHELL_JOINERS = /[;&|<>`\n\r]|\$\(/;
+/**
+ * Splits a command line into the commands it chains with `&&`, `||`, `;` or `|`. Undefined when the line does
+ * something no list of allowed commands can vouch for: it redirects output, substitutes another command's result,
+ * groups commands in brackets, runs one in the background, or its quoting cannot be read the same way by every shell.
+ */
+export function commandParts(command: string): string[] | undefined {
+  const line = command.trim();
+  if (!line || /[\n\r`]/.test(line)) return undefined;
+  const parts: string[] = [];
+  let quote = "";
+  let part = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    const next = line[i + 1] ?? "";
+    // bash reads a backslash before a quote as an escape and PowerShell does not, so where the quote ends is unknown.
+    if (c === "\\" && (next === "'" || next === '"')) return undefined;
+    // Both shells run $( ) inside double quotes.
+    if (c === "$" && next === "(" && quote !== "'") return undefined;
+    if (quote) {
+      if (c === quote) quote = "";
+      part += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      part += c;
+    } else if ("<>(){}".includes(c)) return undefined;
+    else if (c === ";" || c === "|" || c === "&") {
+      if (c === "&" && next !== "&") return undefined;
+      if (c !== ";" && next === c) i++;
+      if (!part.trim()) return undefined;
+      parts.push(part.trim());
+      part = "";
+    } else part += c;
+  }
+  if (quote) return undefined;
+  // A line may end with a semicolon, and with nothing else.
+  if (part.trim()) parts.push(part.trim());
+  else if (!line.endsWith(";") || line.endsWith(";;")) return undefined;
+  return parts;
+}
 
 /**
  * The part of a command worth remembering as "always allowed": the program, plus its subcommand when it has one.
- * `git status --short` gives `git status`; `ls -la src` gives `ls`.
+ * `git status --short` gives `git status`; `ls -la src` gives `ls`; `cd app` gives `cd`.
  */
 export function commandPrefix(command: string): string {
   const [program = "", second = ""] = command.trim().split(/\s+/);
+  // What follows a change of folder is the folder, never a subcommand.
+  if (/^(cd|chdir|pushd|popd|set-location|sl)$/i.test(program)) return program;
   return /^[a-z][a-z0-9-]*$/i.test(second) ? `${program} ${second}` : program;
 }
 
-/** True when the command starts with an allowed prefix and cannot smuggle a second command along. */
+const covers = (part: string, allowed: string[]) => allowed.some((prefix) => part === prefix || part.startsWith(`${prefix} `));
+
+/**
+ * True when every command on the line starts with an allowed prefix and nothing else can ride along:
+ * `cd app && npm test` passes once both `cd` and `npm test` are allowed.
+ */
 export function isAllowed(command: string, allowed: string[]): boolean {
-  const line = command.trim();
-  if (!line || SHELL_JOINERS.test(line)) return false;
-  return allowed.some((prefix) => line === prefix || line.startsWith(`${prefix} `));
+  const parts = commandParts(command);
+  return parts !== undefined && parts.length > 0 && parts.every((part) => covers(part, allowed));
+}
+
+/** Most prefixes one yes may add to the list. A longer chain is read each time. */
+const MOST_REMEMBERED = 3;
+
+/**
+ * What would have to be allowed for this command to stop asking: one prefix for each command on the line that is
+ * not allowed yet. Undefined where remembering is not safe, or would take more than a few.
+ */
+export function prefixesToAllow(command: string, allowed: string[]): string[] | undefined {
+  const parts = commandParts(command);
+  if (!parts?.length) return undefined;
+  const missing = [...new Set(parts.filter((part) => !covers(part, allowed)).map(commandPrefix))];
+  // A prefix that is itself quoted or oddly spelled could cover more than it shows.
+  if (!missing.length || missing.length > MOST_REMEMBERED || missing.some((prefix) => !/^[\w.\/:=@+-]+( [\w-]+)?$/.test(prefix))) return undefined;
+  return missing;
 }
 
 /** The host a web_fetch call would contact, or undefined when the address is not one. */
@@ -101,8 +159,10 @@ export interface Question {
   key: string;
   /** Why it is being asked, in words for the user. */
   why: string;
-  /** The command prefix, or the site, that can be allowed from now on. Absent where remembering it is not safe. */
+  /** The command prefixes, or the site, that can be allowed from now on, as shown to the user. Absent where remembering it is not safe. */
   remember?: string;
+  /** Each thing a "remember" answer adds to the list: several for a line that chains commands, one otherwise. */
+  rememberAll?: string[];
   /** False when no earlier yes may cover this call, so "stop asking this session" is not offered. */
   canStopAsking: boolean;
 }
@@ -125,28 +185,26 @@ export function questionFor(call: { name: string; input: Record<string, unknown>
   // In private mode, where nothing keeps a command off the network, the user reads every one. No earlier yes covers it.
   const unheld = isCommand && ctx.privateUnheld;
   // A note written after web content waits for the user every time, whatever was said before.
-  const afterWeb = unheld || ((ctx.mode === "full-auto" || note) && ctx.webSeen);
+  const everyTime = unheld || (note && ctx.webSeen);
   // Outside tools are remembered one by one: a yes to reading issues is not a yes to closing them.
   const outside = call.name === "tool_call" ? String(call.input.name ?? "") : undefined;
   const key = outside === undefined ? call.name : `tool_call:${outside}`;
   if (!unheld) {
-    if ((ctx.always.has(key) && !afterWeb) || !needsApproval(ctx.mode, call.name, ctx.sandboxed, ctx.webSeen)) return undefined;
+    if ((ctx.always.has(key) && !everyTime) || !needsApproval(ctx.mode, call.name, ctx.sandboxed, ctx.webSeen)) return undefined;
     if (isCommand && isAllowed(command, ctx.allowed)) return undefined;
   }
-  const prefix = commandPrefix(command);
+  const prefixes = !unheld && isCommand ? prefixesToAllow(command, ctx.allowed) : undefined;
   const why = unheld
     ? "Private mode: this system has no sandbox that keeps commands off the network, so a command could send your code anywhere. Read it before you agree."
-    : afterWeb && note
+    : everyTime
     ? "The agent has read from the web in this conversation. A note is read into every later session, so check that it says nothing the web page wanted said."
-    : afterWeb
-    ? "The agent has read from the web in this conversation, and this system has no sandbox, so commands wait for you even with asking off."
     : ctx.mode === "ask" ? "You are in ask mode, so every change waits for you." : outside !== undefined ? "Outside tools act beyond this folder and its sandbox, so each one waits for you." : "This system has no sandbox to hold commands in, so each one waits for you.";
   return {
     kind: isCommand ? "command" : note ? "note" : outside !== undefined ? "outside" : "change",
     key,
     why,
-    // Offered only where remembering it is safe: one plain command, nothing chained on.
-    ...(!unheld && isCommand && isAllowed(command, [prefix]) ? { remember: prefix } : {}),
-    canStopAsking: !afterWeb,
+    // Offered only where remembering it is safe: plain commands, each named, nothing hidden in the line.
+    ...(prefixes ? { remember: prefixes.join(", "), rememberAll: prefixes } : {}),
+    canStopAsking: !everyTime,
   };
 }

@@ -191,7 +191,7 @@ function start(session: Session, version: string): Promise<number> {
     if (answer.choice === "yes") return true;
     if (answer.choice === "remember" && asked.remember) {
       if (asked.kind === "site") host.setAllowedSites([...new Set([...host.allowedSites(), asked.remember])]);
-      else host.setAllowed([...new Set([...host.allowed(), asked.remember])]);
+      else host.setAllowed([...new Set([...host.allowed(), ...(asked.rememberAll ?? [asked.remember])])]);
       return true;
     }
     if (answer.choice === "session" && asked.canStopAsking) {
@@ -281,6 +281,12 @@ function start(session: Session, version: string): Promise<number> {
     setMode: ({ mode }) => {
       if (!modeChoices(true).some((m) => m.value === mode)) throw new Error(`There is no mode "${mode}".`);
       session.approvals = mode;
+      // Kept for the chats opened after this one. A choice that has to be made again in every chat is not a choice.
+      try {
+        host.saveMode(mode);
+      } catch {
+        // A settings file that cannot be written leaves the choice in force for this chat.
+      }
       changed();
       return null;
     },

@@ -86,6 +86,33 @@ test("a command waits for a yes, an answer that was not offered is a no, and sto
   await a.close();
 }, SLOW);
 
+test("what the person allowed is not asked again: a chain of commands, and the mode in the next chat", async () => {
+  const a = app(d, args());
+  expect((await a.next("ready")).state.mode).toBe("auto-edit");
+  const chained = "cd . && echo one";
+  await a.call("send", { text: task("run it", [{ name: "bash", input: { command: chained } }, "Ran."]) });
+  const first = await a.asked();
+  // One yes covers each command on the line.
+  expect(first.remember).toBe("cd, echo one");
+  await a.call("answer", { id: first.id, answer: { choice: "remember" } });
+  expect((await a.next("idle")).status).toBe("done");
+  // The same commands, chained another way, go straight through.
+  await a.call("send", { text: task("again", [{ name: "bash", input: { command: "echo one two; cd ." } }, "Ran again."]) });
+  expect((await a.next("idle")).status).toBe("done");
+  expect(a.events.filter((e) => e.type === "ask")).toHaveLength(1);
+  await a.call("setMode", { mode: "full-auto" });
+  await a.close();
+
+  // A chat opened afterwards starts in the mode that was chosen, and asks nothing.
+  const b = app(d, ["chat", "--cwd", folder, "--model", "lab/small", "--sandbox", "off", "--no-gate"]);
+  expect((await b.next("ready")).state.mode).toBe("full-auto");
+  await b.call("send", { text: task("more", [{ name: "bash", input: { command: "echo three > three.txt" } }, "Wrote it."]) });
+  expect((await b.next("idle")).status).toBe("done");
+  expect(b.events.some((e) => e.type === "ask")).toBe(false);
+  expect(existsSync(join(d.project, "three.txt"))).toBe(true);
+  await b.close();
+}, SLOW);
+
 test("going back to a message returns the files, the conversation and the words", async () => {
   d.file("a.txt", "one\n");
   const a = app(d, args());
