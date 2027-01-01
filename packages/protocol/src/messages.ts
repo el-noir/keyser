@@ -1,5 +1,7 @@
 // What an app and the keyser program say to each other. The app starts `keyser serve account` once, and
-// `keyser serve chat` for every open conversation, then speaks JSON lines over standard input and output.
+// `keyser serve chat` for every open conversation, then speaks JSON lines over standard input and output. An app that
+// wants conversations to go on while nothing shows them starts `keyser serve hub` instead, which runs the `serve chat`
+// programs itself (hub.ts).
 
 export type AskMode = "ask" | "auto-edit" | "full-auto";
 

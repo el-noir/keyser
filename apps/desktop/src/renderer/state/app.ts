@@ -1,7 +1,7 @@
 // What the whole window shares: the open project, the theme, what is showing at the side, and the account.
 import { create } from "zustand";
 import type { AccountMethods, Params, ProviderRow, Result, UpdateState } from "@protocol/messages.ts";
-import type { Boot, ProjectInfo, Theme } from "@shared/api.ts";
+import type { Boot, OnClose, ProjectInfo, Theme, Unfinished } from "@shared/api.ts";
 import { errorText } from "@/lib/words.ts";
 import { agentPage } from "@/features/browser/agent.ts";
 import { send, useChats } from "./chats.ts";
@@ -42,10 +42,14 @@ interface AppState {
   update: UpdateState | null;
   /** True while a newer version is being downloaded. */
   updating: boolean;
+  /** What closing the window does while Keyser is working. */
+  onClose: OnClose;
+  /** Work in this project that was cut off when the app last stopped without warning. */
+  cutOff: Unfinished[];
 }
 
 export const useApp = create<AppState>(() => ({
-  boot: null, project: null, recent: [], dark: true, theme: "system", dock: "files", settings: false, finder: false, account: null, setup: false, onboarding: false, accountTrouble: "", message: "", confirm: null, signInUrl: "", update: null, updating: false,
+  boot: null, project: null, recent: [], dark: true, theme: "system", dock: "files", settings: false, finder: false, account: null, setup: false, onboarding: false, accountTrouble: "", message: "", confirm: null, signInUrl: "", update: null, updating: false, onClose: "ask", cutOff: [],
 }));
 
 const set = useApp.setState;
@@ -96,13 +100,48 @@ export function installUpdate() {
   const { update, updating } = useApp.getState();
   if (!update?.latest || updating) return;
   const version = update.latest;
-  set({ confirm: { title: `Update Keyser to ${version}?`, detail: "Keyser downloads it, checks it against the release's checksums, and restarts. Chats are saved; work that is going on stops. The keyser command in your terminal is updated with it.", buttons: [{ label: "Update", act: async () => {
-    set({ updating: true });
-    say(`Downloading Keyser ${version}…`);
-    const note = await attempt(window.keyser.call("installUpdate", { version }));
+  const go = (when: "now" | "idle") => async () => {
+    if (when === "now") {
+      set({ updating: true });
+      say(`Downloading Keyser ${version}…`);
+    }
+    const note = await attempt(window.keyser.call("installUpdate", { version, when }));
     set({ updating: false });
     if (note) say(note);
-  } }, { label: "Not now" }] } });
+  };
+  const how = "Keyser downloads it, checks it against the release's checksums, and restarts. The keyser command in your terminal is updated with it.";
+  // In the middle of work the update can wait for it. Taken at once, the work stops and is offered again afterwards.
+  if (Object.values(useChats.getState().chats).some((c) => c.talk.since !== null)) return set({ confirm: { title: `Update Keyser to ${version}?`, detail: `Keyser is still working. The update can wait until the work is done. If you update now, the work stops, and Keyser offers to carry on with it afterwards. ${how}`, buttons: [{ label: "Update when the work is done", act: go("idle") }, { label: "Update now", act: go("now") }, { label: "Not now" }] } });
+  set({ confirm: { title: `Update Keyser to ${version}?`, detail: `${how} Chats are saved.`, buttons: [{ label: "Update", act: go("now") }, { label: "Not now" }] } });
+}
+
+export async function setOnClose(onClose: OnClose) {
+  set({ onClose });
+  await attempt(window.keyser.call("setOnClose", { onClose }));
+}
+
+/** Opens the chats of this project whose work was cut off, so that carrying on is one press away. */
+async function offerCutOff(root: string, all: Unfinished[]) {
+  const mine = all.filter((c) => c.root === root);
+  if (!mine.length) return;
+  await useChats.getState().loadPast();
+  if (useApp.getState().project?.root !== root) return;
+  // Work that stopped before anything of it was saved has nothing to carry on from.
+  const saved = new Set(useChats.getState().past.map((p) => p.id));
+  for (const gone of mine.filter((c) => !saved.has(c.session))) void window.keyser.call("settleCutOff", { session: gone.session });
+  const cutOff = mine.filter((c) => saved.has(c.session));
+  set({ cutOff });
+  if (!cutOff.length) return;
+  // An empty chat that was only there because nothing else was has done its job.
+  const empty = Object.values(useChats.getState().chats).filter((c) => !c.session && !c.draft && !c.early && !c.talk.turns.length);
+  for (const c of cutOff.toReversed()) useChats.getState().open(c.session, c.title);
+  for (const c of empty) useChats.getState().close(c.key);
+}
+
+/** The person carried on with cut-off work, or let it go. */
+export function settleCutOff(session: string) {
+  set((s) => ({ cutOff: s.cutOff.filter((c) => c.session !== session) }));
+  void window.keyser.call("settleCutOff", { session });
 }
 
 /** Setup is over: chats that could not start for want of a model try again. */
@@ -127,11 +166,12 @@ function show(dark: boolean) {
 }
 
 function enter(project: ProjectInfo) {
-  set({ project, setup: false, settings: false, dock: "files" });
+  set({ project, setup: false, settings: false, dock: "files", cutOff: [] });
   useChats.getState().reset();
   usePanes.getState().reset();
   useFiles.getState().reset();
   restore(project.root);
+  void offerCutOff(project.root, useApp.getState().boot?.cutOff ?? []);
   void refreshAccount().then(() => checkUpdate());
 }
 
@@ -170,10 +210,16 @@ export const toggleDock = (dock: Exclude<Dock, null>) => set((s) => ({ dock: s.d
 export async function start() {
   const boot = await window.keyser.call("boot");
   show(boot.dark);
-  set({ boot, theme: boot.theme, recent: boot.recent });
+  set({ boot, theme: boot.theme, recent: boot.recent, onClose: boot.onClose });
   document.documentElement.dataset.platform = boot.platform;
   window.keyser.on("dark", ({ dark }) => show(dark));
   window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
+  window.keyser.on("show", ({ chat }) => {
+    const found = Object.values(useChats.getState().chats).find((c) => c.engine === chat);
+    if (!found) return;
+    set({ settings: false, setup: false });
+    useChats.getState().select(found.key);
+  });
   window.keyser.on("disk", ({ folders }) => useFiles.getState().changed(folders));
   window.keyser.on("popup", ({ url }) => void usePanes.getState().openBrowser(url));
   window.keyser.on("agentPage", ({ chat, show }) => agentPage(chat, show));

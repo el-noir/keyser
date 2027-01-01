@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app } from "electron";
 import { lineReader, toLine } from "@protocol/lines.ts";
-import type { AccountEvent, ChatEvent, FromEngine } from "@protocol/messages.ts";
+import type { ChatEvent } from "@protocol/messages.ts";
 import { environment } from "./environment.ts";
 
 /** The packaged app carries the program. While developing, it runs from this repository's source. */
@@ -33,7 +33,7 @@ export class Engine<E = ChatEvent> {
   constructor(args: string[], folder: string, onEvent: (event: E) => void = () => {}) {
     const [command = "", ...first] = program();
     this.#child = spawn(command, [...first, "serve", ...args], { cwd: folder, env: environment(), windowsHide: true });
-    const read = lineReader<FromEngine>((message) => {
+    const read = lineReader<{ id: number; result: unknown } | { id: number; error: string } | { event: unknown }>((message) => {
       if ("event" in message) {
         // Its own account of why it cannot go on is the one to show, not the bare fact that it then stopped.
         if ((message.event as { type?: string }).type === "failed") this.#told = true;
@@ -73,12 +73,12 @@ export class Engine<E = ChatEvent> {
     });
   }
 
-  /** Lets it save and stop by itself, and ends it if it does not. */
-  close() {
+  /** Lets it save and stop by itself, and ends it if it has not after `patience` milliseconds. */
+  close(patience = 3000) {
     if (this.#closing || this.#ended) return;
     this.#closing = true;
     this.#child.stdin.end();
-    const timer = setTimeout(() => this.#child.kill(), 3000);
+    const timer = setTimeout(() => this.#child.kill(), patience);
     const gone = new Promise<void>((resolve) => this.#child.once("close", () => {
       clearTimeout(timer);
       stopping.delete(gone);

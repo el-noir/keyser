@@ -3,6 +3,16 @@ import type { AccountEvent, AccountMethods, ChatEvent, ChatMethods, CommandState
 
 export type Theme = "system" | "dark" | "light";
 
+/** What closing a window does while the agent is working in it: ask each time, keep working, or stop the work. */
+export type OnClose = "ask" | "keep" | "stop";
+
+/** A piece of work, by the folder and the saved conversation it belongs to. */
+export interface Unfinished {
+  root: string;
+  session: string;
+  title: string;
+}
+
 export interface ProjectInfo {
   /** The folder's full path. */
   root: string;
@@ -16,6 +26,9 @@ export interface Boot {
   dark: boolean;
   project: ProjectInfo | null;
   recent: ProjectInfo[];
+  onClose: OnClose;
+  /** Work that was going on when the app last stopped without warning, such as when the computer was shut down. */
+  cutOff: Unfinished[];
 }
 
 export interface Entry {
@@ -75,7 +88,10 @@ export interface Methods {
   /** The `keyser` command for terminals. The app remembers a removal, so it does not put the command back by itself. */
   command: { params: { do: "status" | "install" | "remove" }; result: CommandState };
   /** Brings the app to this version. Returns what to tell the person, or nothing when the app is about to restart. */
-  installUpdate: { params: { version: string }; result: string };
+  installUpdate: { params: { version: string; /** "idle" waits until no chat is working any more. */ when?: "now" | "idle" }; result: string };
+  setOnClose: { params: { onClose: OnClose }; result: null };
+  /** The person carried on with cut-off work, or let it go, so it is not offered again. */
+  settleCutOff: { params: { session: string }; result: null };
 
   chatOpen: { params: { session?: string }; result: string };
   chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };
@@ -116,6 +132,8 @@ export interface Events {
   terminal: { id: string; data: string };
   terminalEnd: { id: string; code: number };
   dark: { dark: boolean };
+  /** The person asked to see this conversation, from a notification or the icon by the clock. */
+  show: { chat: string };
   /** A chat's agent wants its page in the Browser panel put up or brought forward, or has lost the page it had. */
   agentPage: { chat: string; show: boolean };
   /** A page in the browser pane asked for a new window. */

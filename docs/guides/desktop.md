@@ -120,6 +120,31 @@ takes away what it added. On a Mac and on Linux the app puts it in `~/.local/bin
 `keyser` is already there and is the same version or newer, it is left alone. Settings shows where the command is, the
 line to add when your shell does not look in that folder, and a button to remove it.
 
+## Closing the window while Keyser works
+
+Closing the window does not have to stop the work. When Keyser is busy and you close the window, it asks:
+
+- **Keep working**: the window goes away and Keyser carries on. A Keyser icon stays by the clock on Windows, in the
+  menu bar on a Mac, and in the tray on Linux where the desktop has one. It says what Keyser is doing, opens the
+  window again, and has **Stop the work** and **Quit Keyser**. Starting Keyser again also brings the window back.
+- **Stop the work and close**: Keyser stops. The conversation is kept, so you can carry on later.
+
+Tick "Do this every time" to stop being asked, or choose in Settings under "In the background".
+
+While the window is closed:
+
+- When the work is done you get a notification. Click it to open the chat.
+- When Keyser has a question, or needs your yes for a command or a change, you get a notification and the work waits
+  for you. Nothing is run that you would have been asked about.
+- The chat, the open files, the terminals and the browser pane stay as they were, because the window is only hidden.
+- The computer does not go to sleep in the middle of the work. The screen may still turn off.
+
+With nothing going on, closing the window closes Keyser as before. Quitting Keyser while it works asks first, because
+that does stop the work.
+
+If the computer is shut down or Keyser is ended in the middle of the work, what was done up to then is saved. The next
+time you open the project, the chat says the work was cut off and offers **Carry on**.
+
 ## Updates
 
 When a newer version is out, an **Update** button appears at the side, above Settings, and in Settings under
@@ -128,6 +153,9 @@ When a newer version is out, an **Update** button appears at the side, above Set
 - on Windows, runs the new installer, which also updates the `keyser` command and opens the app again;
 - on Linux, replaces the AppImage and starts it again;
 - on a Mac, opens the downloaded disk image for you to drag onto Applications, because the app is not signed.
+
+If Keyser is working when you press Update, you can choose **Update when the work is done**, and the update starts by
+itself once it is. **Update now** stops the work, and Keyser offers to carry on with it when it is back.
 
 Keyser looks for a new version once a day. It does not look in private mode. In the terminal, `keyser update` does the
 same for the terminal version, and a session says in one line when a newer version is out.

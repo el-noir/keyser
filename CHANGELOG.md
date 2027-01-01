@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The desktop app keeps working when you close its window. Closing while Keyser is busy asks whether to keep
+  working or stop. If it keeps working, a Keyser icon by the clock (the menu bar on a Mac) shows what it is doing,
+  opens the window again and can stop the work. You get a notification when the work is done, and when Keyser has a
+  question or needs your yes, which it waits for. The chat, files, terminals and browser pane are as you left them.
+  Settings has the choice under "In the background".
+- The computer does not go to sleep while the desktop app is working.
+- Work that was cut off, as when the computer is shut down, is offered again the next time you open the project.
+- An update asked for in the middle of work can wait until the work is done.
+- `keyser serve hub` runs conversations for apps and keeps them going while no screen is attached. More than one
+  screen can watch and steer the same conversation.
 - Fewer repeated questions before commands. A line that chains commands, such as `cd app && npm test`, can now be
   allowed from now on, and runs without a question once each command on it is allowed. Before, such a line asked
   every time.

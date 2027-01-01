@@ -39,9 +39,9 @@ async function download(version: string, name: string): Promise<Buffer> {
 
 /**
  * Brings the app to `version`. Returns what the person should know, or nothing when the app is about to close and come
- * back by itself.
+ * back by itself. `closing` is called just before it closes.
  */
-export async function installUpdate(version: string): Promise<string> {
+export async function installUpdate(version: string, closing: () => void = () => {}): Promise<string> {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("That is not a version.");
   const name = FILES[process.platform];
   const appImage = process.env.APPIMAGE;
@@ -57,6 +57,7 @@ export async function installUpdate(version: string): Promise<string> {
     renameSync(`${appImage}.new`, appImage!);
     store.save({ command: "" });
     app.relaunch({ execPath: appImage!, args: process.argv.slice(1) });
+    closing();
     setTimeout(() => app.quit(), 200);
     return "";
   }
@@ -72,6 +73,7 @@ export async function installUpdate(version: string): Promise<string> {
   writeFileSync(installer, data);
   // The installer closes this app, puts the new one and its `keyser` command in place, and opens it again.
   spawn(installer, [], { detached: true, stdio: "ignore" }).unref();
+  closing();
   setTimeout(() => app.quit(), 500);
   return "";
 }
