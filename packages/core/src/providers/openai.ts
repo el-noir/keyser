@@ -8,7 +8,16 @@ import { NoRoom, type Room, roomOn } from "./room.ts";
 
 type WireMessage = Record<string, unknown>;
 
-export function toOpenAiMessages(system: string, messages: Message[]): WireMessage[] {
+const NO_THOUGHTS = { reasoning_content: "" };
+
+/**
+ * What happens to the thoughts a model wrote before its earlier messages. "back": they are sent along, or a model that
+ * calls one tool after another begins to think anew at every step and loses its thread. "each": every message of the
+ * model has to have some, if only empty ones. "none": this server does not take them.
+ */
+type Thoughts = "back" | "each" | "none";
+
+export function toOpenAiMessages(system: string, messages: Message[], from = "", thoughts: Thoughts = "none"): WireMessage[] {
   const out: WireMessage[] = [{ role: "system", content: system }];
   for (const m of messages) {
     if (m.role === "user") {
@@ -19,7 +28,8 @@ export function toOpenAiMessages(system: string, messages: Message[]): WireMessa
       const images = m.results.flatMap((r) => r.images ?? []);
       if (images.length) out.push({ role: "user", content: [{ type: "text", text: "The pictures returned by the tool calls above:" }, ...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))] });
     } else if (m.raw?.wire === "openai") {
-      out.push(m.raw.content as WireMessage);
+      const own = thoughts !== "none" && m.raw.thoughts?.from === from ? m.raw.thoughts.fields : thoughts === "each" ? NO_THOUGHTS : {};
+      out.push({ ...(m.raw.content as WireMessage), ...own });
     } else {
       out.push({
         role: "assistant",
@@ -28,17 +38,18 @@ export function toOpenAiMessages(system: string, messages: Message[]): WireMessa
         ...(m.toolCalls.length
           ? { tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input) } })) }
           : {}),
+        ...(thoughts === "each" ? NO_THOUGHTS : {}),
       });
     }
   }
   return out;
 }
 
-export function buildOpenAiBody(model: string, profile: Profile, req: ModelRequest): Record<string, unknown> {
+export function buildOpenAiBody(model: string, profile: Profile, req: ModelRequest, from?: string, thoughts?: Thoughts): Record<string, unknown> {
   const o = profile.openai ?? {};
   return {
     model,
-    messages: toOpenAiMessages(req.system, req.messages),
+    messages: toOpenAiMessages(req.system, req.messages, from, thoughts),
     tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } })),
     stream: true,
     stream_options: { include_usage: true },
@@ -61,7 +72,7 @@ const BROKE_OFF = /error|abort|insufficient_system_resource/;
 
 interface Chunk {
   model?: string;
-  choices?: { delta?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] | null }; finish_reason?: string | null }[];
+  choices?: { delta?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown; reasoning_details?: Record<string, unknown>[] | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] | null }; finish_reason?: string | null }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } | null } | null;
   error?: unknown;
 }
@@ -69,7 +80,25 @@ interface Chunk {
 /** Most servers send a piece of text as it is. Some send a list of parts, thoughts among them. */
 const textIn = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((p: { type?: string; text?: unknown } | null) => (p?.type === "text" && typeof p.text === "string" ? p.text : "")).join("") : "");
 
+type Detail = Record<string, unknown>;
+
+/** Puts together the parts in which OpenRouter sends thoughts. Some are signed, so each has to go back as it was. */
+function addDetails(all: Detail[], pieces: Detail[]): void {
+  for (const piece of pieces) {
+    const open = all.at(-1);
+    if (!open || open.index !== piece.index || open.type !== piece.type) {
+      all.push({ ...piece });
+      continue;
+    }
+    for (const [key, value] of Object.entries(piece)) {
+      if (value === null || value === undefined) continue;
+      open[key] = ["text", "summary", "data"].includes(key) && typeof open[key] === "string" ? `${open[key] as string}${value as string}` : value;
+    }
+  }
+}
+
 export class OpenAiProvider implements Provider {
+  private thoughts: Thoughts = "back";
   private room?: Room;
   /** How often the server was asked about it. One that is still loading its model answers later; most never do. */
   private asked = 0;
@@ -101,12 +130,27 @@ export class OpenAiProvider implements Provider {
   }
 
   async complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
+    try {
+      return await this.send(req, opts);
+    } catch (e) {
+      // Servers differ in whether they take a model's thoughts back. What this one wants shows in what it refuses.
+      if (!(e instanceof ProviderError) || (e.status !== 400 && e.status !== 422) || !/reasoning(?!_effort)/i.test(e.message)) throw e;
+      const wanted: Thoughts = /reasoning_content.*(must|required|missing)/i.test(e.message) ? "each" : "none";
+      if (this.thoughts === wanted || this.thoughts === "none") throw e;
+      this.thoughts = wanted;
+      return this.send(req, opts);
+    }
+  }
+
+  private async send(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
+    const from = `${this.opts.baseUrl} ${this.model}`;
+    const thought: Record<string, unknown> = {};
     let text = "";
     let finish: string | undefined;
     let model = this.model;
     let usage: Usage = zeroUsage();
     const calls: { index?: number; id: string; name: string; args: string }[] = [];
-    const body = buildOpenAiBody(this.model, this.profile, req);
+    const body = buildOpenAiBody(this.model, this.profile, req, from, this.thoughts);
     const letters = await this.fit(body, opts.signal);
     const done = await streamSse(
       {
@@ -125,6 +169,11 @@ export class OpenAiProvider implements Provider {
         }
         const choice = chunk.choices?.[0];
         if (!choice) return;
+        for (const name of ["reasoning_content", "reasoning"] as const) {
+          const piece = choice.delta?.[name];
+          if (typeof piece === "string" && piece) thought[name] = `${(thought[name] as string | undefined) ?? ""}${piece}`;
+        }
+        if (Array.isArray(choice.delta?.reasoning_details)) addDetails((thought.reasoning_details ??= []) as Detail[], choice.delta.reasoning_details);
         const said = textIn(choice.delta?.content);
         if (said) {
           text += said;
@@ -160,6 +209,8 @@ export class OpenAiProvider implements Provider {
       ids.add(id);
       return { id, name: c.name, input: parseArgs(c.args) };
     });
+    // The parts say all that the plain text says, and more.
+    if (thought.reasoning_details) for (const name of ["reasoning_content", "reasoning"]) delete thought[name];
     const rawMessage = {
       role: "assistant",
       content: text || (calls.length ? null : ""),
@@ -168,6 +219,6 @@ export class OpenAiProvider implements Provider {
     const read = usage.input + usage.cacheRead;
     // A few words say too little about it.
     if (read && letters > 4000) this.perLetter = Math.min(1, Math.max(0.15, read / letters));
-    return { message: { role: "assistant", text, toolCalls, raw: { wire: "openai", content: rawMessage } }, stop, usage, model, ...(this.room ? { window: this.room.tokens } : {}) };
+    return { message: { role: "assistant", text, toolCalls, raw: { wire: "openai", content: rawMessage, ...(Object.keys(thought).length ? { thoughts: { from, fields: thought } } : {}) } }, stop, usage, model, ...(this.room ? { window: this.room.tokens } : {}) };
   }
 }

@@ -65,6 +65,55 @@ describe("openai wire", () => {
     expect((r.message.raw!.content as { tool_calls: { function: { arguments: string } }[] }).tool_calls[0]!.function.arguments).toBe("{}");
   });
 
+  test("what a model thought before a tool call goes back to it, and to no other model", async () => {
+    const look: Message = { role: "tool", results: [{ id: "c", name: "read", output: "x", isError: false }] };
+    const calls = (delta: Record<string, unknown>[]) => [...delta.map((d) => data({ choices: [{ delta: d }] })), data({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "read", arguments: '{"path":"a"}' } }] }, finish_reason: "tool_calls" }] })];
+    for (const [deltas, back] of [
+      [[{ reasoning_content: "First " }, { reasoning_content: "a." }], { reasoning_content: "First a." }],
+      [[{ reasoning: "First " }, { reasoning: "a." }], { reasoning: "First a." }],
+      [
+        [{ reasoning: "Fi", reasoning_details: [{ type: "reasoning.text", index: 0, text: "Fi", signature: null }] }, { reasoning: "rst", reasoning_details: [{ type: "reasoning.text", index: 0, text: "rst", signature: "S" }] }, { reasoning_details: [{ type: "reasoning.encrypted", index: 1, data: "E" }] }],
+        { reasoning_details: [{ type: "reasoning.text", index: 0, text: "First", signature: "S" }, { type: "reasoning.encrypted", index: 1, data: "E" }] },
+      ],
+    ] as const) {
+      const ok = [data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })];
+      server = sseServer([calls(deltas as unknown as Record<string, unknown>[]), ok, ok]);
+      const p = new OpenAiProvider("m", profile(), { baseUrl: server.url });
+      const first = await p.complete(request([{ role: "user", text: "hi" }]), {});
+      const history = [{ role: "user", text: "hi" } as const, first.message, look];
+      await p.complete(request(history), {});
+      const sent = (n: number) => (server!.bodies[n]!.messages as Record<string, unknown>[])[2]!;
+      expect(sent(1)).toEqual({ role: "assistant", content: null, tool_calls: [{ id: "c", type: "function", function: { name: "read", arguments: '{"path":"a"}' } }], ...back });
+      await new OpenAiProvider("other", profile(), { baseUrl: server.url }).complete(request(history), {});
+      expect(Object.keys(sent(2))).toEqual(["role", "content", "tool_calls"]);
+      server.stop();
+    }
+  });
+
+  test("a server that wants thoughts with every message gets them, and one that takes none gets none", async () => {
+    const ok = [data({ choices: [{ delta: { reasoning_content: "Hm." } }] }), data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })];
+    const refuses = (message: string) => ({ status: 400, body: JSON.stringify({ error: { message } }) });
+    const own = (content: string, more = {}) => ({ role: "assistant", content, ...more });
+    const sent = (n: number) => (server!.bodies[n]!.messages as Record<string, unknown>[]).filter((m) => m.role === "assistant");
+
+    server = sseServer([refuses("The `reasoning_content` in the thinking mode must be passed back to the API."), ok]);
+    const elsewhere = { role: "assistant", text: "from another model", toolCalls: [] } as const;
+    await new OpenAiProvider("m", profile(), { baseUrl: server.url }).complete(request([{ role: "user", text: "a" }, elsewhere, { role: "user", text: "b" }]), {});
+    expect(sent(1)).toEqual([own("from another model", { reasoning_content: "" })]);
+    server.stop();
+
+    server = sseServer([ok, refuses("property 'reasoning_content' is unsupported"), ok, ok, refuses("reasoning_effort is not supported")]);
+    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url });
+    const first = (await p.complete(request([{ role: "user", text: "a" }]), {})).message;
+    await p.complete(request([{ role: "user", text: "a" }, first, { role: "user", text: "b" }]), {});
+    expect(sent(1)).toEqual([own("ok", { reasoning_content: "Hm." })]);
+    expect(sent(2)).toEqual([own("ok")]);
+    await p.complete(request([{ role: "user", text: "a" }, first, { role: "user", text: "c" }]), {});
+    expect(sent(3)).toEqual([own("ok")]);
+    await expect(p.complete(request([{ role: "user", text: "d" }]), {})).rejects.toThrow("reasoning_effort");
+    expect(server.bodies).toHaveLength(5);
+  });
+
   test("arguments with a small mistake inside a text are read as they were meant, and go back mended", () => {
     const sent = '{"command": "grep \\d\\$ a\n\tb \\"c\\" \\\\n it\\\'s", "n": 1}';
     expect(() => JSON.parse(sent)).toThrow();

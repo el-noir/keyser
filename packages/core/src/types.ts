@@ -35,7 +35,12 @@ export interface AssistantMessage {
   text: string;
   toolCalls: ToolCall[];
   /** The provider's own content for this turn, replayed unchanged to the same wire (thinking blocks, signatures). */
-  raw?: { wire: Wire; content: unknown };
+  raw?: {
+    wire: Wire;
+    content: unknown;
+    /** What the model thought before this message, under the names its server uses, and the server and model it is for. Another one may refuse it. */
+    thoughts?: { from: string; fields: Record<string, unknown> };
+  };
 }
 
 export interface ToolMessage {
