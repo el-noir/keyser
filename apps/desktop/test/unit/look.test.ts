@@ -71,6 +71,11 @@ test("the small window is told about the chat that most needs a look", () => {
   expect(miniOf(fixed, 1500)).toMatchObject({ phase: "done", subject: "Fixed. The total uses quantity now.", changed: { files: 1, added: 2, removed: 1 } });
   expect(miniOf(over, 1500)).toMatchObject({ subject: "add the tax" });
   expect(miniOf(over, 1500).changed).toBeUndefined();
+  // A receipt that says the work was proved shows as such. One that says nothing was proved adds no word.
+  const receipt = (result: "proved" | "unverified"): ChatEvent => ({ type: "item", item: { kind: "receipt", receipt: { result, short: [], rows: [], files: [], costUsd: null, seconds: 1 } } });
+  const ended = (result: "proved" | "unverified") => chat(result, [...asked, { type: "item", item: { kind: "text", text: "Done." } }, receipt(result), { type: "idle", status: "" }]);
+  expect(miniOf(ended("proved"), 1500)).toMatchObject({ phase: "done", subject: "Done.", proved: true });
+  expect(miniOf(ended("unverified"), 1500).proved).toBeUndefined();
   expect(opening("## Result\n- [the guide](https://example.com) says so")).toBe("Result");
   expect(opening("```ts\nconst a = 1;\n```")).toBe("const a = 1;");
   expect(opening("- see [the guide](https://example.com)")).toBe("see the guide");

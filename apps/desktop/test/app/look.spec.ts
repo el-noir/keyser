@@ -82,6 +82,8 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   await expect(view).toContainText("Done");
   await expect(view).toContainText("Added the tax.");
   await expect(view).toContainText("1 file changed+1−1");
+  // No check was run, so nothing is called proved.
+  await expect(view).not.toContainText("Proved");
   if (process.env.KEYSER_SHOTS) { await small.waitForTimeout(900); await small.screenshot({ path: `${process.env.KEYSER_SHOTS}/done.png` }); }
   // Its own button puts it away, and the main window knows.
   // The click ends the page it was made on, so its own end is not waited for.

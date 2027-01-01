@@ -44,6 +44,8 @@ export interface MiniState {
   others?: number;
   /** For work that is over: how many files it changed, and by how many lines. */
   changed?: { files: number; added: number; removed: number };
+  /** For work that is over: a check that could fail showed that it is right. */
+  proved?: boolean;
   /** Whether another chat is as pressing as this one, so that the small window can be turned to it. */
   next?: boolean;
   pinned: boolean;
