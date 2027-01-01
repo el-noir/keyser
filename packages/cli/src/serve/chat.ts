@@ -1,5 +1,6 @@
 // `keyser serve chat`: one conversation, driven by an app instead of a terminal. It uses the same session, the same
 // rules for asking and the same undo as the full-screen interface.
+import { existsSync } from "node:fs";
 import type { AskAnswer, AskView, ChatEvent, ChatMethods, ChatState, Item, ReceiptView, Step } from "@agent-harness/protocol/messages.ts";
 import type { ToolCall } from "@agent-harness/core/types.ts";
 import { modeChoices, questionFor } from "@agent-harness/tui/session/approvals.ts";
@@ -10,6 +11,8 @@ import { receiptRows, type Receipt } from "../proof/receipt.ts";
 import { UsageError } from "../io/usage.ts";
 import { titleOf } from "../session/store.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
+import { earlier, keepEarlier, keepWriting, shareEarlier, takeWriting } from "./beside.ts";
+import { fewerPictures } from "@agent-harness/protocol/hub.ts";
 import { appPage } from "./page.ts";
 import { finish, stepFor, transcript } from "./transcript.ts";
 import { serve } from "./wire.ts";
@@ -22,6 +25,9 @@ const TITLES: Record<AskView["kind"], string> = {
   site: "Open this web page?",
   question: "Keyser has a question",
 };
+
+/** How long work that is being stopped may take to wind down when the app closes this conversation. */
+const CLOSE_MS = 2500;
 
 /** What is on its way while the model is still writing a step that changes something. */
 const WRITING: Record<string, string> = { write: "Writing a file", edit: "Writing a change", bash: "Writing a command" };
@@ -60,10 +66,15 @@ function start(session: Session, version: string): Promise<number> {
   let asks = 0;
   /** The title the conversation will be saved under, shown from its first message on and not only once that is answered. */
   let naming = "";
-  /** The message being worked on, and when the conversation was last saved during that work. */
+  /** The message being worked on, when the conversation was last saved during that work, and how long that took. */
   let task = "";
   let saved = 0;
+  let took = 0;
   let unsaved = false;
+  const save: (text: string, working?: boolean) => void = host.save;
+  /** The answer being written, which is not part of the conversation until it is whole, and when it was last kept. */
+  let writing = "";
+  let kept = 0;
   /** How long the conversation was when text last arrived, which tells one answer from the next. */
   let textAt = -1;
   const always = new Set<string>();
@@ -93,6 +104,8 @@ function start(session: Session, version: string): Promise<number> {
   };
   const emit = (event: ChatEvent) => {
     flush();
+    // An answer that is begun again takes back what was shown of it.
+    if (event.type === "delta" && "back" in event) writing = writing.slice(0, Math.max(0, writing.length - Number(event.back)));
     wire.emit(event);
   };
   const item = (it: Item) => {
@@ -103,6 +116,28 @@ function start(session: Session, version: string): Promise<number> {
   const changed = () => emit({ type: "state", state: state() });
   const idle = (what: string) => {
     if (turn) throw new Error(`Stop the agent first, then ${what}.`);
+  };
+  /** Work in a folder that was moved or unplugged would quietly make a new one in its place. */
+  const folderGone = () => (existsSync(session.cwd) ? "" : `The folder ${session.cwd} is not there any more. Put it back where it was, or open it in its new place.`);
+  /** What was said and done so far, with what came before a summary. */
+  const everything = (id: string, said: string[] | undefined, title: string): Item[] => fewerPictures([...earlier(session.cwd, id), ...transcript(session.agent.messages, said, title)]);
+
+  /**
+   * Saved as the work goes, so a crash or a computer that goes off loses a few seconds and not the whole answer. A long
+   * conversation takes longer to save, and is saved less often, so that the work does not wait for the saving.
+   */
+  const keep = () => {
+    if (!task || Date.now() - saved < took * 20) return;
+    const from = Date.now();
+    try {
+      save(task, true);
+    } catch (e) {
+      // Said once, while there is still time to do something about it. The save at the end of the work says it again.
+      if (!unsaved) note(`This conversation is not being saved as the work goes: ${e instanceof Error ? e.message : String(e)}`, "warning");
+      unsaved = true;
+    }
+    saved = Date.now();
+    took = saved - from;
   };
 
   /** Puts a question on the screen and waits. Undefined when the work was stopped instead. */
@@ -124,8 +159,14 @@ function start(session: Session, version: string): Promise<number> {
     // Two answers with nothing shown between them, as after a note from the person, are two paragraphs and not one.
     const at = session.agent.messages.length;
     if (textAt >= 0 && at !== textAt) pending += "\n\n";
+    if (at !== textAt) writing = "";
     textAt = at;
     pending += delta;
+    writing += delta;
+    if (Date.now() - kept > 2000) {
+      kept = Date.now();
+      keepWriting(session.cwd, host.id(), at, writing);
+    }
     timer ??= setTimeout(flush, 30);
   };
   session.ui.onActivity = (activity) => {
@@ -154,31 +195,35 @@ function start(session: Session, version: string): Promise<number> {
     if (at < 0) return;
     steps[at] = finish(steps[at]!, result);
     emit({ type: "step", step: steps[at]! });
-    // Saved as the work goes, so a crash or a computer that goes off loses a few seconds and not the whole answer.
-    if (!task || Date.now() - saved < 2000) return;
-    saved = Date.now();
-    try {
-      host.save(task);
-    } catch (e) {
-      // Said once, while there is still time to do something about it. The save at the end of the work says it again.
-      if (!unsaved) note(`This conversation is not being saved as the work goes: ${e instanceof Error ? e.message : String(e)}`, "warning");
-      unsaved = true;
-    }
+    keep();
   };
   session.ui.onGate = (verdict) => {
     if (verdict === "checking") emit({ type: "activity", text: session.check ? `Checking the work: ${session.check}` : "Checking the work" });
     else if (!verdict.pass) note(gateLine(verdict), "warning");
   };
   session.ui.onNotice = (text) => note(text, "warning");
+  /** The conversation as it was before it is summarised, which puts the agent's notes in its place. */
+  let whole: Item[] = [];
   session.ui.onCompact = (result) => {
-    if (result === "working") emit({ type: "activity", text: "Summarising the conversation to make room" });
-    else note(compactLine(result));
+    if (result === "working") {
+      whole = transcript(session.agent.messages, host.said(), host.title());
+      return emit({ type: "activity", text: "Summarising the conversation to make room" });
+    }
+    if (result.done) keepEarlier(session.cwd, host.id(), [...whole, { kind: "note", text: compactLine(result), tone: "quiet" }]);
+    whole = [];
+    note(compactLine(result));
   };
   session.ui.ask = async (question, options) => {
     const answer = await put({ kind: "question", title: TITLES.question, body: question, plain: [], why: "", canStopAsking: false, options });
     return answer && "text" in answer ? answer.text : undefined;
   };
   session.ui.approve = async (call: ToolCall) => {
+    const gone = folderGone();
+    if (gone) {
+      if (!turn?.signal.aborted) note(gone, "error");
+      turn?.abort(new Error("the folder is gone"));
+      return gone;
+    }
     const asked = questionFor(call, { mode: session.approvals, sandboxed: session.commandsSandboxed, webSeen: session.webSeen, privateUnheld: session.privateUnheld, allowed: host.allowed(), allowedSites: host.allowedSites(), always });
     if (!asked) return true;
     const diff = diffLines(call.name, call.input);
@@ -235,7 +280,10 @@ function start(session: Session, version: string): Promise<number> {
     const agent = session.agent;
     let status = "error";
     try {
-      const result = await agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      const work = agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      // From its first moment: what was asked is not lost with the answer to it.
+      keep();
+      const result = await work;
       fresh = false;
       status = result.status;
       spent.set(agent, result.summary.cost_usd);
@@ -247,6 +295,10 @@ function start(session: Session, version: string): Promise<number> {
       note(e instanceof Error ? e.message : String(e), "error");
     }
     for (const step of steps) if (step.state === "running") emit({ type: "step", step: { ...step, state: "failed" } });
+    // The receipt looks through the whole folder, which can take a while. The conversation is safe before that.
+    saved = 0;
+    keep();
+    keepWriting(session.cwd, host.id(), 0, "");
     try {
       const receipt = receiptView(session);
       if (receipt) item({ kind: "receipt", receipt });
@@ -256,8 +308,9 @@ function start(session: Session, version: string): Promise<number> {
     for (const close of [...waiting.values()]) close(undefined);
     turn = undefined;
     task = "";
+    unsaved = false;
     try {
-      host.save(text);
+      save(text);
     } catch (e) {
       note(`This conversation could not be saved: ${e instanceof Error ? e.message : String(e)}`, "error");
     }
@@ -268,9 +321,12 @@ function start(session: Session, version: string): Promise<number> {
   const wire = serve<ChatMethods>({
     send: ({ text }) => {
       if (!text.trim()) return null;
+      const gone = folderGone();
+      if (gone) throw new Error(gone);
       if (turn) {
         session.agent.steer(text);
         host.heard(text);
+        keep();
         item({ kind: "user", text, waiting: true });
       } else running = run(text);
       return null;
@@ -318,10 +374,12 @@ function start(session: Session, version: string): Promise<number> {
     },
     goBack: async ({ point }) => {
       idle("go back");
+      const before = host.id();
       const back = await host.rewind!(point);
+      if (back.conversation) shareEarlier(session.cwd, before, host.id());
       if (back.empty) fresh = true;
       naming = "";
-      emit({ type: "ready", state: state(), items: transcript(session.agent.messages, host.said(), host.title()) });
+      emit({ type: "ready", state: state(), items: everything(host.id(), host.said(), host.title()) });
       return { text: back.text, lines: back.lines, conversation: back.conversation };
     },
     undo: () => {
@@ -346,13 +404,21 @@ function start(session: Session, version: string): Promise<number> {
       return null;
     },
   });
-  wire.emit({ type: "ready", state: state(), items: session.resumed ? transcript(session.agent.messages, session.resumed.said, session.resumed.title) : [] });
+  if (session.resumed) {
+    // An answer that was cut off in the middle joins the conversation as one that was stopped does: as far as it came.
+    const left = takeWriting(session.cwd, session.resumed.id, session.agent.messages.length);
+    if (left && session.agent.messages.at(-1)?.role !== "assistant") session.agent.messages.push({ role: "assistant", text: left, toolCalls: [] });
+  }
+  wire.emit({ type: "ready", state: state(), items: session.resumed ? everything(session.resumed.id, session.resumed.said, session.resumed.title) : [] });
   return wire.closed.then(async () => {
     // Closing stops the work. What was said and done so far is saved, so the conversation can be opened again.
     page.end();
     turn?.abort(new Error("the app closed"));
     for (const close of [...waiting.values()]) close(undefined);
-    await running;
+    // Something that will not be stopped cannot hold up the end. What it came to is saved as far as it is known.
+    await Promise.race([running, new Promise((resolve) => setTimeout(resolve, CLOSE_MS))]);
+    saved = 0;
+    keep();
     return 0;
   });
 }
