@@ -15,8 +15,20 @@ export function serve<M, E = ChatEvent>(handlers: Handlers<M>): Wire<E> {
   const write = process.stdout.write.bind(process.stdout);
   // Anything else that prints would break the line format, so it goes where the app keeps its log.
   process.stdout.write = ((text: string | Uint8Array) => process.stderr.write(text)) as typeof process.stdout.write;
-  const send = (message: unknown) => void write(toLine(message));
+  // An app that went away without closing its end cannot be written to. Its end closing is what stops the program, after
+  // it has saved, so a write that fails on the way there must not stop it first.
+  process.stdout.on("error", () => {});
+  const send = (message: unknown) => {
+    try {
+      write(toLine(message));
+    } catch {
+      // As above.
+    }
+  };
   const read = lineReader<Request>(async ({ id, method, params }) => {
+    if (typeof id !== "number") return;
+    // Asked by whoever started this program when it owes an answer, to see whether it still takes anything in.
+    if (method === "ping") return send({ id, result: null });
     try {
       const handler = Object.hasOwn(handlers as object, method) ? (handlers as Record<string, (p: unknown) => unknown>)[method] : undefined;
       if (!handler) throw new Error(`This version of keyser does not know "${method}".`);

@@ -17,7 +17,7 @@ export interface LiveChat {
   since: number | null;
   /** The question the work is waiting on, if any. */
   ask?: { kind: AskView["kind"]; title: string; body: string };
-  /** How the last piece of work ended ("done", "aborted", "error" and so on), until the next begins. */
+  /** How the last piece of work ended ("done", "aborted", "error" and so on, or "cut" when its program was lost in the middle of it), until the next begins. */
   ended?: string;
   /** How many screens are watching it. */
   watchers: number;
@@ -25,7 +25,7 @@ export interface LiveChat {
 
 export interface HubMethods {
   /** Starts a conversation in a folder, or joins the one already running for that saved conversation. The caller watches it from here on. */
-  open: { params: { folder: string; session?: string; /** The screen has a browser panel the agent may work in. Only the desktop app says so. */ browserPanel?: boolean }; result: string };
+  open: { params: { folder: string; session?: string; /** The screen has a browser panel the agent may work in. Only the desktop app says so. */ browserPanel?: boolean; /** The conversation was at work when the hub before this one was lost: why, in words. It is opened from where it was saved and says so. */ cut?: string }; result: string };
   /** Watches a conversation that is running: a `ready` event with everything so far, then what follows. */
   attach: { params: { chat: string }; result: null };
   /** Stops watching. The conversation runs on. */
@@ -63,6 +63,21 @@ export interface Mirror {
   writing: boolean;
 }
 
+/** Most steps whose pictures are kept. They are by far the largest thing a conversation holds, and a saved one is opened with as many. */
+const MAX_PICTURES = 12;
+
+/** Lets go of the pictures of all but the newest steps that have some. */
+export function fewerPictures(items: Item[]): Item[] {
+  const held = items.flatMap((it, at) => (it.kind === "step" && it.step.pictures ? [at] : []));
+  if (held.length <= MAX_PICTURES) return items;
+  const old = new Set(held.slice(0, -MAX_PICTURES));
+  return items.map((it, at) => {
+    if (!old.has(at) || it.kind !== "step") return it;
+    const { pictures: _, ...step } = it.step;
+    return { kind: "step", step };
+  });
+}
+
 export const emptyMirror = (): Mirror => ({ state: null, items: [], asks: [], since: null, plan: [], ended: null, failed: null, writing: false });
 
 /** Takes in one event. Events it does not know change nothing, so a newer program can say more than this file knows. */
@@ -86,7 +101,8 @@ export function fold(m: Mirror, event: ChatEvent): Mirror {
     case "step": {
       const at = m.items.findLastIndex((i) => i.kind === "step" && i.step.n === event.step.n);
       if (at < 0) return m;
-      return { ...m, items: m.items.with(at, { kind: "step", step: event.step }) };
+      const items = m.items.with(at, { kind: "step", step: event.step });
+      return { ...m, items: event.step.pictures ? fewerPictures(items) : items };
     }
     case "plan":
       return { ...m, plan: event.steps };
