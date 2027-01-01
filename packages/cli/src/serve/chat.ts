@@ -29,6 +29,8 @@ const TITLES: Record<AskView["kind"], string> = {
 
 /** How long work that is being stopped may take to wind down when the app closes this conversation. */
 const CLOSE_MS = 2500;
+/** A save that takes no longer than this is done after every step. One that takes longer waits its turn. */
+const QUICK_MS = 50;
 
 /** What is on its way while the model is still writing a step that changes something. */
 const WRITING: Record<string, string> = { write: "Writing a file", edit: "Writing a change", bash: "Writing a command" };
@@ -72,6 +74,7 @@ function start(session: Session, version: string): Promise<number> {
   let saved = 0;
   let took = 0;
   let unsaved = false;
+  let due: ReturnType<typeof setTimeout> | undefined;
   const save: (text: string, working?: boolean) => void = host.save;
   /** The answer being written, which is not part of the conversation until it is whole, and when it was last kept. */
   let writing = "";
@@ -128,10 +131,18 @@ function start(session: Session, version: string): Promise<number> {
    * conversation takes longer to save, and is saved less often, so that the work does not wait for the saving.
    */
   const keep = () => {
-    if (!task || Date.now() - saved < took * 20) return;
+    clearTimeout(due);
+    due = undefined;
+    if (!task) return;
+    const rest = saved + (took > QUICK_MS ? took * 20 : 0) - Date.now();
+    // Not left out, only put off: what happens next may be a long time coming, or the end of the program.
+    if (rest > 0) return void (due = setTimeout(keep, rest));
     const from = Date.now();
+    const id = host.id();
     try {
       save(task, true);
+      // It gets a new id when the terminal has gone on with the same conversation in the meantime. Neither saves over the other.
+      if (host.id() !== id) changed();
     } catch (e) {
       // Said once, while there is still time to do something about it. The save at the end of the work says it again.
       if (!unsaved) note(`This conversation is not being saved as the work goes. ${plainly(e)}`, "warning");
