@@ -71,10 +71,11 @@ export class Hub {
   constructor(private start: StartChat = startProgram, private limits = LIMITS) {}
 
   live(): LiveChat[] {
-    return [...this.#chats.values()].map(({ chat, folder, session, mirror, watchers }) => {
+    return [...this.#chats.values()].map(({ chat, folder, session, mirror, watchers, program }) => {
       const ask = mirror.asks[0];
       return {
         chat, folder, session: mirror.state?.id ?? session, title: mirror.state?.title ?? "", since: mirror.since, watchers: watchers.size,
+        ...(program.pid ? { pid: program.pid } : {}),
         ...(mirror.ended !== null ? { ended: mirror.ended } : {}),
         ...(ask ? { ask: { kind: ask.kind, title: ask.title, body: ask.body.split("\n")[0]!.slice(0, 200) } } : {}),
       };

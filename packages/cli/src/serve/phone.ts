@@ -62,6 +62,9 @@ export function addresses(all = networkInterfaces()): PhoneState["addresses"] {
 
 const clean = (name: unknown) => (typeof name === "string" ? name.replace(/[^\p{L}\p{N} .,()'_-]/gu, "").trim().slice(0, 60) : "") || "A phone";
 
+/** The conversations as a phone is told of them. */
+const shown = (chats: LiveChat[]) => chats.map(({ pid: _, ...chat }) => chat);
+
 export class PhoneDoor {
   #saved: Saved;
   #file: string;
@@ -328,7 +331,7 @@ export class PhoneDoor {
     visitor.screen = this.hub.connect((message) => this.#fromHub(socket, message));
     const device = this.#saved.devices.find((d) => d.id === visitor.device);
     if (device) device.seen = Date.now();
-    this.#say(socket, { ready: { computer: hostname(), version: this.version, now: Date.now(), chats: this.hub.live() } });
+    this.#say(socket, { ready: { computer: hostname(), version: this.version, now: Date.now(), chats: shown(this.hub.live()) } });
     this.#tell();
   }
 
@@ -342,7 +345,7 @@ export class PhoneDoor {
       return;
     }
     const event = message.event;
-    if (event.type === "live") this.#say(socket, { event });
+    if (event.type === "live") this.#say(socket, { event: { type: "live", chats: shown(event.chats) } });
     else if (event.type === "chat" && PHONE_SEES.has(event.event.type)) this.#say(socket, { event });
   }
 
@@ -356,7 +359,7 @@ export class PhoneDoor {
 
   /** Everything a phone may ask for. What is not named here does not exist for a phone. */
   #asks(visitor: Visitor, method: string, params: Record<string, unknown>): Promise<unknown> | LiveChat[] {
-    if (method === "live") return this.hub.live();
+    if (method === "live") return shown(this.hub.live());
     if (!["attach", "detach", "send", "stop", "answer"].includes(method)) throw new Error(`A phone cannot ask for "${method}".`);
     const chat = params.chat;
     if (typeof chat !== "string") throw new Error("Which conversation?");

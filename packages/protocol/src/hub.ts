@@ -21,6 +21,8 @@ export interface LiveChat {
   ended?: string;
   /** How many screens are watching it. */
   watchers: number;
+  /** Its program, so that an app whose hub was lost can wait until that has saved. Phones are not told. */
+  pid?: number;
 }
 
 export interface HubMethods {

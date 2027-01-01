@@ -105,10 +105,11 @@ test("a chat whose program stops is opened again from where it was saved", async
   await say(page, "write the notes");
   await expect(chat.getByText("The first half.")).toBeVisible();
   for (const pid of execFileSync("pgrep", ["-f", `serve chat --cwd ${desk.root}`], { encoding: "utf8" }).trim().split("\n")) process.kill(Number(pid), "SIGKILL");
-  await expect(chat.getByRole("heading", { name: "This chat stopped" })).toBeVisible();
-  await chat.getByRole("button", { name: "Try again" }).click();
+  // Nobody has to do anything for it. What was going on is offered again, and nothing of it is gone.
+  await expect(chat.getByText("This work was cut off", { exact: true })).toBeVisible();
   await expect(chat.getByText("write the notes")).toBeVisible();
   await expect(chat.locator(".step", { hasText: "notes.txt" })).toBeVisible();
+  await expect(chat.getByText("The first half.")).toBeVisible();
   desk.model.will({ say: "Carrying on." });
   await say(page, "go on");
   await expect(chat.getByText("Carrying on.")).toBeVisible();

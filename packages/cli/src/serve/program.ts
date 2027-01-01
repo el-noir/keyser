@@ -17,6 +17,7 @@ export interface Hears {
 }
 
 export interface Program {
+  pid?: number;
   call: (method: string, params?: unknown) => Promise<unknown>;
   /** Whether work is going on in it, during which it is watched. */
   busy: (on: boolean) => void;
@@ -82,6 +83,7 @@ export const startProgram: StartChat = (args, folder, hears) => {
     if (!ending && !told) hears.stopped(why);
   });
   return {
+    pid: child.pid,
     call: (method, params) => line.call(method, params),
     busy: line.busy,
     open: line.open,

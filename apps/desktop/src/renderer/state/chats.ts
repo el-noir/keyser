@@ -2,7 +2,7 @@
 import { create } from "zustand";
 import type { AskAnswer, ChatEvent, ChatMethods, Params, PastChat, Result } from "@protocol/messages.ts";
 import { errorText } from "@/lib/words.ts";
-import { account, attempt, useApp } from "./app.ts";
+import { account, attempt, say, settleCutOff, useApp } from "./app.ts";
 import { useFiles } from "./files.ts";
 import { followWork, forgetLive } from "./live.ts";
 import { apply, emptyTalk, type Talk } from "./transcript.ts";
@@ -36,6 +36,8 @@ interface ChatsState {
 }
 
 let made = 0;
+/** A program that has not taken a message by then is stuck, or the computer is. */
+const SLOW_MS = 8000;
 /** Steps that change files, after which the tree and the changes are looked at again. */
 const CHANGES = new Set(["write", "edit", "bash", "workers"]);
 
@@ -47,6 +49,7 @@ export const useChats = create<ChatsState>((set, get) => {
     const chat = get().chats[key];
     if (!chat || chat.engine !== null) return;
     change(key, (c) => ({ ...c, engine: "", talk: emptyTalk() }));
+    waking++;
     try {
       const engine = await window.keyser.call("chatOpen", chat.session ? { session: chat.session } : {});
       if (get().chats[key]) {
@@ -56,10 +59,13 @@ export const useChats = create<ChatsState>((set, get) => {
       early.delete(engine);
     } catch (e) {
       change(key, (c) => ({ ...c, talk: apply(c.talk, { type: "failed", message: errorText(e) }) }));
+    } finally {
+      if (!--waking) early.clear();
     }
   };
-  /** Events that came before the answer that names their program. */
+  /** Events that came before the answer that names their program. Only kept while such an answer is due. */
   const early = new Map<string, ChatEvent[]>();
+  let waking = 0;
 
   return {
     chats: {}, order: [], active: "", past: [],
@@ -99,11 +105,14 @@ export const useChats = create<ChatsState>((set, get) => {
     },
     receive: (engine, event) => {
       const chat = Object.values(get().chats).find((c) => c.engine === engine);
-      if (!chat) return void early.set(engine, [...(early.get(engine) ?? []), event]);
+      if (!chat) return void (waking && early.set(engine, [...(early.get(engine) ?? []), event]));
       change(chat.key, (c) => {
         const talk = apply(c.talk, event);
         return { ...c, talk, title: talk.state?.title || c.title };
       });
+      // Started again in the middle of work, because its program was lost. Carrying on is offered as after a power cut.
+      const project = useApp.getState().project;
+      if (event.type === "ready" && chat.talk.since !== null && project) useApp.setState((s) => ({ cutOff: [...s.cutOff.filter((c) => c.session !== event.state.id), { root: project.root, session: event.state.id, title: event.state.title }] }));
       if (event.type === "ready" && chat.early) {
         change(chat.key, ({ early: _, ...c }) => c);
         void send(get().chats[chat.key]!, chat.early);
@@ -139,8 +148,15 @@ export async function send(given: Chat, text: string): Promise<void> {
   const open = chat.talk.asks[0];
   const sent = open ? ask(chat, "answer", { id: open.id, answer: { choice: open.kind === "question" ? "option" : "instead", text } }) : ask(chat, "send", { text });
   useChats.getState().draft(chat.key, "");
-  // Words that did not arrive go back in the box.
-  if ((await attempt(sent)) === undefined) useChats.getState().draft(chat.key, text);
+  // Whatever is said next takes the place of what was cut off.
+  const session = chat.talk.state?.id;
+  if (session && useApp.getState().cutOff.some((c) => c.session === session)) settleCutOff(session);
+  const slow = setTimeout(() => say("Keyser has not taken your message in yet. It is given a little longer, and started again if it does not answer."), SLOW_MS);
+  const taken = await attempt(sent);
+  clearTimeout(slow);
+  // Words that did not arrive go back in the box, before anything typed since.
+  const typed = useChats.getState().chats[chat.key]?.draft;
+  if (taken === undefined) useChats.getState().draft(chat.key, typed ? `${text}\n${typed}` : text);
 }
 
 export const useActiveChat = () => useChats((s) => s.chats[s.active]);
