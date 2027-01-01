@@ -4,6 +4,7 @@ import { pulse } from "../style/motion.ts";
 import { truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
 import type { ToolResult } from "@agent-harness/core/types.ts";
 import { pad, spread } from "./panel.ts";
+import { clean, spelled } from "../style/harmless.ts";
 import { bold, cyan, dim, green, red, underline } from "../style/theme.ts";
 
 /** Most lines of a diff, an output or an error shown before the rest is summarised. */
@@ -11,7 +12,7 @@ const MAX_LINES = 12;
 /** Most lines of a command's output shown when it worked. */
 const MAX_OUTPUT = 5;
 
-const oneLine = (text: unknown) => String(text ?? "").replace(/\s+/g, " ").trim();
+const oneLine = (text: unknown) => spelled(String(text ?? "")).replace(/\s+/g, " ").trim();
 
 /** The verb and the object of a call, for the card's first row. */
 export function callParts(name: string, input: Record<string, unknown>): [verb: string, what: string] {
@@ -53,7 +54,7 @@ export function callParts(name: string, input: Record<string, unknown>): [verb: 
     case "skill":
       return ["Skill", oneLine(input.name)];
     default:
-      return [name, oneLine(JSON.stringify(input))];
+      return [oneLine(name), oneLine(JSON.stringify(input))];
   }
 }
 
@@ -62,7 +63,7 @@ export function todoRows(items: unknown): { mark: " " | "~" | "x"; text: string 
   return String(items ?? "").split("\n").flatMap((line) => {
     const m = /^\s*(?:[-*]\s*)?\[(.?)\]\s*(.+?)\s*$/.exec(line);
     if (!m) return [];
-    return [{ mark: /x/i.test(m[1]!) ? ("x" as const) : m[1]!.trim() ? ("~" as const) : (" " as const), text: m[2]! }];
+    return [{ mark: /x/i.test(m[1]!) ? ("x" as const) : m[1]!.trim() ? ("~" as const) : (" " as const), text: clean(m[2]!) }];
   });
 }
 
@@ -71,7 +72,7 @@ export const describeCall = (name: string, input: Record<string, unknown>) => ca
 
 /** The change an edit or write makes, as removed and added lines. Nothing for other tools. */
 export function diffLines(name: string, input: Record<string, unknown>): { sign: "+" | "-"; text: string }[] {
-  const lines = (sign: "+" | "-", text: unknown) => (typeof text === "string" && text ? text.replace(/\n$/, "").split("\n").map((line) => ({ sign, text: line })) : []);
+  const lines = (sign: "+" | "-", text: unknown) => (typeof text === "string" && text ? spelled(text).replace(/\n$/, "").split("\n").map((line) => ({ sign, text: line })) : []);
   if (name === "edit") return [...lines("-", input.old), ...lines("+", input.new)];
   if (name === "write") return lines("+", input.content);
   return [];
@@ -108,7 +109,7 @@ function marked(text: string, other: string | undefined, width: number, colour: 
 
 /** An edit as rows: old beside new when `split`, old above new otherwise. Lines that pair up show where they differ. */
 export function editRows(input: Record<string, unknown>, width: number, split: boolean): string[] {
-  const lines = (text: unknown) => (typeof text === "string" && text ? text.replace(/\n$/, "").split("\n") : []);
+  const lines = (text: unknown) => (typeof text === "string" && text ? spelled(text).replace(/\n$/, "").split("\n") : []);
   const before = lines(input.old);
   const after = lines(input.new);
   const paired = before.length === after.length;
@@ -214,9 +215,9 @@ export class ToolCard implements Component {
     const diff = this.name === "edit" ? editRows(this.input, body, split) : diffLines(this.name, this.input).map((d) => green(fit(`${d.sign} ${d.text}`)));
     for (const row of clip(diff, MAX_LINES, (n) => dim(`… ${n} more lines`))) gutter(row);
     if (this.result?.isError) {
-      for (const row of clip(this.result.output.trim().split("\n"), MAX_LINES, (n) => `… ${n} more lines`)) gutter(red(fit(row)));
+      for (const row of clip(clean(this.result.output).trim().split("\n"), MAX_LINES, (n) => `… ${n} more lines`)) gutter(red(fit(row)));
     } else if (this.result && this.name === "bash" && this.result.output.trim()) {
-      for (const row of clip(this.result.output.trim().split("\n"), MAX_OUTPUT, (n) => `… ${n} more lines`)) gutter(dim(fit(row)));
+      for (const row of clip(clean(this.result.output).trim().split("\n"), MAX_OUTPUT, (n) => `… ${n} more lines`)) gutter(dim(fit(row)));
     }
     return rows;
   }

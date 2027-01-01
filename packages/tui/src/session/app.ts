@@ -1,11 +1,12 @@
 // The terminal interface: a transcript that fills as the agent works, a composer at the bottom, and a status line.
-import { CombinedAutocompleteProvider, Container, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, TuiMainScreen, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
+import { CombinedAutocompleteProvider, Container, Editor, Loader, Markdown, ProcessTerminal, SelectList, Spacer, Text, matchesKey, type Component, type Terminal } from "@earendil-works/pi-tui";
 import type { Summary } from "@agent-harness/core/trace.ts";
 import type { Message, ToolCall } from "@agent-harness/core/types.ts";
 import { nextMode, questionFor, type ApprovalMode, type Question } from "./approvals.ts";
 import { Footer, gitBranch, shortPath } from "../components/footer.ts";
 import { Panel } from "../components/panel.ts";
 import { when } from "../setup/prompt.ts";
+import { clean, holdsUnseen, spelled } from "../style/harmless.ts";
 import { arrived, caret, comet, fade, motion, setMotion, shimmer, spinner, wantsMotion } from "../style/motion.ts";
 import { ProofMeter } from "../components/proofmeter.ts";
 import { WELCOME_MS, welcome } from "../components/welcome.ts";
@@ -13,6 +14,7 @@ import type { TuiHost } from "./host.ts";
 import { explainCall } from "./plainwords.ts";
 import { COMMANDS, confirmUnprotected, parseCommand, type CommandContext } from "./slash.ts";
 import { TaskPanel, type PanelMode } from "../components/taskpanel.ts";
+import { Screen } from "../style/screen.ts";
 import { accent, bold, dim, editorTheme, green, markdownTheme, red, selectTheme, yellow, magenta, setEdge, setTheme } from "../style/theme.ts";
 import { ToolCard, callParts, diffLines, setDiffStyle, type DiffStyle } from "../components/toolcard.ts";
 
@@ -58,7 +60,7 @@ class UserMessage implements Component {
 /** Runs the interface until the user leaves. Resolves with the process exit code. */
 export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()): Promise<number> {
   const { session } = host;
-  const tui = new TuiMainScreen(terminal);
+  const tui = new Screen(terminal);
   const editor = new Editor(tui, editorTheme);
   const branch = gitBranch(session.cwd);
   setMotion(wantsMotion(process.env, terminal instanceof ProcessTerminal && Boolean(process.stdout.isTTY), host.animations));
@@ -230,7 +232,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       insert(block.view);
     }
     if (!block.text) working("Writing");
-    block.text += delta;
+    block.text += clean(delta);
     block.view.setText(block.text + caret());
     tui.requestRender();
   };
@@ -261,7 +263,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   };
   session.ui.onNotice = (text) => {
     block = undefined;
-    say(yellow(text));
+    say(yellow(clean(text)));
   };
   session.ui.onCompact = (result) => {
     endBlock();
@@ -287,7 +289,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
       call.name === "browser" ? "The agent wants to open this web page in its browser:" : "The agent wants to read this web page:",
       "",
-      `  ${bold(String(call.input.url ?? "").trim())}`,
+      `  ${bold(spelled(String(call.input.url ?? "").trim()))}`,
       "",
       dim(asked.why),
     ]);
@@ -311,9 +313,9 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   };
   // The agent's own question: its choices, plus room for an answer it did not think of.
   session.ui.ask = async (asked, options) => {
-    const question = new Panel(accent(bold("The agent has a question")), accent, () => [asked]);
+    const question = new Panel(accent(bold("The agent has a question")), accent, () => [clean(asked)]);
     working("Waiting for your answer");
-    const answer = await pick("", [...options.map((label, i) => ({ value: `o${i}`, label, ...(i === 0 ? { description: "recommended" } : {}) })), { value: "other", label: "Something else", description: "type your own answer" }], question);
+    const answer = await pick("", [...options.map((label, i) => ({ value: `o${i}`, label: clean(label), ...(i === 0 ? { description: "recommended" } : {}) })), { value: "other", label: "Something else", description: "type your own answer" }], question);
     working("Thinking");
     cards.find((c) => !c.done && c.name === "ask")?.restart();
     if (answer === undefined) return undefined;
@@ -338,20 +340,28 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const [verb, what] = callParts(call.name, call.input);
     const isCommand = asked.kind === "command";
     const note = asked.kind === "note";
-    const outside = asked.kind === "outside" ? String(call.input.name ?? "") : undefined;
+    const outside = asked.kind === "outside" ? spelled(String(call.input.name ?? "")) : undefined;
+    const sent = spelled(String(call.input.args ?? "{}")).replace(/\s+/g, " ");
+    const command = spelled(String(call.input.command ?? "").trim());
     const prefix = asked.rememberAll?.map((p) => `"${p}"`).join(" and ");
     const diff = diffLines(call.name, call.input);
     const why = mode === "ask" && asked.canStopAsking ? `${asked.why} Shift+Tab changes that.` : asked.why;
+    // What the eye would miss is said: characters that do not show, and a command that is longer than the window.
+    const careful = [
+      ...(holdsUnseen(call.input) ? ["Careful: this holds characters that do not show, or that change how the text around them looks. They are written out here, like \\x1b or \\u202e."] : []),
+      ...(isCommand && command.split("\n").length > terminal.rows - 16 ? [`Careful: this command has ${command.split("\n").length} lines. Scroll up to read all of it.`] : []),
+    ];
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
       isCommand ? "The agent wants to run this command:" : note ? `The agent wants to remember this ${call.input.about === "user" ? "about you, for every project" : "about this project"}:` : outside !== undefined ? `The agent wants to use the outside tool ${bold(outside)} with:` : `The agent wants to ${verb.toLowerCase()} ${bold(what)}:`,
       "",
-      ...(outside !== undefined ? [`  ${String(call.input.args ?? "{}").replace(/\s+/g, " ").slice(0, 400)}`] : []),
-      ...(note ? [`  ${bold(String(call.input.note ?? "").trim())}`, ...(call.input.replaces ? [dim(`  in place of the note that holds "${String(call.input.replaces)}"`)] : [])] : []),
-      ...(isCommand ? [`  ${dim("$")} ${bold(String(call.input.command ?? "").trim())}`] : diff.slice(0, 10).map((d) => `  ${(d.sign === "+" ? green : red)(`${d.sign} ${d.text}`)}`)),
+      ...(outside !== undefined ? [`  ${sent.slice(0, 400)}${sent.length > 400 ? dim(` … ${sent.length - 400} more characters`) : ""}`] : []),
+      ...(note ? [`  ${bold(spelled(String(call.input.note ?? "").trim()))}`, ...(call.input.replaces ? [dim(`  in place of the note that holds "${spelled(String(call.input.replaces))}"`)] : [])] : []),
+      ...(isCommand ? [`  ${dim("$")} ${bold(command)}`] : diff.slice(0, 10).map((d) => `  ${(d.sign === "+" ? green : red)(`${d.sign} ${d.text}`)}`)),
       ...(diff.length > 10 ? [dim(`  … ${diff.length - 10} more lines`)] : []),
       "",
       // Looked up from the command itself, never the model's own account of it.
       ...(session.words === "plain" ? [bold("In plain words"), ...explainCall(call.name, call.input, diff).map((line) => (line.startsWith("Careful:") ? yellow(`  ${line}`) : `  ${line}`)), ""] : []),
+      ...careful.map((line) => yellow(line)),
       dim(why),
     ]);
     working("Waiting for your answer");
@@ -391,7 +401,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     endBlock();
     // The receipt is stamped in: its rows arrive one after another.
     const born = Date.now();
-    const lines = receipt.rows.flatMap((r) => r.lines.map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`));
+    const lines = receipt.rows.flatMap((r) => r.lines.map(spelled).map((line, i) => `${dim((i ? "" : r.label).padEnd(width))}  ${r.label === "Result" ? colour(bold(line)) : line}`));
     insert(new Panel(colour(bold(receipt.testFirst ?? receipt.proved ? "Receipt ✓" : "Receipt")), colour, () => lines.map((line, i) => (i < Math.ceil(arrived(born, 450) * lines.length) ? line : ""))));
     animate(500);
   };
@@ -425,7 +435,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       fresh = false;
       spent.set(agent, result.summary);
       if (result.status === "aborted") say(dim("Interrupted. The conversation is kept; type to carry on."));
-      else if (result.error) say(red(`${result.status}: ${result.error}`));
+      else if (result.error) say(red(`${result.status}: ${clean(result.error)}`));
       else if (result.status === "max_turns") say(yellow(`Stopped at the turn limit after ${result.summary.turns} model calls. Type "continue" to carry on. To change the limit: the Turn limit row in /settings, or keyser config set turns off.`));
       else if (result.status !== "done" && result.status !== "max_cost") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
       ended = result.error ? "bad" : result.status === "done" ? "ok" : "work";

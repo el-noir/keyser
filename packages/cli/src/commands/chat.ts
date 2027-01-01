@@ -13,6 +13,7 @@ import type { Message } from "@agent-harness/core/types.ts";
 import type { SettingRow, TuiHost } from "@agent-harness/tui/session/host.ts";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { show } from "../io/show.ts";
 import { UsageError } from "../io/usage.ts";
 import { ask, readLine } from "../io/input.ts";
 import { cutShort, leave, leaving, onLeaving } from "../io/leaving.ts";
@@ -364,8 +365,8 @@ async function plain(session: Session): Promise<number> {
       first = false;
       endLine();
       keep(cutShort());
-      if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
-      if (result.error) process.stderr.write(`keyser: ${result.status}: ${result.error}\n`);
+      if (quiet && result.text) show(process.stdout, result.text.trimEnd() + "\n");
+      if (result.error) show(process.stderr, `keyser: ${result.status}: ${result.error}\n`);
       if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
       const receipt = session.receipt();
       if (receipt) err(`\n${receiptText(receipt, session.words === "plain")}\n`);

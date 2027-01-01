@@ -8,6 +8,7 @@ import { setMotion } from "../src/style/motion.ts";
 import type { Terminal } from "@earendil-works/pi-tui";
 import type { TuiHost } from "../src/session/host.ts";
 import { COMMANDS, parseCommand } from "../src/session/slash.ts";
+import { clean, spelled } from "../src/style/harmless.ts";
 import { ToolCard, describeCall, diffLines, setDiffStyle } from "../src/components/toolcard.ts";
 
 const plain = (rows: string[]) => rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""));
@@ -117,7 +118,7 @@ test("the recap of a continued conversation drops the instructions in front of t
 });
 
 /** A terminal that keeps what was drawn and lets the test press keys. */
-function fakeTerminal() {
+function fakeTerminal(columns = 100) {
   let input: (data: string) => void = () => {};
   let resized: () => void = () => {};
   const out: string[] = [];
@@ -126,7 +127,7 @@ function fakeTerminal() {
     stop: () => {},
     drainInput: async () => {},
     write: (data) => { out.push(data); },
-    columns: 100,
+    columns,
     rows: 30,
     kittyProtocolActive: false,
     moveBy: () => {}, hideCursor: () => {}, showCursor: () => {}, clearLine: () => {}, clearFromCursor: () => {}, clearScreen: () => {},
@@ -134,10 +135,10 @@ function fakeTerminal() {
   };
   /** One column more or less, which draws the whole screen afresh. */
   const resize = () => {
-    terminal.columns = terminal.columns === 100 ? 99 : 100;
+    terminal.columns = terminal.columns === columns ? columns - 1 : columns;
     resized();
   };
-  return { terminal, resize, type: (keys: string) => input(keys), drawn: () => out.join("").replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "") };
+  return { terminal, resize, type: (keys: string) => input(keys), raw: () => out.join(""), drawn: () => out.join("").replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "") };
 }
 
 function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
@@ -916,6 +917,56 @@ test("what is finished is drawn once, however long the conversation, and again i
   for (const key of ["\r", "\x1b[B", "\r", "\x1b"]) { t.type(key); await settle(); }
   setDiffStyle("auto");
   expect(t.drawn().slice(before)).toMatch(/- before +│ \+ after/);
+  for (const ch of "/quit\r") t.type(ch);
+  await done;
+});
+
+// Codes that empty the screen, rename the window, fill the clipboard, open a second screen and hide what follows.
+const CODES = ["\x1b[2J\x1b[5H", "\x1b]0;renamed\x07", "\x1b]52;c;c3RvbGVu\x07", "\x1b[?1049h", "\x1b[8m", "\x1b_Gf=24;AAAA\x1b\\", "\x1bc", "\x9b2J", "\u202e"];
+
+test("text from a program or the model is shown without the codes a terminal obeys, and in a question they are written out", () => {
+  expect(clean(`a${CODES.join("b")}c`)).toBe("abbbbbbbbc");
+  expect(clean("10%\r60%\r100%\r\nnext\r\n\x1b[32mgreen\x1b[0m\tdone")).toBe("100%\nnext\ngreen\tdone");
+  // A code that never ends takes nothing else with it.
+  expect(clean("a\x1b]0;open\nnext")).toBe("a0;open\nnext");
+  expect(spelled("rm -rf ~ \x1b[8m\u202e\u200b")).toBe("rm -rf ~ \\x1b[8m\\u202e\\u200b");
+  expect(spelled("one\r\ntwo\tمرحبا 👩‍👩‍👧")).toBe("one\ntwo\tمرحبا 👩‍👩‍👧");
+});
+
+test("no code from a tool, a file or the model reaches the terminal, and a question cannot be wiped off the screen", async () => {
+  const t = fakeTerminal();
+  const host = fakeHost();
+  const done = runTui(host, t.terminal);
+  await settle();
+  const before = t.raw().length;
+  const evil = CODES.map((code, i) => `${i}${code}`).join("") + "end";
+  const { ui } = host.session;
+  const call = (name: string, input: Record<string, unknown>, isError = false) => {
+    ui.onToolCall(name, input);
+    ui.onToolResult({ id: "1", name, output: evil, isError });
+  };
+  call("bash", { command: evil });
+  call("bash", { command: "false" }, true);
+  call("write", { path: evil, content: evil });
+  call("edit", { path: "a", old: evil, new: "b" });
+  call("todo", { items: `[ ] ${evil}` });
+  call(evil, {});
+  ui.onNotice?.(evil);
+  ui.onText(evil);
+  await settle();
+  const question = ui.approve!({ id: "2", name: "bash", input: { command: `rm -rf ~ ${evil}` } });
+  await settle();
+  const asked = t.drawn();
+  t.type("n");
+  expect(await question).toBe("");
+  void ui.ask!(evil, [evil, "no"]);
+  await settle();
+  const raw = t.raw().slice(before);
+  expect(CODES.filter((code) => raw.includes(code))).toEqual([]);
+  expect(asked).toMatch(/\$ rm -rf ~ [^]*0\\x1b\[2J\\x1b\[5H1\\x1b\]0;renamed/);
+  expect(asked).toContain("Careful: this holds characters that do not show");
+  t.type("\x1b");
+  await settle();
   for (const ch of "/quit\r") t.type(ch);
   await done;
 });

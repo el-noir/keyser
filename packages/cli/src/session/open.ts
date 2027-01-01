@@ -34,6 +34,7 @@ import { zeroUsage, type Activity, type Message, type ToolCall, type ToolResult 
 import { CheckpointStore } from "@agent-harness/core/proof/checkpoint.ts";
 import { CompletionGate, type GateVerdict } from "@agent-harness/core/proof/gate.ts";
 import { loadSettings, type ApprovalMode } from "../config/settings.ts";
+import { show } from "../io/show.ts";
 import { UsageError } from "../io/usage.ts";
 import { newSessionId, readSession, scanSessions, sessionsDir, type OpenedSession, type SessionHead } from "./store.ts";
 import { watchSignals } from "../io/leaving.ts";
@@ -343,7 +344,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   watchSignals(() => abort.abort(new Error("interrupted")));
 
   const quiet = values.quiet;
-  const err = (s: string) => { if (!quiet) process.stderr.write(s); };
+  const err = (s: string) => { if (!quiet) show(process.stderr, s); };
   // Where the conversation is saved as well, that is what the person is told about: it fails for the same reason.
   const noRecord = (why: string) => { if (!opts.interactive) process.stderr.write(`keyser: the record of this run is not complete, because it could not be written: ${why}\n`); };
   let midLine = false;
