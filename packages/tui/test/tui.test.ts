@@ -970,3 +970,20 @@ test("no code from a tool, a file or the model reaches the terminal, and a quest
   for (const ch of "/quit\r") t.type(ch);
   await done;
 });
+
+test("a window of any width can be worked in, down to one column", async () => {
+  for (const columns of [1, 2, 7, 19]) {
+    const t = fakeTerminal(columns);
+    const host = fakeHost();
+    const done = runTui(host, t.terminal);
+    await settle();
+    host.session.ui.onToolCall("write", { path: "a-rather-long-name.txt", content: "日本語 and more words than fit" });
+    host.session.ui.onToolResult({ id: "1", name: "write", output: "ok", isError: false });
+    host.session.ui.onText("**bold** 日本語 `code`\n\n- a list");
+    t.type("日本語");
+    await settle();
+    t.type("\x15");
+    for (const ch of "/quit\r") t.type(ch);
+    expect(await done).toBe(0);
+  }
+});
