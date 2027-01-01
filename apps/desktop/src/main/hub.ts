@@ -14,13 +14,14 @@ let live: LiveChat[] = [];
 const chats = new Map<string, (event: ChatEvent) => void>();
 /** What a conversation said before the answer that names it had been read. */
 const early = new Map<string, ChatEvent[]>();
-const watchers = new Set<(now: LiveChat[], before: LiveChat[]) => void>();
+const watchers = new Set<(now: LiveChat[], before: LiveChat[], lost: boolean) => void>();
 const phoneWatchers = new Set<(state: PhoneState) => void>();
 
-function changed(now: LiveChat[]) {
+/** `lost` when the conversations did not end but were taken away, as when the hub itself stops. */
+function changed(now: LiveChat[], lost = false) {
   const before = live;
   live = now;
-  for (const watch of watchers) watch(now, before);
+  for (const watch of watchers) watch(now, before, lost);
 }
 
 function hub(): Engine<Said> {
@@ -39,7 +40,7 @@ function hub(): Engine<Said> {
     chats.clear();
     early.clear();
     for (const use of open) use({ type: "failed", message: event.message });
-    changed([]);
+    changed([], true);
   });
   return engine;
 }
@@ -48,8 +49,8 @@ const ask = <K extends keyof HubMethods>(method: K, params: HubMethods[K]["param
 
 /** Starts a conversation, or joins the one that is already running for a saved conversation. */
 export async function openChat(folder: string, session: string | undefined, onEvent: (chat: string, event: ChatEvent) => void): Promise<string> {
-  // `browserPanel: true` goes here once `keyser serve chat` can work in the app's own browser pane.
-  const chat = await ask("open", { folder, ...(session ? { session } : {}) });
+  // The app has a browser pane for the agent to work in, which a screen elsewhere would not.
+  const chat = await ask("open", { folder, browserPanel: true, ...(session ? { session } : {}) });
   chats.set(chat, (event) => onEvent(chat, event));
   for (const event of early.get(chat) ?? []) onEvent(chat, event);
   early.delete(chat);
@@ -71,7 +72,7 @@ export const liveChats = () => live;
 /** Conversations where the agent is busy, a question it is waiting on included. */
 export const working = (folder?: string) => live.filter((c) => c.since !== null && (folder === undefined || c.folder === folder));
 
-export function onLive(watch: (now: LiveChat[], before: LiveChat[]) => void) {
+export function onLive(watch: (now: LiveChat[], before: LiveChat[], lost: boolean) => void) {
   watchers.add(watch);
 }
 

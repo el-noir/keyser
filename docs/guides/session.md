@@ -63,8 +63,10 @@ When the agent does ask, you can answer:
 
 - **Yes** (`y`).
 - **Yes, and always allow this command** (`a`). The command's start, such as `git status` or `bun test`, is saved to
-  `~/.keyser/allowed-commands.json` and never asks again, in any session. A command with `;`, `&&`, a pipe, a redirect or
-  a substitution always asks, so an allowed start cannot carry a second command along.
+  `~/.keyser/allowed-commands.json` and never asks again, in any session. A line that chains commands with `&&`, `;` or
+  a pipe, such as `cd app && npm test`, runs without a question once every command on it is allowed, and one yes can
+  allow up to three of them. A line with a redirect, a substitution, brackets or `&` always asks, so an allowed start
+  cannot carry a second command along.
 - **Yes, and stop asking this session** (`s`).
 - **No** (`n`), or **No, and tell it what to do instead** (`e`).
 

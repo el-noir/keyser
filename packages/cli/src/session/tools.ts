@@ -69,6 +69,8 @@ export interface SessionToolOptions {
   skills?: Skill[];
   /** The session's browser. Absent when no Chrome, Edge or Chromium is installed, and then the model has no browser tool. */
   browser?: BrowserSession;
+  /** The browser is a panel of the app that shows the session, where the person watches the page. */
+  panel?: boolean;
   /** The project's language servers. Absent when they are turned off or the model's profile does not use them. */
   lsp?: LspHub;
   /** Runs a helper agent. Absent inside a helper, so helpers cannot start helpers. */
@@ -96,7 +98,7 @@ export function sessionTools(opts: SessionToolOptions): Record<string, Tool | un
     registry.edit = withProblems(ALL_TOOLS.edit!, opts.lsp);
   }
   // With the web off the browser still serves the app being built, on this machine only.
-  if (opts.browser) registry.browser = browserTool(opts.browser, { localOnly: !opts.web, onWeb: opts.onWeb });
+  if (opts.browser) registry.browser = browserTool(opts.browser, { localOnly: !opts.web, onWeb: opts.onWeb, ...(opts.panel ? { panel: true } : {}) });
   if (opts.skills?.length) registry.skill = skillTool(opts.skills);
   // What an outside tool returns can carry instructions, the same as a web page.
   if (opts.mcp) Object.assign(registry, mcpTools(opts.mcp, opts.onWeb));

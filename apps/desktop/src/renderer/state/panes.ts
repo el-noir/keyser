@@ -7,7 +7,7 @@ import { useFiles } from "./files.ts";
 export type Pane =
   | { kind: "file"; path: string; /** Shows what changed since the last commit. */ changes: boolean }
   | { kind: "terminal" }
-  | { kind: "browser"; url: string }
+  | { kind: "browser"; url: string; /** The agent works in this page. It keeps sign-ins of its own. */ agent?: boolean }
   | { kind: "changes" };
 
 type Tab = TabNode<Pane>;
@@ -22,7 +22,9 @@ interface PanesState {
   moved: (layout: Layout) => void;
   openFile: (path: string, changes?: boolean) => void;
   openTerminal: () => void;
-  openBrowser: (url?: string) => void;
+  /** Returns the new pane's id. */
+  openBrowser: (url?: string, agent?: boolean) => string;
+  select: (id: string) => void;
   openChanges: () => void;
   update: (id: string, pane: Pane, title?: string) => void;
   close: (id: string) => void;
@@ -76,7 +78,12 @@ export const usePanes = create<PanesState>((set, get) => {
       useFiles.getState().show(path);
     },
     openTerminal: () => add({ id: `terminal:${Date.now()}-${++made}`, title: "Terminal", data: { kind: "terminal" } }),
-    openBrowser: (url = "") => add({ id: `browser:${Date.now()}-${++made}`, title: "Browser", data: { kind: "browser", url } }),
+    openBrowser: (url = "", agent = false) => {
+      const id = `browser:${Date.now()}-${++made}`;
+      add({ id, title: agent ? "Keyser's browser" : "Browser", data: { kind: "browser", url, ...(agent ? { agent } : {}) } });
+      return id;
+    },
+    select: (id) => handle?.selectTab(id),
     openChanges: () => (tabsOf(get().layout).some((t) => t.id === "changes") ? handle?.selectTab("changes") : add({ id: "changes", title: "Changes", data: { kind: "changes" } })),
     update: (id, data, title) => handle?.updateTab(id, { data, ...(title ? { title } : {}) }),
     close: (id) => handle?.closeTab(id),

@@ -1,4 +1,5 @@
 // Keyser with its window closed: the work goes on, the person is told, and everything is there on return.
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -55,7 +56,7 @@ async function system(app: ElectronApplication, onClose: number) {
     visible: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible())),
     clickNote: (n: number) => app.evaluate((_, at) => (globalThis as unknown as { seen: { notes: { click: () => void }[] } }).seen.notes[at]!.click(), n),
     /** What starting Keyser a second time does. */
-    startAgain: () => app.evaluate(({ app: a }) => void a.emit("second-instance", {}, [process.argv[0]!, "."], process.cwd())),
+    startAgain: () => app.evaluate(({ app: a }) => void a.emit("second-instance", {}, [process.argv[0]!], process.cwd())),
   };
 }
 
@@ -173,11 +174,24 @@ test("work cut off by a computer that goes off is offered again", async ({ desk 
   await expect(first.page.locator(".step", { hasText: "notes.txt" })).toBeVisible();
   await expect.poll(() => sessions(desk).length).toBe(1);
   await expect.poll(() => (existsSync(join(desk.env.KEYSER_APP_DATA!, "app.json")) ? readFileSync(join(desk.env.KEYSER_APP_DATA!, "app.json"), "utf8") : "")).toContain('"title": "write the notes"');
-  first.app.process().kill("SIGKILL");
-  await new Promise((resolve) => first.app.process().once("exit", resolve));
+  // Everything goes at once, as it does when the power is cut: on Windows that means the app's helper programs too,
+  // which otherwise live a moment longer and make the next start think Keyser is still open.
+  const gone = new Promise((resolve) => first.app.process().once("exit", resolve));
+  if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(first.app.process().pid), "/T", "/F"], { stdio: "ignore" });
+  else first.app.process().kill("SIGKILL");
+  await gone;
 
   desk.model.will({ say: "Picked up where I was and finished." });
-  const { page } = await open(desk);
+  // The system may need a moment to let go of what the ended app held.
+  let started: Awaited<ReturnType<typeof open>> | undefined;
+  for (let tries = 0; !started; tries++) {
+    started = await open(desk).catch(async (e: Error) => {
+      if (tries >= 4) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return undefined;
+    });
+  }
+  const { page } = started;
   const chat = page.getByRole("main", { name: "Chat" });
   await expect(chat.getByText("This work was cut off")).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(1);
@@ -211,18 +225,25 @@ test("closing can be set to keep working without asking, and an update waits for
   await expect(page.getByText(/^Working, /)).toBeVisible();
   await page.getByRole("button", { name: "Update", exact: true }).click();
   await shot(page, "update-while-working.png");
-  await page.getByRole("button", { name: "Update when the work is done" }).click();
-  await expect(page.getByText("Keyser will update to 99.0.0 as soon as the work is done.")).toBeVisible();
-  const opened = app.evaluate(({ shell }) => new Promise<string>((resolve) => {
-    shell.openExternal = (url) => {
-      resolve(url);
-      return Promise.resolve();
-    };
-  }));
+  await expect(page.getByRole("button", { name: "Update now" })).toBeVisible();
+  // Only a copy run from its source is taken further: an installed one would really replace itself.
+  const packaged = Boolean(process.env.KEYSER_APP_PROGRAM);
+  let opened: Promise<string> | undefined;
+  if (packaged) await page.getByRole("button", { name: "Not now" }).click();
+  else {
+    await page.getByRole("button", { name: "Update when the work is done" }).click();
+    await expect(page.getByText("Keyser will update to 99.0.0 as soon as the work is done.")).toBeVisible();
+    opened = app.evaluate(({ shell }) => new Promise<string>((resolve) => {
+      shell.openExternal = (url) => {
+        resolve(url);
+        return Promise.resolve();
+      };
+    }));
+  }
   await sys.closeWindow();
   await expect.poll(sys.visible).toEqual([false]);
   expect((await sys.seen()).asked).toEqual([]);
   // A copy run from its source cannot replace itself, so it opens the release's page: the update did start by itself.
-  if (!process.env.KEYSER_APP_PROGRAM) expect(await opened).toContain("v99.0.0");
+  if (opened) expect(await opened).toContain("v99.0.0");
   release.close();
 });

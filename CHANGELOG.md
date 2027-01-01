@@ -16,6 +16,21 @@
   computer for each new phone, and seals everything it sends. See [the guide](docs/guides/phone.md).
 - `keyser serve hub` runs conversations for apps and keeps them going while no screen is attached. More than one
   screen can watch and steer the same conversation.
+- Fewer repeated questions before commands. A line that chains commands, such as `cd app && npm test`, can now be
+  allowed from now on, and runs without a question once each command on it is allowed. Before, such a line asked
+  every time.
+- With asking turned off, nothing is asked. Before, on a system with no sandbox, every command after the agent had
+  read from the web asked again. The warning shown when you turn asking off now says what that leaves open.
+- The desktop app keeps the "when to ask" choice for the chats you open afterwards, and for the terminal.
+- An allowed command no longer lets PowerShell brackets or braces carry a second command along.
+- In the desktop app the agent's browser is the Browser panel. You watch it open pages, click and type, you can use
+  the page yourself, and **Take over** makes the agent wait until you hand the page back, for instance after you have
+  signed in somewhere. The agent's pages keep their own sign-ins, apart from the pages you open yourself. In the
+  terminal the browser is as before: the Chrome or Edge on your computer, without a window.
+- A screenshot the agent takes shows as a picture in the conversation, and opens larger when you click it. So does
+  any other picture a step returns.
+- In the desktop app the agent knows it is in the app and not in a terminal.
+- The browser finds a field by the words of its label.
 
 ## 0.7.0
 

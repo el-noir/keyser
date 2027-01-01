@@ -47,4 +47,5 @@ test("a run of steps is summed up in a few words", () => {
   expect(summary(steps)).toBe("read 2 files, changed 1, ran 1 command, 1 other step");
   expect(summary([step(1, { tool: "write", path: "a.ts" })])).toBe("changed 1 file");
   expect(summary([])).toBe("");
+  expect(summary([step(1, { tool: "browser" }), step(2, { tool: "browser" }), step(3, { tool: "lsp" })])).toBe("used the browser 2 times, 1 other step");
 });

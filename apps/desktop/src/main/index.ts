@@ -9,6 +9,7 @@ import { setMenu } from "./menu.ts";
 import { declarePage, servePage } from "./page.ts";
 import * as store from "./store.ts";
 import { syncCommand } from "./update.ts";
+import { AGENT_PARTITION } from "./pages.ts";
 import { AppWindow, BROWSER_PARTITION } from "./window.ts";
 
 /** A folder given on the command line: `keyser-desktop path/to/project`. */
@@ -63,7 +64,7 @@ else {
     watchBackground();
     setMenu();
     // Neither the app nor a page in the browser pane gets the camera, the place, notifications or the like.
-    for (const s of [session.defaultSession, session.fromPartition(BROWSER_PARTITION)]) {
+    for (const s of [session.defaultSession, session.fromPartition(BROWSER_PARTITION), session.fromPartition(AGENT_PARTITION)]) {
       s.setPermissionRequestHandler((_, permission, answer) => answer(permission === "clipboard-sanitized-write" || permission === "fullscreen"));
       s.setPermissionCheckHandler((_, permission) => permission === "clipboard-sanitized-write" || permission === "fullscreen");
     }

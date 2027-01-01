@@ -244,6 +244,7 @@ function StepRow({ step }: { step: Step }) {
         {added > 0 && <span class="added">+{added}</span>}
         {removed > 0 && <span class="removed">−{removed}</span>}
       </button>
+      {step.pictures?.filter((p) => /^image\/(png|jpeg|webp)$/.test(p.mime)).map((p) => <img class="picture" alt={`What ${step.what} looked like`} src={`data:${p.mime};base64,${p.data}`} />)}
       {open && step.diff && step.diff.length > 0 && <Diff lines={step.diff} />}
       {open && !step.diff?.length && step.output && <pre class="output">{step.output.trim().split("\n").slice(-40).join("\n")}</pre>}
     </div>

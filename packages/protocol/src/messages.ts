@@ -135,6 +135,8 @@ export interface Step {
   diff?: DiffLine[];
   state: "running" | "ok" | "failed";
   output?: string;
+  /** Pictures the step returned, such as a screenshot of a web page, base64-encoded. */
+  pictures?: { mime: string; data: string }[];
 }
 
 export interface ReceiptView {
@@ -184,6 +186,14 @@ export interface HistoryPoint {
   conversation: boolean;
 }
 
+/**
+ * The agent's browser tool wants something done on the web page an app shows beside the conversation. Sent only when
+ * the chat was started with --browser-panel. The app answers each one with `pageReply`. "show" puts the page in front
+ * of the person and makes it ready, "command" is one command of the Chrome DevTools Protocol for that page, and
+ * "close" means the agent is done with the page, which stays open for the person.
+ */
+export type PageRequest = { id: number } & ({ do: "show" } | { do: "command"; method: string; params: Record<string, unknown> } | { do: "close" });
+
 export type ChatEvent =
   | { type: "ready"; state: ChatState; items: Item[] }
   | { type: "state"; state: ChatState }
@@ -197,6 +207,7 @@ export type ChatEvent =
   | { type: "asked"; id: number }
   | { type: "working"; since: number }
   | { type: "idle"; status: string }
+  | ({ type: "page" } & PageRequest)
   /** The conversation could not be opened at all. */
   | { type: "failed"; message: string };
 
@@ -214,6 +225,12 @@ export interface ChatMethods {
   goBack: { params: { point: number }; result: { text: string; lines: string[]; conversation: boolean } };
   undo: { params: undefined; result: { title: string; lines: string[] } | null };
   redo: { params: undefined; result: { title: string; lines: string[] } | null };
+  /** The answer to a `page` event. An error in words when it could not be done. */
+  pageReply: { params: { id: number; result?: Record<string, unknown>; error?: string }; result: null };
+  /** Something the page reported by itself, as the DevTools protocol names it: a console line, a finished load. */
+  pageEvent: { params: { method: string; params: Record<string, unknown> }; result: null };
+  /** The person takes the page over, or hands it back. While they have it the agent's next action on it waits. */
+  pageHold: { params: { held: boolean }; result: null };
   /** Writes the session as one web page and returns its path. */
   replay: { params: { path: string }; result: string };
 }
