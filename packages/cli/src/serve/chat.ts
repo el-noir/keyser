@@ -134,7 +134,7 @@ function start(session: Session, version: string): Promise<number> {
       save(task, true);
     } catch (e) {
       // Said once, while there is still time to do something about it. The save at the end of the work says it again.
-      if (!unsaved) note(`This conversation is not being saved as the work goes: ${e instanceof Error ? e.message : String(e)}`, "warning");
+      if (!unsaved) note(`This conversation is not being saved as the work goes. ${plainly(e)}`, "warning");
       unsaved = true;
     }
     saved = Date.now();
@@ -289,11 +289,11 @@ function start(session: Session, version: string): Promise<number> {
       status = result.status;
       spent.set(agent, result.summary.cost_usd);
       if (status === "aborted") note("Stopped. The conversation is kept, so you can carry on.");
-      else if (result.error) note(result.error, "error");
+      else if (result.error) note(plainly(result.error), "error");
       else if (status === "max_turns") note(`Stopped after ${result.summary.turns} model calls, the limit in your settings. Send "continue" to carry on.`, "warning");
       if (result.unverified) note(unverifiedLine(result.unverified), "warning");
     } catch (e) {
-      note(e instanceof Error ? e.message : String(e), "error");
+      note(plainly(e), "error");
     }
     for (const step of steps) if (step.state === "running") emit({ type: "step", step: { ...step, state: "failed" } });
     // The receipt looks through the whole folder, which can take a while. The conversation is safe before that.
@@ -313,7 +313,7 @@ function start(session: Session, version: string): Promise<number> {
     try {
       save(text);
     } catch (e) {
-      note(`This conversation could not be saved: ${e instanceof Error ? e.message : String(e)}`, "error");
+      note(`This conversation could not be saved. ${plainly(e)}`, "error");
     }
     changed();
     emit({ type: "idle", status });
@@ -430,7 +430,7 @@ export async function serveChat(args: string[], version: string): Promise<number
   } catch (e) {
     // The app is listening for lines, so the reason goes to it and not only to the log.
     // The terminal names the id that was typed. In an app nobody typed one.
-    const message = e instanceof UsageError && args.includes("--session") && /^No saved session/.test(e.message) ? "This conversation is no longer saved on this computer." : plainly(e instanceof Error ? e.message : String(e));
+    const message = e instanceof UsageError && args.includes("--session") && /^No saved session/.test(e.message) ? "This conversation is no longer saved on this computer." : plainly(e);
     process.stdout.write(JSON.stringify({ event: { type: "failed", message } satisfies ChatEvent }) + "\n");
     return 1;
   }

@@ -35,7 +35,7 @@ export function serve<M, E = ChatEvent>(handlers: Handlers<M>): Wire<E> {
       if (!handler) throw new Error(`This version of keyser does not know "${method}".`);
       send({ id, result: (await handler(params)) ?? null });
     } catch (e) {
-      send({ id, error: plainly(e instanceof Error ? e.message : String(e)) });
+      send({ id, error: plainly(e) });
     }
   });
   process.stdin.setEncoding("utf8");

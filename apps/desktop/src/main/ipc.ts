@@ -1,6 +1,7 @@
 // Answers what the window asks for. Every request is checked here: who sent it, and that its project is open.
 import { app, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from "electron";
 import type { CommandState } from "@protocol/messages.ts";
+import { systemTrouble } from "@protocol/words.ts";
 import type { Methods } from "@shared/api.ts";
 import * as files from "./files.ts";
 import * as hub from "./hub.ts";
@@ -123,23 +124,8 @@ const handlers: Handlers = {
   terminalClose: ({ id }, from) => done(from.project?.terminals.close(id)),
 };
 
-/** What the system says about a file that could not be read or written, as a person would. */
-const WHY: Record<string, string> = {
-  ENOSPC: "The disk is full, so nothing was saved. Free some space and try again.",
-  EDQUOT: "Your space on this disk is used up, so nothing was saved. Free some space and try again.",
-  EROFS: "This disk can only be read, so nothing was changed.",
-  EACCES: "This computer does not let Keyser do that. The file or its folder is protected.",
-  EPERM: "This computer does not let Keyser do that. The file is protected, or another program is using it.",
-  EBUSY: "Another program is using that file. Close it there and try again.",
-  EMFILE: "This computer has too many files open at once. Close a few programs and try again.",
-  ENFILE: "This computer has too many files open at once. Close a few programs and try again.",
-  EIO: "The disk did not answer as it should. If it is a removable one, see that it is still connected.",
-  ENAMETOOLONG: "That name is too long.",
-};
-
 function inWords(e: unknown): string {
-  const code = (e as NodeJS.ErrnoException | undefined)?.code;
-  const plain = typeof code === "string" ? WHY[code] : undefined;
+  const plain = systemTrouble(e);
   if (plain) log("asked for by the window", e);
   return plain ?? (e instanceof Error ? e.message : String(e));
 }
