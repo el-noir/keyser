@@ -3,17 +3,18 @@
 import { join } from "node:path";
 import { BrowserWindow, nativeTheme, screen } from "electron";
 import type { MiniState } from "@shared/api.ts";
+import { liveChats, onLive } from "./hub.ts";
 import { HOME } from "./page.ts";
 import type { AppWindow } from "./window.ts";
 
 const WIDTH = 380;
-const HEIGHT = 156;
+const HEIGHT = 172;
 export const MINI_TITLE = "Keyser, small window";
 
 interface Watched {
   state?: MiniState;
-  /** The main window is hidden, made small or behind another app. */
-  away: boolean;
+  /** The main window is behind another app, as far as it has been told. */
+  behind: boolean;
   /** Put away by the person. It stays away until they have been back in the main window. */
   dismissed: boolean;
 }
@@ -29,17 +30,24 @@ let quiet = 0;
 
 export const hush = (on: boolean) => void (quiet += on ? 1 : -1);
 
+/**
+ * Out of sight: not on screen at all, made small, or behind another app. The first two are asked of the window each
+ * time, since they are facts. Being behind another app is only known from being told, so it is remembered.
+ */
+const away = (w: AppWindow, mine: Watched) => !w.window.isDestroyed() && (!w.window.isVisible() || w.window.isMinimized() || mine.behind);
+
+let following = false;
+
 /** Starts following a main window, so the small one can come up when it goes out of sight. */
 export function watchWindow(w: AppWindow) {
-  const mine: Watched = { away: false, dismissed: false };
+  if (!following) onLive(() => settle());
+  following = true;
+  const mine: Watched = { behind: false, dismissed: false };
   watched.set(w, mine);
-  const gone = () => {
-    if (quiet > 0) return;
-    mine.away = true;
-    settle();
-  };
   const back = () => {
-    mine.away = false;
+    // A window that is not on screen cannot be in front, whatever the system says about it.
+    if (w.window.isDestroyed() || !w.window.isVisible()) return;
+    mine.behind = false;
     mine.dismissed = false;
     settle();
   };
@@ -47,13 +55,16 @@ export function watchWindow(w: AppWindow) {
     // Clicking the small window takes the main one out of front as well, and on some systems the small one is not yet
     // in front at this moment. So it is looked at a little later, and only counts when the person is still away.
     setTimeout(() => {
-      if (w.window.isDestroyed() || w.window.isFocused() || (mini && !mini.isDestroyed() && mini.isFocused())) return;
-      gone();
+      if (quiet > 0 || w.window.isDestroyed() || w.window.isFocused() || (mini && !mini.isDestroyed() && mini.isFocused())) return;
+      mine.behind = true;
+      settle();
     }, 150);
   });
-  w.window.on("hide", gone);
-  w.window.on("minimize", gone);
   w.window.on("focus", back);
+  w.window.on("show", back);
+  w.window.on("restore", back);
+  w.window.on("hide", settle);
+  w.window.on("minimize", settle);
   w.window.on("closed", () => {
     watched.delete(w);
     settle();
@@ -67,18 +78,27 @@ export function miniState(w: AppWindow, state: MiniState) {
   settle();
 }
 
-/** What to show now: finished work is news for a while, and after that nothing is running. */
-const current = (state: MiniState): MiniState =>
-  state.phase === "done" && state.until !== undefined && Date.now() >= state.until ? { ...state, phase: "idle", headline: "Ready", subject: "", kind: "think", lines: [], steps: 0 } : state;
+/**
+ * What to show now. Finished work is news for a while, and after that nothing is running.
+ *
+ * A window that is out of sight can be slow to say that its chat has a question. The engine says so on its own, and a
+ * question is the one thing that must not be missed, so it is shown from there until the window catches up. Shown this
+ * way it can only be answered in Keyser: what the small window may answer itself is decided by the window.
+ */
+function current(state: MiniState): MiniState {
+  const open = state.phase === "asking" ? undefined : liveChats().find((c) => c.chat === state.chat && !c.ended)?.ask;
+  if (open) return { ...state, phase: "asking", headline: open.kind === "question" ? "Keyser has a question" : "Keyser needs your yes", subject: `${open.title} ${open.body}`.trim(), kind: "ask", lines: [], until: undefined, ask: undefined };
+  return state.phase === "done" && state.until !== undefined && Date.now() >= state.until ? { ...state, phase: "idle", headline: "Ready", subject: "", kind: "think", lines: [], steps: 0 } : state;
+}
 
-const wanted = ({ state, away, dismissed }: Watched) => !!state && (state.pinned || (state.away && away && !dismissed && current(state).phase !== "idle"));
+const wanted = (w: AppWindow, mine: Watched) => !!mine.state && (mine.state.pinned || (mine.state.away && away(w, mine) && !mine.dismissed && current(mine.state).phase !== "idle"));
 
 let expiry: ReturnType<typeof setTimeout> | undefined;
 
 function settle() {
   // The window whose work most needs a look: a question first, then work under way.
   const rank = (s: MiniState) => ({ asking: 0, working: 1, done: 2, idle: 3 })[current(s).phase];
-  const [next] = [...watched].filter(([w, mine]) => !w.window.isDestroyed() && wanted(mine)).sort((a, b) => rank(a[1].state!) - rank(b[1].state!));
+  const [next] = [...watched].filter(([w, mine]) => !w.window.isDestroyed() && wanted(w, mine)).sort((a, b) => rank(a[1].state!) - rank(b[1].state!));
   if (!next) {
     owner = undefined;
     const old = mini;
@@ -151,8 +171,19 @@ export function miniClose(w: AppWindow) {
   const mine = watched.get(w);
   // Closed is closed, however it came. Put away while the person is elsewhere, it stays away until they have been back
   // in the main window.
-  if (mine) mine.dismissed = mine.away;
+  if (mine) mine.dismissed = away(w, mine);
   if (mine?.state) mine.state = { ...mine.state, pinned: false };
   w.tell("miniClosed", {});
   settle();
+}
+
+/**
+ * Passes a yes or no given in the small window to the page that has the chat. The answer names the chat, the question
+ * and the words that were on show. Questions are numbered within a chat, so a number alone could mean another chat's
+ * question that took its place a moment before the click.
+ */
+export function miniAnswer(w: AppWindow, shown: { chat: string; id: number; body: string }, yes: boolean) {
+  const state = watched.get(w)?.state;
+  if (!state?.ask?.quick || state.chat !== shown.chat || state.ask.id !== shown.id || state.ask.body !== shown.body) throw new Error("That question is no longer open.");
+  w.tell("miniAnswer", { chat: state.chat, id: state.ask.id, body: state.ask.body, yes: yes === true });
 }

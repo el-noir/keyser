@@ -3,7 +3,7 @@
 import type { MiniState } from "@shared/api.ts";
 import { duration, nameOf, printed } from "@/lib/words.ts";
 import { useApp } from "./app.ts";
-import { useChats, type Chat } from "./chats.ts";
+import { answer, useChats, type Chat } from "./chats.ts";
 import { inProject } from "./live.ts";
 import { setLook, useLook } from "./look.ts";
 import { kindOf } from "./transcript.ts";
@@ -18,13 +18,25 @@ const FIT = 3;
 
 type Phase = MiniState["phase"];
 
+/** Characters that do not show, or that change the order in which the others are read. */
+const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
+
+/**
+ * Whether a yes can be given from the small window: only to a command or a site, which can be judged from its words,
+ * only when nothing about it calls for care, and only when every character of it shows as what it is. Everything else
+ * is answered in the main window, which has the cautions and the other choices.
+ */
+export const quick = (ask: { kind: string; body: string; plain: string[] }) =>
+  (ask.kind === "command" || ask.kind === "site") && ask.body.trim() !== "" && !UNSEEN.test(ask.body) && !ask.plain.some((line) => /^\s*careful/i.test(line));
+
 /** What one chat has to show. `now` decides whether work that ended is still news. */
-export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until"> {
+export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until" | "ask"> {
   const { talk } = chat;
   const turn = talk.turns.at(-1);
   const steps = turn?.blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])) ?? [];
   const ask = talk.asks[0];
-  if (ask) return { phase: "asking", headline: ask.kind === "question" ? "Keyser has a question" : "Keyser needs your yes", subject: `${ask.title} ${ask.body}`.trim(), kind: "ask", since: talk.since, steps: steps.length, lines: [] };
+  // A yes to a command or a site can be given where all of it can be read. A change to a file needs its lines seen.
+  if (ask) return { phase: "asking", headline: ask.kind === "question" ? "Keyser has a question" : "Keyser needs your yes", subject: `${ask.title} ${ask.body}`.trim(), kind: "ask", since: talk.since, steps: steps.length, lines: [], ask: { id: ask.id, title: ask.title, body: ask.body, quick: quick(ask) } };
   if (talk.since !== null) {
     const step = steps.at(-1);
     const running = step?.state === "running";
@@ -85,5 +97,11 @@ export function watchMini() {
     if (now.project !== was.project || now.dark !== was.dark) soon();
   });
   window.keyser.on("miniClosed", () => setLook({ pinned: false }));
+  window.keyser.on("miniAnswer", ({ chat, id, body, yes }) => {
+    // The question may have been answered in the main window meanwhile. Then there is nothing to pass on.
+    const found = Object.values(useChats.getState().chats).find((c) => c.engine === chat);
+    const open = found?.talk.asks[0];
+    if (found && open && open.id === id && open.body === body) void answer(found, id, { choice: yes ? "yes" : "no" });
+  });
   soon();
 }

@@ -27,6 +27,8 @@ export interface MiniState {
   kind: string;
   /** When the work began, for the clock. */
   since: number | null;
+  /** The question that waits, when one does. A yes or no to a command or a site can be given from the small window. */
+  ask?: { id: number; title: string; body: string; quick: boolean };
   /** For work that is done: until when that is still news. After it the window shows nothing is running, or goes. */
   until?: number;
   steps: number;
@@ -131,6 +133,8 @@ export interface Methods {
   /** From the small window itself: bring the main window to the chat, or put the small one away. */
   miniFront: { params: undefined; result: null };
   miniClose: { params: undefined; result: null };
+  /** From the small window: the person's yes or no to the question it shows. */
+  miniAnswer: { params: { /** The chat, the question and its words as the small window showed them. */ chat: string; id: number; body: string; yes: boolean }; result: null };
 
   chatOpen: { params: { session?: string }; result: string };
   chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };
@@ -175,6 +179,8 @@ export interface Events {
   mini: { state: MiniState };
   /** The small window was put away by the person. */
   miniClosed: Record<string, never>;
+  /** A yes or no given in the small window, for the page that has the chat to pass on. */
+  miniAnswer: { chat: string; id: number; body: string; yes: boolean };
   /** The person asked to see this conversation, from a notification or the icon by the clock. */
   show: { chat: string };
   /** Something about phones changed: one asks to be let in, connected or left. */

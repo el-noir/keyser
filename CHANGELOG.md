@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+- The desktop app's small window can answer for you. When Keyser asks before a command or a site and the whole of it
+  fits in the small window, Yes and No are right there, so you need not go back to Keyser. A change to a file still
+  has to be looked at in the main window.
 - In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
   one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
   piece of the time strip lights the step it stands for.
+- The small window is steadier. It comes and goes by whether Keyser's window can really be seen, not by what the
+  system last said about it, and it shows a question even when the hidden window is slow to report one.
 - The desktop app has a small window that stays above other apps and shows what Keyser is doing: the step under way,
   the lines being written, a question that waits for you. It comes up by itself while Keyser works and its own window
   is closed, made small or behind another app, and goes when you come back. The button on the live view opens it by

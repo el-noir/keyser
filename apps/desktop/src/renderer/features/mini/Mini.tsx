@@ -1,6 +1,6 @@
 // The small window's whole page: what Keyser is doing, in a space the size of a card, above whatever else is open.
 import { ArrowSquareOut, Check, X } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MiniState } from "@shared/api.ts";
 import { Mark } from "@/components/Mark.tsx";
 import "@/features/chat/chat.css";
@@ -15,6 +15,75 @@ function Clock({ since }: { since: number }) {
     return () => clearInterval(timer);
   }, []);
   return <span className="clock mono">{clock(Math.max(0, Math.round((now - since) / 1000)))}</span>;
+}
+
+/** How long the answers stay unarmed after a question appears, so a click meant for what was there before does not land on them. */
+const ARM = 700;
+
+/**
+ * A question that waits. A yes or no can be given here only when it is the kind that can be judged from its words, and
+ * all of those words fit in the window. Otherwise the main window is the place to answer.
+ */
+function Asking({ state, front }: { state: MiniState; front: () => void }) {
+  const text = useRef<HTMLParagraphElement>(null);
+  const [fits, setFits] = useState(false);
+  const [armed, setArmed] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const ask = state.ask;
+  useLayoutEffect(() => {
+    const box = text.current;
+    if (!box) return;
+    // Measured again whenever the text could have wrapped anew: another size, or the letters arriving late.
+    // The words are measured themselves, as they lie: all of them must end inside the box that shows them.
+    const measure = () => {
+      const words = document.createRange();
+      words.selectNodeContents(box);
+      const [inner, outer] = [words.getBoundingClientRect(), box.getBoundingClientRect()];
+      setFits(inner.height > 0 && inner.bottom <= outer.bottom + 0.5 && inner.right <= outer.right + 0.5);
+    };
+    setFits(false);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    void document.fonts.ready.then(measure);
+    return () => watch.disconnect();
+  }, [state.chat, ask?.id, ask?.body, ask?.quick]);
+  useEffect(() => {
+    setArmed(false);
+    setSent(false);
+    setFailed(false);
+    const timer = setTimeout(() => setArmed(true), ARM);
+    return () => clearTimeout(timer);
+  }, [state.chat, ask?.id, ask?.body]);
+  useEffect(() => {
+    if (!sent) return;
+    // An answer that went through takes the question away. One that did not is said, and the way back is offered.
+    const timer = setTimeout(() => {
+      setSent(false);
+      setFailed(true);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [sent]);
+  const reply = (yes: boolean) => {
+    if (!ask || sent || !armed) return;
+    setSent(true);
+    void window.keyser.call("miniAnswer", { chat: state.chat, id: ask.id, body: ask.body, yes }).catch(() => {
+      setSent(false);
+      setFailed(true);
+    });
+  };
+  const here = !!ask?.quick && fits && !failed;
+  return (
+    <>
+      <p ref={text} className={`what${ask?.quick ? " mono" : ""}`}>{ask?.quick ? ask.body : state.subject}</p>
+      <div className="answers">
+        {here && <><button className="answer" disabled={sent || !armed} onClick={() => reply(true)}>Yes</button><button className="deny" disabled={sent || !armed} onClick={() => reply(false)}>No</button></>}
+        <button className={here ? "deny" : "answer"} onClick={front}>{here ? "Open Keyser" : "Answer in Keyser"}</button>
+        {failed && <span className="dim">That did not go through.</span>}
+      </div>
+    </>
+  );
 }
 
 export function Mini() {
@@ -37,7 +106,7 @@ export function Mini() {
       <header>
         <Mark state={phase === "working" ? (state.lines.length || state.subject ? "doing" : "thinking") : phase === "done" ? "done" : "still"} size={18} />
         <span className="doing">
-          <span className={phase === "working" ? "shine ambient" : "plain"}>{state.headline}</span>
+          <span className={phase === "working" ? "shine ambient" : "plain"}>{phase === "asking" && state.ask?.quick ? state.ask.title : state.headline}</span>
           {phase === "working" && state.subject && <b className="cut">{state.subject}</b>}
         </span>
         <span className="space" />
@@ -46,12 +115,7 @@ export function Mini() {
         <button aria-label="Close the small window" title="Close" onClick={() => void window.keyser.call("miniClose")}><X size={15} /></button>
       </header>
       <div className="body">
-        {phase === "asking" ? (
-          <>
-            <p className="what">{state.subject}</p>
-            <button className="answer" onClick={front}>Answer in Keyser</button>
-          </>
-        ) : phase === "done" ? (
+        {phase === "asking" ? <Asking state={state} front={front} /> : phase === "done" ? (
           <div className="finished"><i className="tick"><Check size={15} weight="bold" /></i><p className="what">{state.subject}</p></div>
         ) : state.lines.length > 0 ? (
           <div className="lines mono" key={state.steps}>

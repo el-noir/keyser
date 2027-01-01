@@ -3,7 +3,7 @@ import { nextLength } from "../../src/renderer/features/chat/smooth.ts";
 import { readLook } from "../../src/renderer/state/look.ts";
 import type { ChatEvent } from "../../../../packages/protocol/src/messages.ts";
 import type { Chat } from "../../src/renderer/state/chats.ts";
-import { miniOf, pickMini } from "../../src/renderer/state/mini.ts";
+import { miniOf, pickMini, quick } from "../../src/renderer/state/mini.ts";
 import { apply, emptyTalk, kindOf, tape, type Talk } from "../../src/renderer/state/transcript.ts";
 
 const step = (n: number, tool: string, state: "running" | "ok" = "running") => ({ n, tool, verb: tool, what: "x", state });
@@ -70,4 +70,26 @@ test("the small window is told about the chat that most needs a look", () => {
   // Work under way comes before work that is over, whichever chat is in front.
   expect(pickMini([over, editing], "b", 1500)?.chat.key).toBe("a");
   expect(pickMini([], "", 0)).toBeUndefined();
+  // A question comes before everything. A yes can be given from the small window for a command, not for a change.
+  const question = (kind: "command" | "change") => chat(kind, [...asked, { type: "ask", ask: { id: 7, kind, title: "Run this command?", body: "rm -rf build", plain: [], why: "", canStopAsking: false, options: [] } }]);
+  expect(miniOf(question("command"), 2000)).toMatchObject({ phase: "asking", ask: { id: 7, body: "rm -rf build", quick: true } });
+  expect(miniOf(question("change"), 2000).ask?.quick).toBe(false);
+  expect(pickMini([editing, question("command")], "a", 2000)?.chat.key).toBe("command");
+});
+
+test("a yes can be given from the small window only where the words say all there is to judge", () => {
+  const ask = (body: string, kind = "command", plain: string[] = []) => ({ kind, body, plain });
+  expect(quick(ask("npm test"))).toBe(true);
+  expect(quick(ask("example.com", "site"))).toBe(true);
+  // Several lines are fine: they are shown as lines.
+  expect(quick(ask("echo ok\n\tnpm test"))).toBe(true);
+  expect(quick(ask("src/cart.ts", "change"))).toBe(false);
+  expect(quick(ask("Which one?", "question"))).toBe(false);
+  expect(quick(ask("   "))).toBe(false);
+  // What calls for care is answered where the caution is shown.
+  expect(quick(ask("sudo rm -rf /", "command", ["Careful: this runs with administrator rights."]))).toBe(false);
+  // Characters that hide, or that turn the reading order round, are never judged at a glance.
+  expect(quick(ask("echo safe\u202e; rm -rf ~"))).toBe(false);
+  expect(quick(ask("echo a\u200bb"))).toBe(false);
+  expect(quick(ask("echo a\rb"))).toBe(false);
 });

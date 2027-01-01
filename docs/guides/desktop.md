@@ -59,6 +59,9 @@ While Keyser works, the chat shows it as it happens:
   own window is closed, made small or behind another app: the step under way, the last lines written, and a question
   when one waits for you. **Open Keyser** on it brings the main window back to that chat. The button beside
   **Following** opens it by hand, and Settings > Look turns it off.
+- When Keyser asks before a command or a site, the small window shows all of it with **Yes** and **No**, and your
+  answer there counts. If the command is too long to read in full, or the question is about a change to a file, it
+  offers **Answer in Keyser** and nothing else.
 
 **Settings > Look** has the accent colour, how much moves in the window (full, calm or off), and the same Follow
 switch. These are kept on this computer.
