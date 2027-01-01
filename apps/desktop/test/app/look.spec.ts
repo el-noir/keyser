@@ -160,20 +160,31 @@ test("the small window can be shown and closed at any time from the search box",
 
 test("the small window says how many other chats are at work", async ({ desk }) => {
   desk.file("readme.md", "# shop\n");
-  for (const name of ["alpha", "beta", "gamma"]) desk.model.when(`make ${name}`, { wait: 6000, say: `Made ${name}.` });
+  // Long waits, ended by hand: on a busy machine the first chat must not be done before the third has begun.
+  for (const name of ["alpha", "beta", "gamma"]) desk.model.when(`make ${name}`, { wait: 60_000, say: `Made ${name}.` });
   const { app, page } = await desk.start(process.env.KEYSER_SHOTS ? { args: ["--force-device-scale-factor=2"] } : undefined);
+  const chat = page.getByRole("main", { name: "Chat" });
   await say(page, "make alpha");
   for (const name of ["beta", "gamma"]) {
     await page.getByRole("button", { name: "New chat", exact: true }).click();
     await expect(page.getByText("What are we doing in shop?")).toBeVisible();
     await say(page, `make ${name}`);
   }
-  await page.getByRole("main", { name: "Chat" }).getByRole("button", { name: "Small window" }).click();
+  await chat.getByRole("button", { name: "Small window" }).click();
   const small = await smallWindow(app);
   const view = small.getByRole("main", { name: "What Keyser is doing now" });
   // The chat in front is the one shown, and the other two are counted.
   await expect(view).toContainText("make gamma");
   await expect(view).toContainText("+2 more at work");
   if (process.env.KEYSER_SHOTS) { await small.waitForTimeout(900); await small.screenshot({ path: `${process.env.KEYSER_SHOTS}/others.png` }); }
-  await expect(view).not.toContainText("more at work", { timeout: 15000 });
+  // Stopped one by one, they are counted down.
+  await page.getByRole("tab", { name: /make alpha/ }).click();
+  await chat.getByRole("button", { name: "Stop" }).click();
+  await expect(view).toContainText("+1 more at work");
+  await page.getByRole("tab", { name: /make beta/ }).click();
+  await chat.getByRole("button", { name: "Stop" }).click();
+  await expect(view).not.toContainText("more at work");
+  await page.getByRole("tab", { name: /make gamma/ }).click();
+  await chat.getByRole("button", { name: "Stop" }).click();
+  await expect(chat.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });

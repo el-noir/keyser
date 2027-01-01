@@ -86,7 +86,7 @@ export function miniState(w: AppWindow, state: MiniState) {
  * question is the one thing that must not be missed, so it is shown from there until the window catches up. Shown this
  * way it can only be answered in Keyser: what the small window may answer itself is decided by the window.
  */
-function current(state: MiniState, w?: AppWindow): MiniState {
+function shownNow(state: MiniState, w?: AppWindow): MiniState {
   // Any chat of the window counts, the one the window last spoke of first.
   const asking = state.phase === "asking" ? [] : liveChats().filter((c) => c.ask && !c.ended && (c.chat === state.chat || w?.project?.has(c.chat)));
   const live = asking.find((c) => c.chat === state.chat) ?? asking[0];
@@ -95,13 +95,13 @@ function current(state: MiniState, w?: AppWindow): MiniState {
   return state.phase === "done" && state.until !== undefined && Date.now() >= state.until ? { ...state, phase: "idle", headline: "Ready", subject: "", kind: "think", lines: [], steps: 0, chat: state.front?.chat ?? state.chat, title: state.front?.title ?? state.title } : state;
 }
 
-const wanted = (w: AppWindow, mine: Watched) => !!mine.state && (mine.state.pinned || (mine.state.away && away(w, mine) && !mine.dismissed && current(mine.state, w).phase !== "idle"));
+const wanted = (w: AppWindow, mine: Watched) => !!mine.state && (mine.state.pinned || (mine.state.away && away(w, mine) && !mine.dismissed && shownNow(mine.state, w).phase !== "idle"));
 
 let expiry: ReturnType<typeof setTimeout> | undefined;
 
 function settle() {
   // The window whose work most needs a look: a question first, then work under way.
-  const rank = ([w, mine]: [AppWindow, Watched]) => ({ asking: 0, working: 1, done: 2, idle: 3 })[current(mine.state!, w).phase];
+  const rank = ([w, mine]: [AppWindow, Watched]) => ({ asking: 0, working: 1, done: 2, idle: 3 })[shownNow(mine.state!, w).phase];
   const [next] = [...watched].filter(([w, mine]) => !w.window.isDestroyed() && wanted(w, mine)).sort((a, b) => rank(a) - rank(b));
   if (!next) {
     owner = undefined;
@@ -112,7 +112,7 @@ function settle() {
     return;
   }
   owner = next[0];
-  const state = current(next[1].state!, next[0]);
+  const state = shownNow(next[1].state!, next[0]);
   // Looks again when finished work stops being news.
   clearTimeout(expiry);
   if (state.phase === "done" && state.until !== undefined) expiry = setTimeout(settle, Math.max(0, state.until - Date.now()) + 20);
@@ -167,7 +167,7 @@ function raise(first: MiniState) {
     if (made.isDestroyed()) return;
     loaded = true;
     const now = owner && watched.get(owner)?.state;
-    made.webContents.send("event", "mini", { state: current(now ?? first, owner) });
+    made.webContents.send("event", "mini", { state: shownNow(now ?? first, owner) });
     // It must not take the keys away from whatever the person is typing in.
     made.showInactive();
   });
@@ -216,7 +216,7 @@ export function miniAnswer(w: AppWindow, shown: { chat: string; id: number; body
  */
 export function miniSay(w: AppWindow, said: { chat: string; text: string }) {
   const mine = watched.get(w);
-  const now = mine?.state && current(mine.state, w);
+  const now = mine?.state && shownNow(mine.state, w);
   const words = said.text.trim();
   // The chat is the one the small window named under its box, so the words cannot land anywhere else.
   if (!now || (now.phase !== "idle" && now.phase !== "done") || now.chat !== said.chat || !words || words.length > 4000) throw new Error("Keyser cannot take that now.");
