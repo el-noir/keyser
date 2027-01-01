@@ -1,5 +1,7 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { expect, test } from "./support/app.ts";
 
 test("a terminal runs in the project, and the browser opens what it serves", async ({ desk }) => {
@@ -70,4 +72,17 @@ test("a program that prints without end is made to wait, and nothing it prints i
   await page.keyboard.press("Control+C");
   await page.keyboard.type("echo sto''pped\n");
   await expect(page.locator(".xterm-rows")).toContainText("stopped", { timeout: 5000 });
+});
+
+test("a terminal starts at the size it keeps, so that no shell draws its prompt over what it printed", async ({ desk }) => {
+  test.skip(process.platform === "win32", "the shell is a script here");
+  const [shell, sizes] = [join(desk.home, "shell.sh"), join(desk.home, "sizes.txt")];
+  writeFileSync(shell, `#!/bin/bash\nstty size >> ${sizes}\ntrap 'stty size >> ${sizes}' WINCH\nprintf 'ready '\nfor i in $(seq 200); do sleep 0.02; done\n`, { mode: 0o755 });
+  desk.env.SHELL = shell;
+  desk.file("readme.md", "# shop\n");
+  const { page } = await desk.start();
+  await page.getByRole("button", { name: "Terminal", exact: true }).click();
+  await expect(page.locator(".xterm-rows")).toContainText("ready");
+  await page.waitForTimeout(1500);
+  expect(readFileSync(sizes, "utf8").trim().split("\n")).toHaveLength(1);
 });

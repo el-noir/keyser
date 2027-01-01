@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A sign-in server that does not answer no longer holds up the work for good, and two programs that renew the same
+  sign-in at once no longer get in each other's way.
+- In the desktop app a terminal starts at the size it keeps, so the first lines of its output are not drawn over.
 - With a model on your own computer, Keyser asks Ollama, LM Studio, llama.cpp or vLLM how much the model can read at
   once. Ollama often starts with very little, and older versions cut a longer conversation off without a word. Now a
   summary is written in time, and where there is too little room to work at all, Keyser says how to get more.
