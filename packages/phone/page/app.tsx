@@ -10,8 +10,15 @@ import { Words } from "./words.tsx";
 
 function usePhone(): Phone {
   const [, again] = useState(0);
-  useEffect(() => watch(() => again((n) => n + 1)), []);
-  return look();
+  const drawn = look();
+  // Listening starts a moment after the first drawing. A computer that answers within that moment
+  // must not be missed, or the page would sit on "Connecting" with the connection made.
+  useLayoutEffect(() => {
+    const stop = watch(() => again((n) => n + 1));
+    if (look() !== drawn) again((n) => n + 1);
+    return stop;
+  }, []);
+  return drawn;
 }
 
 /** Counts along once a second while something is timed. */
