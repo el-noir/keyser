@@ -18,9 +18,10 @@ Working rules:
 /** A date as the user's own calendar shows it, such as 2026-03-09. */
 export const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-export function buildSystemPrompt(profile: Profile, cwd: string, sandboxNote = "", now = new Date()): string {
+/** `place` is where the user reads the conversation, when that is not a terminal. */
+export function buildSystemPrompt(profile: Profile, cwd: string, sandboxNote = "", now = new Date(), place = ""): string {
   // The date is the day the session started. Without it a model guesses the year from its training.
-  const parts = [BASE, `Working directory: ${cwd}\nPlatform: ${process.platform}\nToday's date: ${localDate(now)}`];
+  const parts = [place ? BASE.replace("in a terminal", place) : BASE, `Working directory: ${cwd}\nPlatform: ${process.platform}\nToday's date: ${localDate(now)}`];
   if (sandboxNote) parts.push(sandboxNote);
   if (profile.promptAddendum) parts.push(profile.promptAddendum);
   return parts.join("\n\n");

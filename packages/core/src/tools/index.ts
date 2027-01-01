@@ -63,7 +63,7 @@ async function runOne(call: ToolCall, tools: Map<string, Tool>, ctx: ToolContext
     // A model that cannot see is told so, instead of being sent a picture its provider would reject.
     const blind = images && !ctx.profile.vision ? `\n[${images.length === 1 ? "A picture was" : `${images.length} pictures were`} returned, but this model cannot see pictures.]` : "";
     const output = capOutput(out.text + blind, ctx.profile.toolOutputCap, ctx.spillDir, call.name) || "(no output)";
-    return { ...base, output, isError: false, ...(images && !blind ? { images } : {}) };
+    return { ...base, output, isError: false, ...(images ? (blind ? { shown: images } : { images }) : {}) };
   } catch (err) {
     if (ctx.signal?.aborted) throw err;
     const message = err instanceof ToolError ? err.message : `Tool crashed: ${err instanceof Error ? err.message : String(err)}`;

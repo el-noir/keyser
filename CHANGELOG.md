@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- In the desktop app the agent's browser is the Browser panel. You watch it open pages, click and type, you can use
+  the page yourself, and **Take over** makes the agent wait until you hand the page back, for instance after you have
+  signed in somewhere. The agent's pages keep their own sign-ins, apart from the pages you open yourself. In the
+  terminal the browser is as before: the Chrome or Edge on your computer, without a window.
+- A screenshot the agent takes shows as a picture in the conversation, and opens larger when you click it. So does
+  any other picture a step returns.
+- In the desktop app the agent knows it is in the app and not in a terminal.
+- The browser finds a field by the words of its label.
+
 ## 0.7.0
 
 - `keyser update` replaces the program with the newest release, checked against the release's checksums. `keyser update --check` only says whether there is one.

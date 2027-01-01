@@ -91,6 +91,9 @@ export function apply(talk: Talk, event: ChatEvent, now = Date.now()): Talk {
       return { ...talk, since: event.since, activity: "", plan: [] };
     case "idle":
       return { ...talk, since: null, activity: "", plan: [], asks: [], turns: talk.since === null ? talk.turns : onTurn(talk.turns, (t) => ({ ...t, seconds: (now - talk.since!) / 1000 })) };
+    case "page":
+      // For the main process, which passes it to the Browser panel.
+      return talk;
     case "failed":
       return { ...talk, status: "failed", failure: event.message, since: null, asks: [], activity: "" };
   }
@@ -124,13 +127,15 @@ export function summary(steps: Step[]): string {
   const [read, changed] = [files(["read"]), files(["edit", "write"])];
   const ran = steps.filter((s) => s.tool === "bash").length;
   const searched = steps.filter((s) => s.tool === "search" || s.tool === "web_search").length;
-  const other = steps.filter((s) => !["read", "edit", "write", "bash", "search", "web_search", "todo", "ask"].includes(s.tool)).length;
+  const browsed = steps.filter((s) => s.tool === "browser").length;
+  const other = steps.filter((s) => !["read", "edit", "write", "bash", "search", "web_search", "todo", "ask", "browser"].includes(s.tool)).length;
   const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
   const parts = [
     read && `read ${read} ${plural(read, "file")}`,
     changed && `changed ${changed}${read ? "" : ` ${plural(changed, "file")}`}`,
     ran && `ran ${ran} ${plural(ran, "command")}`,
     searched && `searched ${searched} ${plural(searched, "time")}`,
+    browsed && `used the browser ${browsed} ${plural(browsed, "time")}`,
     other && `${other} ${plural(other, "other step")}`,
   ].filter(Boolean);
   return parts.join(", ");
