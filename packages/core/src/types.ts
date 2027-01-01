@@ -93,6 +93,8 @@ export interface ModelResponse {
   model: string;
   /** Provider detail worth keeping in the trace, such as a refusal category. */
   detail?: string;
+  /** How many tokens the server lets the model read at once, where the server was asked. */
+  window?: number;
 }
 
 /** What the model is doing before there is anything to show: reasoning, or writing a tool call that has not arrived yet. */

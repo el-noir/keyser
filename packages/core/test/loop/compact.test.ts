@@ -37,7 +37,8 @@ test("a conversation near the model's limit is replaced by the model's own notes
     return { call: { name: "bash", input: { command: "echo listing" } }, input: n * 4500 };
   });
   const { agent, seen } = make(provider, 11_000);
-  const result = await agent.run('<project-instructions file="AGENTS.md">\nAlways answer in French.\n</project-instructions>\n\nlist the folder three times');
+  const front = '<project-instructions file="AGENTS.md">\nAlways answer in French.\n</project-instructions>\n\n<project-files>\nold.txt\n</project-files>\n\n<memory about="this project">\n- Ports start at 7000.\n</memory>';
+  const result = await agent.run(`${front}\n\nlist the folder three times, and nothing else`);
   expect(result.status).toBe("done");
   expect(result.text).toBe("All three listings are done.");
 
@@ -57,6 +58,10 @@ test("a conversation near the model's limit is replaced by the model's own notes
   expect(carried).toContain("Always answer in French.");
   expect(carried).toContain("Next: run it once more");
   expect(carried).toContain("do not start over");
+  // Nor does a summary round off what was asked for, or what was remembered.
+  expect(carried).toContain("The user's last message, word for word:\n\nlist the folder three times, and nothing else\n\n");
+  expect(carried).toContain("Ports start at 7000.");
+  expect(carried).not.toContain("old.txt");
   expect(after.tools.length).toBeGreaterThan(0);
   expect(seen).toEqual(["working", { done: true, before: 9010, messagesBefore: 5 }]);
   // The summary's own tokens are counted with the rest.

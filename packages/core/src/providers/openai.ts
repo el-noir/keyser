@@ -1,9 +1,10 @@
 // OpenAI-compatible chat completions over fetch. Covers OpenAI, OpenRouter, vLLM, Ollama and similar servers.
 import type { Profile } from "../model/profile.ts";
-import { type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
+import { type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, ProviderError, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
 import { cutShort, refusalIn, trouble } from "./errors.ts";
-import { streamSse } from "./http.ts";
+import { isLocal, streamSse } from "./http.ts";
 import { argsToSend, parseArgs, tokens } from "./parts.ts";
+import { NoRoom, type Room, roomOn } from "./room.ts";
 
 type WireMessage = Record<string, unknown>;
 
@@ -47,7 +48,13 @@ export function buildOpenAiBody(model: string, profile: Profile, req: ModelReque
   };
 }
 
+/** A picture counts for about as much as a page of text, however long the letters are that carry it. */
+const sizeOf = (value: unknown) => JSON.stringify(value, (_, v) => (typeof v === "string" && v.startsWith("data:image/") ? "x".repeat(4000) : v)).length;
+
 const STOP: Record<string, StopReason> = { stop: "end", tool_calls: "tool_use", function_call: "tool_use", length: "max_tokens", content_filter: "refusal" };
+
+/** Tokens that must be left for the work itself. */
+const LEAST = 3000;
 
 /** Ways some servers say, in the place of a reason to stop, that the answer broke off. */
 const BROKE_OFF = /error|abort|insufficient_system_resource/;
@@ -63,7 +70,35 @@ interface Chunk {
 const textIn = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((p: { type?: string; text?: unknown } | null) => (p?.type === "text" && typeof p.text === "string" ? p.text : "")).join("") : "");
 
 export class OpenAiProvider implements Provider {
+  private room?: Room;
+  /** How often the server was asked about it. One that is still loading its model answers later; most never do. */
+  private asked = 0;
+  /** Tokens for each letter sent, as the last answer had it. */
+  private perLetter = 0.28;
+
   constructor(private model: string, private profile: Profile, private opts: { baseUrl: string; apiKey?: string; secondMs?: number }) {}
+
+  /** Holds a request to what a server on the person's own network has room for. Returns how many letters it has. */
+  private async fit(body: Record<string, any>, signal?: AbortSignal): Promise<number> {
+    const [fixed, all] = [sizeOf([body.messages[0], body.tools]), sizeOf([body.messages, body.tools])];
+    if (this.profile.contextWindow !== undefined || !isLocal(new URL(this.opts.baseUrl).hostname)) return all;
+    if (!this.room && this.asked++ < 5) this.room = await roomOn(this.opts.baseUrl, this.model, signal);
+    const { room } = this;
+    if (!room) return all;
+    const [needed, given] = [Math.ceil(fixed * this.perLetter), room.tokens];
+    if (needed + LEAST > given) {
+      // Asked again the next time, when the person may have changed it.
+      this.room = undefined;
+      this.asked = 0;
+      throw new NoRoom(`The server lets ${this.model} read ${given.toLocaleString("en")} tokens at once. Keyser's own instructions take about ${needed.toLocaleString("en")} of them, which leaves too little to work with. ${room.more}`);
+    }
+    // A little is kept back, as the count is a guess.
+    const left = Math.floor(given - all * this.perLetter * 1.03);
+    if (left < LEAST / 2) throw new ProviderError(`The conversation is longer than the context window of ${given} tokens.`);
+    const limit = this.profile.openai?.maxTokensParam ?? "max_tokens";
+    body[limit] = Math.min(body[limit], left);
+    return all;
+  }
 
   async complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
     let text = "";
@@ -71,11 +106,13 @@ export class OpenAiProvider implements Provider {
     let model = this.model;
     let usage: Usage = zeroUsage();
     const calls: { index?: number; id: string; name: string; args: string }[] = [];
+    const body = buildOpenAiBody(this.model, this.profile, req);
+    const letters = await this.fit(body, opts.signal);
     const done = await streamSse(
       {
         url: `${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`,
         headers: this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {},
-        body: buildOpenAiBody(this.model, this.profile, req),
+        body,
       },
       { ...opts, secondMs: this.opts.secondMs },
       (data) => {
@@ -128,6 +165,9 @@ export class OpenAiProvider implements Provider {
       content: text || (calls.length ? null : ""),
       ...(calls.length ? { tool_calls: calls.map((c, i) => ({ id: toolCalls[i]!.id, type: "function", function: { name: c.name, arguments: argsToSend(c.args) } })) } : {}),
     };
-    return { message: { role: "assistant", text, toolCalls, raw: { wire: "openai", content: rawMessage } }, stop, usage, model };
+    const read = usage.input + usage.cacheRead;
+    // A few words say too little about it.
+    if (read && letters > 4000) this.perLetter = Math.min(1, Math.max(0.15, read / letters));
+    return { message: { role: "assistant", text, toolCalls, raw: { wire: "openai", content: rawMessage } }, stop, usage, model, ...(this.room ? { window: this.room.tokens } : {}) };
   }
 }

@@ -67,6 +67,9 @@ export interface CompactResult {
 
 /** The share of the room left for input at which the earlier conversation is summarised. */
 const COMPACT_AT = 0.8;
+/** What travels in front of a message: what always holds, and what the folder looked like then. */
+const RULES = /<(project-instructions|memory)\b[\s\S]*?<\/\1>/g;
+const FILES = /<project-files>[\s\S]*?<\/project-files>/g;
 
 export interface RunResult {
   status: RunStatus;
@@ -102,11 +105,16 @@ export class Agent {
   /** Tokens the last model call read and wrote: how full the conversation is. */
   private contextTokens = 0;
   private compactFailed = false;
+  /** The message that is being worked on, or was last. */
+  private request = "";
+  /** How many tokens the model can read at once, where that is known. */
+  private window: number | undefined;
   private activeMs = 0;
   private trace: Trace;
 
   constructor(private opts: AgentOptions) {
     this.trace = opts.trace ?? nullTrace;
+    this.window = opts.profile.contextWindow;
     this.trace.event("session", {
       model: opts.model,
       profile: opts.profile.id,
@@ -162,7 +170,7 @@ export class Agent {
    * conversation as text, so it works whatever the conversation holds and even when it is already too long to send.
    */
   async compact(signal?: AbortSignal): Promise<CompactResult> {
-    const { profile, provider } = this.opts;
+    const { provider } = this.opts;
     const before = { before: this.contextTokens, messagesBefore: this.messages.length };
     if (this.messages.length < 2) {
       this.opts.onCompact?.({ done: false, ...before });
@@ -172,7 +180,7 @@ export class Agent {
     let result: CompactResult;
     try {
       // About three characters to a token, and room left for the notes themselves.
-      let budget = Math.max(40_000, ((profile.contextWindow ?? 150_000) - profile.maxOutputTokens) * 3 * 0.7);
+      let budget = Math.max(6000, this.readable(this.window ?? 150_000) * 3 * 0.7);
       let notes = "";
       for (let tries = 1; ; tries++) {
         try {
@@ -194,10 +202,12 @@ export class Agent {
       }
       if (notes.length < 40) result = { done: false, ...before, error: "the model returned no notes" };
       else {
-        // The project's own instructions rode in on the first message. They are rules, not history, so they are kept whole.
+        // The project's own instructions and what was remembered rode in on the first message. They are rules, not
+        // history, so they are kept whole. So is the last request: notes tend to round off what was asked for.
         const first = this.messages[0];
-        const rules = first?.role === "user" ? (first.text.match(/<project-instructions[\s\S]*?<\/project-instructions>/g) ?? []) : [];
-        this.messages.splice(0, this.messages.length, { role: "user", text: [...rules, compactedMessage(notes)].join("\n\n") });
+        const rules = first?.role === "user" ? (first.text.match(RULES) ?? []) : [];
+        const request = this.request.replace(RULES, "").replace(FILES, "").trim();
+        this.messages.splice(0, this.messages.length, { role: "user", text: [...rules, compactedMessage(notes, request)].join("\n\n") });
         this.contextTokens = 0;
         result = { done: true, ...before };
       }
@@ -226,9 +236,11 @@ export class Agent {
 
   /** True when the next call would leave too little room, going by what the last one used. */
   private nearLimit(): boolean {
-    const window = this.opts.profile.contextWindow;
-    return window !== undefined && this.contextTokens > (window - this.opts.profile.maxOutputTokens) * COMPACT_AT;
+    return this.window !== undefined && this.contextTokens > this.readable(this.window) * COMPACT_AT;
   }
+
+  /** What a conversation may grow to when the answer needs room as well. In a small window the answer gets a quarter. */
+  private readable = (window: number) => window - Math.min(this.opts.profile.maxOutputTokens, window / 4);
 
   private cost(): number | undefined {
     return costOf(this.usage, this.opts.profile);
@@ -278,6 +290,7 @@ export class Agent {
       return { status, text: lastText, summary, ...(unverified ? { unverified } : {}), ...(error ? { error } : {}) };
     };
 
+    this.request = task;
     opts.gate?.startRun();
     // Recording the folder takes a moment, and nothing can change it before the first tool runs, so the model is
     // asked meanwhile. Whatever could change the folder waits for the record, and so does the end of the run.
@@ -359,6 +372,7 @@ export class Agent {
         this.turns++;
         turnsThisRun++;
         this.usage = addUsage(this.usage, response.usage);
+        this.window = response.window ?? this.window;
         this.contextTokens = response.usage.input + response.usage.cacheRead + response.usage.cacheWrite + response.usage.output;
         // A turn with nothing in it is not kept: most providers refuse a conversation that holds one.
         const nothing = !response.message.text.trim() && !response.message.toolCalls.length;
