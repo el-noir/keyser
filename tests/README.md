@@ -45,6 +45,10 @@ connection, an empty answer, or an answer that is cut, falls silent or carries a
 d.model.control.fault = (request, nth) => (nth === 2 ? { after: 3, then: "cut" } : undefined);
 ```
 
+To test what only happens in a terminal, `session()` in `support/terminal.ts` opens a session in a real one: type
+into it, wait for words on the screen, resize it, send a signal or close the window. Those tests are skipped on
+Windows.
+
 A stand-in cannot tell you whether a real model would make good choices. It can tell you that when a model
 makes these moves, Keyser runs them, shows the right things and records the truth.
 
