@@ -45,9 +45,9 @@ test("a night with failures: tasks are retried, waited for or given up on, and t
   const failed = { second: 0, third: 0, fifth: 0 };
   d.model.control.fault = (request) => {
     // The provider goes down in the middle of the second task, for longer than one run keeps trying.
-    if (about(request, "SECOND") && results(request) === 1 && failed.second < 5) return failed.second++, { status: 503 };
+    if (about(request, "SECOND") && results(request) === 1 && state().tasks[1]!.tries < 2) return failed.second++, { status: 503 };
     // It refuses the third task for lack of quota, again for longer than one run waits.
-    if (about(request, "THIRD") && failed.third < 5) return failed.third++, { status: 429, body: "rate limit reached for this hour" };
+    if (about(request, "THIRD") && state().tasks[2]!.tries < 2) return failed.third++, { status: 429, body: "rate limit reached for this hour" };
     // The connection drops once at the start of the fifth.
     if (about(request, "FIFTH") && failed.fifth < 1) return failed.fifth++, "drop";
     return undefined;
@@ -64,7 +64,10 @@ test("a night with failures: tasks are retried, waited for or given up on, and t
   ]);
   // Not everything finished, and the exit code says so.
   expect(run.code).toBe(1);
-  expect(failed).toEqual({ second: 5, third: 5, fifth: 1 });
+  // Each run asked many times over before it gave up, and one drop cost the fifth task nothing.
+  expect(failed.second).toBeGreaterThan(8);
+  expect(failed.third).toBeGreaterThan(8);
+  expect(failed.fifth).toBe(1);
   expect(run.stderr).toContain("Its changes were put back. Trying again in 15s.");
   expect(run.stderr).toContain("The provider says not now");
   expect(run.stderr).toContain("Waiting 5m");

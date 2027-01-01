@@ -279,7 +279,7 @@ describe("responses wire on a ChatGPT plan", () => {
 
   test("a plan usage limit is explained and not retried; a stream that just ends is an error", async () => {
     fake = fakeOpenAi();
-    const p = new ResponsesProvider("gpt-x", profile({ wire: "responses" }), { baseUrl: fake.url + "/v1", token: "t", planUsage: true, backoffMs: 5 });
+    const p = new ResponsesProvider("gpt-x", profile({ wire: "responses" }), { baseUrl: fake.url + "/v1", token: "t", planUsage: true, secondMs: 5 });
     const req = { system: "S", tools, messages: [{ role: "user", text: "hi" }] as Message[] };
     fake.queue.push({ status: 429, body: JSON.stringify({ error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" } }) });
     await expect(p.complete(req, {})).rejects.toThrow("usage limit for this app is reached");
@@ -288,7 +288,7 @@ describe("responses wire on a ChatGPT plan", () => {
     fake.queue.push([data({ type: "response.failed", response: { error: { code: "subscription_sharing_user_not_eligible" } } })]);
     await expect(p.complete(req, {})).rejects.toThrow("does not allow plan usage");
     fake.queue.push([data({ type: "response.output_text.delta", delta: "partial" })]);
-    await expect(p.complete(req, {})).rejects.toThrow("ended before the response completed");
+    await expect(p.complete(req, {})).rejects.toThrow("stopped before it was finished");
     fake.queue.push([data({ type: "response.incomplete", response: { output: [], incomplete_details: { reason: "max_output_tokens" } } })]);
     expect((await p.complete(req, {})).stop).toBe("max_tokens");
   });

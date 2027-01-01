@@ -11,7 +11,7 @@ test("a failed request is explained by what to do next, never by a raw status li
   expect(explain(new Error("HTTP 429 slow down"), "groq").fix).toBe("Wait a moment and try again.");
   expect(explain(new Error("HTTP 503 overloaded"), "groq").fix).toContain("Nothing is wrong with your setup");
   expect(explain(new Error("The operation timed out."), "ollama").what).toBe("ollama did not answer in time.");
-  expect(explain(new Error("fetch failed"), "mistral").what).toBe("keyser could not reach mistral.");
+  for (const lost of ["fetch failed", "No connection to api.mistral.ai (ConnectionRefused). Tried 5 times over 15 seconds.", "The connection to api.mistral.ai dropped (ECONNRESET)"]) expect(explain(new Error(lost), "mistral").what).toBe("keyser could not reach mistral.");
   expect(explain(new Error('HTTP 400 {"error":{"message": "You exceeded your current quota"}}'), "openai").fix).toContain("Add credit");
 });
 

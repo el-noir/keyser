@@ -1,5 +1,6 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
 import type { CheckpointStore, UndoResult } from "../proof/checkpoint.ts";
+import { askModel, type Patience, type Retry } from "./ask.ts";
 import { COMPACT_REQUEST, COMPACT_SYSTEM, compactedMessage, isOverflow, renderTranscript } from "./compact.ts";
 import { FAIL_FIRST_NOTE, type CompletionGate, type GateVerdict } from "../proof/gate.ts";
 import { costOf, type Profile } from "../model/profile.ts";
@@ -43,6 +44,10 @@ export interface AgentOptions {
   onToolResult?: (result: ToolResult) => void;
   /** Called when the earlier conversation is about to be summarised to make room, and again with the result. */
   onCompact?: (result: CompactResult | "working") => void;
+  /** Called when an answer was lost on the way, before the wait for the next try, so a screen can say so and take back what it showed of it. */
+  onRetry?: (retry: Retry) => void;
+  /** How long to keep trying to get an answer, in seconds the computer is awake. 15 minutes unless set. */
+  patienceSeconds?: number;
   /**
    * Asked before each call to a tool that changes something. Return true to run it, or a sentence saying why not, which
    * the model is shown. Without this every call runs, which is what a headless run needs.
@@ -77,6 +82,8 @@ const CUT_OFF_TEXT = "Your reply was cut off at the output limit. Continue exact
 const CUT_OFF_CALL = "This call was not run: your reply hit the output limit before the turn was complete. Send the call again. If the input was large, split the work into smaller calls.";
 /** Cut-off turns in a row before the run gives up, so a model that cannot fit its answer does not loop forever. */
 const MAX_CUT_OFFS = 3;
+/** The same for a provider that keeps pausing. */
+const MAX_PAUSES = 30;
 /** The same step with the same result this many times in a row draws a warning to the model, and twice as many ends the run. */
 const STUCK_FAILING = 3;
 const STUCK_SAME = 8;
@@ -161,9 +168,11 @@ export class Agent {
     try {
       // About three characters to a token, and room left for the notes themselves.
       const budget = Math.max(40_000, ((profile.contextWindow ?? 150_000) - profile.maxOutputTokens) * 3 * 0.7);
-      const response = await provider.complete(
+      const response = await askModel(
+        provider,
         { system: COMPACT_SYSTEM, tools: [], messages: [{ role: "user", text: `<transcript>\n${renderTranscript(this.messages, budget)}\n</transcript>\n\n${COMPACT_REQUEST}` }] },
         { signal: signal ?? this.opts.signal },
+        this.patience(),
       );
       this.usage = addUsage(this.usage, response.usage);
       const notes = response.message.text.trim();
@@ -183,6 +192,20 @@ export class Agent {
     this.trace.event("compact", { ...result });
     this.opts.onCompact?.(result);
     return result;
+  }
+
+  /** How lost answers are treated, the same for the work itself and for the notes that replace it. */
+  private patience(onRetry?: () => void): Patience {
+    return {
+      seconds: this.opts.patienceSeconds,
+      worked: this.messages.some((m) => m.role === "assistant"),
+      onRetry: (retry, trouble, error) => {
+        onRetry?.();
+        this.trace.event("retry", { trouble, attempt: retry.attempt, wait_ms: Math.round(retry.waitMs), took_back: retry.takeBack, error });
+        this.opts.onRetry?.(retry);
+      },
+      onLost: (usage) => (this.usage = addUsage(this.usage, usage)),
+    };
   }
 
   /** True when the next call would leave too little room, going by what the last one used. */
@@ -286,27 +309,31 @@ export class Agent {
         const callStarted = Date.now();
         let response: ModelResponse;
         let heard = "";
-        const ask = () => {
-          heard = "";
-          return opts.provider.complete(
+        const send = () =>
+          askModel(
+            opts.provider,
             { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
-            { signal: opts.signal, onText: (text) => {
-              heard += text;
-              opts.onText?.(text);
-            }, onActivity: opts.onActivity },
+            {
+              signal: opts.signal,
+              onText: (text) => {
+                heard += text;
+                opts.onText?.(text);
+              },
+              onActivity: opts.onActivity,
+            },
+            this.patience(() => (heard = "")),
           );
-        };
         try {
           opts.onActivity?.({ kind: "waiting" });
-          response = await ask().catch(async (err) => {
+          response = await send().catch(async (err) => {
             // Refused as too long, where the size was not known or was guessed too high: summarise and ask once more.
             if (opts.signal?.aborted || !isOverflow(err) || !(await this.compact(opts.signal)).done) throw err;
-            return ask();
+            return send();
           });
         } catch (err) {
-          if (!opts.signal?.aborted) throw err;
-          // The answer that was being written when the run was stopped stays in the conversation, as far as it got.
+          // The answer that was being written when the run ended stays in the conversation, as far as it got.
           if (heard.trim()) this.messages.push({ role: "assistant", text: heard.trimEnd(), toolCalls: [] });
+          if (!opts.signal?.aborted) throw err;
           return end("aborted");
         }
         this.turns++;
@@ -333,6 +360,7 @@ export class Agent {
             return end("refusal", response.detail);
           case "pause":
             // The provider paused a long turn. Sending the conversation back as it is resumes it.
+            if (++cutOffs > MAX_PAUSES) return end("error", `The provider paused the answer ${cutOffs} times in a row without finishing it.`);
             continue;
           case "max_tokens": {
             if (++cutOffs > MAX_CUT_OFFS) return end("error", `The model hit its output limit ${cutOffs} turns in a row.`);

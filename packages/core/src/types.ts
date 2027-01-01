@@ -103,16 +103,46 @@ export interface CompleteOptions {
   onText?: (delta: string) => void;
   /** Called as the reply takes shape, so a screen need not sit silent through a long thought or a large file. */
   onActivity?: (activity: Activity) => void;
+  /** Use a new connection. Set when the last try failed: the old one may be dead without either end knowing. */
+  fresh?: boolean;
+  /** How many times the usual silence to put up with. Raised after a silence, in case the model was slow and not gone. */
+  slack?: number;
 }
 
+/** One call is one request. Asking again when it fails is the loop's business; see loop/ask.ts. */
 export interface Provider {
   complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse>;
 }
 
-/** A provider failure that will not get better by retrying the same request. */
+/**
+ * What went wrong with a request that is worth sending again:
+ *   network      no connection, or one that dropped
+ *   certificate  something other than the provider answered, as on a Wi-Fi that wants a sign-in first
+ *   silent       the connection is there and nothing comes over it
+ *   busy         the provider says it is overloaded or down
+ *   limit        the provider says to slow down
+ *   server       the provider failed on this request, which may be the request's own fault
+ *   damaged      the answer came and could not be read
+ */
+export type Trouble = "network" | "certificate" | "silent" | "busy" | "limit" | "server" | "damaged";
+
+/** A provider failure. Without `trouble` it will not get better by sending the same request again. */
 export class ProviderError extends Error {
-  constructor(message: string, readonly status?: number, readonly retryable = false) {
+  readonly status?: number;
+  readonly trouble?: Trouble;
+  /** What happened in one plain sentence, for the person who waits. */
+  readonly why: string;
+  /** How long the provider asked to wait. */
+  readonly waitMs?: number;
+  /** What the lost answer used, where the provider had said so before it was lost. */
+  usage?: Usage;
+
+  constructor(message: string, more: { status?: number; trouble?: Trouble; why?: string; waitMs?: number } = {}) {
     super(message);
     this.name = "ProviderError";
+    this.status = more.status;
+    this.trouble = more.trouble;
+    this.why = more.why ?? "The model call failed.";
+    this.waitMs = more.waitMs;
   }
 }
