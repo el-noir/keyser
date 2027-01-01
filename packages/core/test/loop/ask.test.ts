@@ -73,6 +73,8 @@ describe("asking again", () => {
     expect(gone.retries.length).toBeGreaterThanOrEqual(4);
     expect(gone.retries.length).toBeLessThanOrEqual(6);
     expect((gone.result as ProviderError).message).toMatch(/^it was network\. Tried \d+ times over \d+ seconds\. Check the internet connection, and the provider's address if you set one yourself\.$/);
+    const here = await asking(provider(() => { throw trouble("network", "No connection to 127.0.0.1:11434 (ECONNREFUSED)"); }), { worked: false });
+    expect((here.result as ProviderError).message).toContain("That address is on this computer: start the program that runs the model, such as Ollama or LM Studio.");
     // With work to lose it holds out for the whole quarter of an hour.
     const later = await asking(provider(lose("network")), { seconds: 900 });
     expect(later.retries.length).toBeGreaterThan(12);

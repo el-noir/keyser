@@ -109,7 +109,10 @@ export async function askModel(provider: Provider, request: ModelRequest, opts: 
         if (waitedMs + waitMs > limit || tries >= (MOST[err.trouble] ?? Infinity) || paid >= MOST_PAID) {
           throw final(err, [
             tries > 1 ? `Tried ${tries} times over ${asked(waitedMs)}.` : "",
-            paid >= MOST_PAID ? "No answer came through whole. A proxy or VPN between this computer and the provider may be cutting them off." : reach ? "Check the internet connection, and the provider's address if you set one yourself." : "",
+            /^No connection to (localhost|127\.|\[::1\])/.test(err.message) ? "That address is on this computer: start the program that runs the model, such as Ollama or LM Studio."
+            : paid >= MOST_PAID ? "No answer came through whole. A proxy or VPN between this computer and the provider may be cutting them off."
+            : reach ? "Check the internet connection, and the provider's address if you set one yourself."
+            : "",
           ].filter(Boolean).join(" "));
         }
         patience.onRetry?.({ line: `${err.why} Trying again in ${asked(waitMs)}.`, why: err.why, attempt: tries, waitMs, takeBack: shown }, err.trouble, err.message);
