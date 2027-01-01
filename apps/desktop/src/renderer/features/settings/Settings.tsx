@@ -114,6 +114,10 @@ export function Settings() {
             <div><div>Follow Keyser's work</div><div className="dim">A file Keyser changes opens beside the chat with the change marked, and the files list shows where it is reading.</div></div>
             <button className="switch" role="switch" aria-checked={look.follow} aria-label="Follow Keyser's work" onClick={() => setLook({ follow: !look.follow })} />
           </div>
+          <div className="setting">
+            <div><div>Small window while you are elsewhere</div><div className="dim">While Keyser works and its window is closed, made small or behind another app, a small window stays on top and shows what it is doing. It goes when you come back.</div></div>
+            <button className="switch" role="switch" aria-checked={look.mini} aria-label="Small window while you are elsewhere" onClick={() => setLook({ mini: !look.mini })} />
+          </div>
         </section>
 
         <h2>Updates and the terminal</h2>

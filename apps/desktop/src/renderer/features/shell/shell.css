@@ -99,3 +99,15 @@
 .finder footer span { display: flex; gap: 4px; align-items: center; }
 .finder footer kbd { margin-right: 1px; }
 .rail button.update { color: var(--accent); }
+
+/* Panels arrive one after another when the window opens, and a panel that is brought in later arrives the same way. */
+@keyframes island-in { from { opacity: 0; transform: translateY(14px); } }
+.work .chat { animation: island-in 0.55s var(--spring) both; }
+.work [data-tabset] { animation: island-in 0.55s var(--spring) 70ms both; }
+.work .dock { animation: island-in 0.5s var(--spring) 130ms both; }
+.work .rail { animation: appear 0.6s var(--ease) 160ms both; }
+.finder { animation: finder-in 0.28s var(--spring); }
+@keyframes finder-in { from { opacity: 0; transform: translateY(-10px) scale(0.97); } }
+/* A change of colour or theme spreads out from where it was picked. The script gives the circle its place and size. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 2; }

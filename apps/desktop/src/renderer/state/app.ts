@@ -9,6 +9,8 @@ import { send, useChats } from "./chats.ts";
 import { useFiles } from "./files.ts";
 import { usePanes } from "./panes.ts";
 import { restore, watchLayout } from "./layout.ts";
+import { spread } from "./look.ts";
+import { watchMini } from "./mini.ts";
 
 export type Dock = "files" | "history" | null;
 
@@ -173,8 +175,14 @@ export function finishOnboarding(task = "") {
 }
 
 function show(dark: boolean) {
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  set({ dark });
+  const root = document.documentElement;
+  const change = () => {
+    root.dataset.theme = dark ? "dark" : "light";
+    set({ dark });
+  };
+  // The first time there is nothing to change from.
+  if (!root.dataset.theme || root.dataset.theme === (dark ? "dark" : "light")) change();
+  else spread(change);
 }
 
 function enter(project: ProjectInfo) {
@@ -225,6 +233,7 @@ export async function start() {
   set({ boot, theme: boot.theme, recent: boot.recent, onClose: boot.onClose });
   document.documentElement.dataset.platform = boot.platform;
   window.keyser.on("dark", ({ dark }) => show(dark));
+  watchMini();
   window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
   window.keyser.on("show", ({ chat }) => {
     const found = Object.values(useChats.getState().chats).find((c) => c.engine === chat);

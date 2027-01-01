@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { nextLength } from "../../src/renderer/features/chat/smooth.ts";
 import { readLook } from "../../src/renderer/state/look.ts";
+import type { ChatEvent } from "../../../../packages/protocol/src/messages.ts";
+import type { Chat } from "../../src/renderer/state/chats.ts";
+import { miniOf, pickMini } from "../../src/renderer/state/mini.ts";
 import { apply, emptyTalk, kindOf, tape, type Talk } from "../../src/renderer/state/transcript.ts";
 
 const step = (n: number, tool: string, state: "running" | "ok" = "running") => ({ n, tool, verb: tool, what: "x", state });
@@ -47,8 +50,24 @@ test("text that arrived in one piece is shown in a few steps, and always ends wh
 });
 
 test("a saved look with something unknown in it falls back to how the app starts", () => {
-  expect(readLook(null)).toEqual({ accent: "ember", motion: "full", follow: true });
-  expect(readLook('{"accent":"ocean","motion":"calm","follow":false}')).toEqual({ accent: "ocean", motion: "calm", follow: false });
-  expect(readLook('{"accent":"plaid","motion":"wild","follow":"yes"}')).toEqual({ accent: "ember", motion: "full", follow: true });
-  expect(readLook("not json")).toEqual({ accent: "ember", motion: "full", follow: true });
+  expect(readLook(null)).toEqual({ accent: "ember", motion: "full", follow: true, mini: true, pinned: false });
+  expect(readLook('{"accent":"ocean","motion":"calm","follow":false,"mini":false,"pinned":true}')).toEqual({ accent: "ocean", motion: "calm", follow: false, mini: false, pinned: false });
+  expect(readLook('{"accent":"plaid","motion":"wild","follow":"yes"}')).toEqual({ accent: "ember", motion: "full", follow: true, mini: true, pinned: false });
+  expect(readLook("not json")).toEqual({ accent: "ember", motion: "full", follow: true, mini: true, pinned: false });
+});
+
+test("the small window is told about the chat that most needs a look", () => {
+  const chat = (key: string, events: ChatEvent[], at = 1000): Chat => ({ key, engine: key, title: key, draft: "", talk: events.reduce((talk, event) => apply(talk, event, at), { ...emptyTalk(), status: "ready" } as Talk) });
+  const asked: ChatEvent[] = [{ type: "item", item: { kind: "user", text: "add the tax" } }, { type: "working", since: 1000 }];
+  const editing = chat("a", [...asked, { type: "item", item: { kind: "step", step: { n: 1, tool: "edit", verb: "Edit", what: "src/cart.ts", path: "src/cart.ts", state: "running", diff: [{ sign: "-", text: "old" }, { sign: "+", text: "new" }] } } }]);
+  const view = miniOf(editing, 2000);
+  expect(view).toMatchObject({ phase: "working", headline: "Editing", subject: "cart.ts", kind: "edit", steps: 1 });
+  expect(view.lines).toEqual([{ sign: "-", text: "old" }, { sign: "+", text: "new" }]);
+  // Work that ended a moment ago is still news. Later it is not.
+  const over = chat("b", [...asked, { type: "idle", status: "" }]);
+  expect(miniOf(over, 1500).phase).toBe("done");
+  expect(miniOf(over, 60_000).phase).toBe("idle");
+  // Work under way comes before work that is over, whichever chat is in front.
+  expect(pickMini([over, editing], "b", 1500)?.chat.key).toBe("a");
+  expect(pickMini([], "", 0)).toBeUndefined();
 });

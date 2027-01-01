@@ -53,6 +53,10 @@ While Keyser works, the chat shows it as it happens:
   steps. Point at a piece to see which step it was and how long it took.
 - With **Following** on, the file Keyser is reading or editing is marked in the files list, and a file it changes
   opens beside the chat with the change marked. Click **Following** on the live view to turn that off.
+- A small window can show the same thing above your other apps. It comes up by itself while Keyser works and its
+  own window is closed, made small or behind another app: the step under way, the last lines written, and a question
+  when one waits for you. **Open Keyser** on it brings the main window back to that chat. The button beside
+  **Following** opens it by hand, and Settings > Look turns it off.
 
 **Settings > Look** has the accent colour, how much moves in the window (full, calm or off), and the same Follow
 switch. These are kept on this computer.

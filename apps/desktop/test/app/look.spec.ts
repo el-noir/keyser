@@ -49,3 +49,40 @@ test("an empty chat offers things to start with, and the accent and movement can
   await expect(root).toHaveAttribute("data-accent", "ocean");
   await expect(root).toHaveAttribute("data-motion", "off");
 });
+
+test("a small window shows the work above other apps, by hand or when Keyser's window goes out of sight", async ({ desk }) => {
+  desk.file("src/cart.ts", "export const total = (price: number) => price;\n");
+  desk.commit();
+  const edit = { tool: { name: "edit", input: { path: "src/cart.ts", old: "=> price;", new: "=> price * 1.2;" } } };
+  desk.model.will({ wait: 2500, ...edit }, { wait: 1500, say: "Added the tax." });
+  const { app, page } = await desk.start();
+  const chat = page.getByRole("main", { name: "Chat" });
+  await say(page, "add the tax");
+  const opened = app.waitForEvent("window");
+  await chat.getByRole("button", { name: "Small window" }).click();
+  const small = await opened;
+  const view = small.getByRole("main", { name: "What Keyser is doing now" });
+  await expect(view).toBeVisible();
+  await expect(view).toContainText("shop");
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isAlwaysOnTop()).length)).toBe(1);
+  await expect(chat.getByText("Added the tax.")).toBeVisible();
+  await expect(view).toContainText("Done");
+  // Its own button puts it away, and the main window knows.
+  await small.getByRole("button", { name: "Close the small window" }).click();
+  await expect.poll(() => app.windows().length).toBe(1);
+
+  // With the main window out of sight the small one comes by itself, shows a question, and leads back to it.
+  desk.settings({ model: "lab/small", gate: "off", sandbox: "off", approvals: "ask" });
+  desk.model.will({ wait: 1200, tool: { name: "bash", input: { command: "echo hi > made.txt" } } }, { say: "Made it." });
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await say(page, "make the file");
+  await expect(page.getByText(/^Working, /)).toBeVisible();
+  const again = app.waitForEvent("window");
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!.hide());
+  const second = await again;
+  await expect(second.getByText("Keyser needs your yes")).toBeVisible();
+  await second.getByRole("button", { name: "Answer in Keyser" }).click();
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!.isVisible())).toBe(true);
+  await page.getByRole("group", { name: "Run this command?" }).getByRole("button", { name: /Run it/ }).click();
+  await expect(page.getByText("Made it.")).toBeVisible();
+});

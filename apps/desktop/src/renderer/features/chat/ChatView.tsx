@@ -58,11 +58,24 @@ function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
   const tick = useFiles((s) => s.tick);
   useEffect(() => useProjectFiles.getState().load(root), [root, tick, talk.since === null]);
 
+  // The moment the work ends is marked once, and only when it was seen to go on.
+  const busy = talk.since !== null;
+  const [justDone, setJustDone] = useState(false);
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    const ended = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    if (!ended) return;
+    setJustDone(true);
+    const timer = setTimeout(() => setJustDone(false), 1500);
+    return () => clearTimeout(timer);
+  }, [busy]);
+
   const question = talk.asks[0];
   const session = talk.state?.id ?? chat.session;
   const cut = useApp((s) => s.cutOff.some((c) => c.session === session)) && talk.status === "ready" && talk.since === null;
   return (
-    <main className={`chat ambient${wide ? " wide" : ""}${talk.since !== null ? " working" : ""}`} aria-label="Chat">
+    <main className={`chat ambient${wide ? " wide" : ""}${talk.since !== null ? " working" : ""}${justDone ? " just-done" : ""}`} aria-label="Chat">
       {talk.status === "failed" ? <Failed chat={chat} /> : chat.early ? <div className="talk"><div><Said text={chat.early} /><div className="turn"><div className="fold working"><span className="spinner" aria-hidden /><span>Starting</span></div></div></div></div> : !talk.turns.length ? <Fresh chat={chat} /> : (
         <div ref={scroll} className="talk" onWheel={look} onPointerUp={look} onKeyUp={look} onScroll={(e) => {
           // Reaching the end follows again. Leaving it counts only when the person did it, not when the text grew.

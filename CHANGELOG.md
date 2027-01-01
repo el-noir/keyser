@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The desktop app has a small window that stays above other apps and shows what Keyser is doing: the step under way,
+  the lines being written, a question that waits for you. It comes up by itself while Keyser works and its own window
+  is closed, made small or behind another app, and goes when you come back. The button on the live view opens it by
+  hand. Settings > Look turns it off.
+- More of the desktop app moves: panels arrive one after another, a light runs up the chat when the work ends, and a
+  new accent or theme spreads out from where you picked it.
 - The desktop app has a new look. The chat, the panes and the files each float on a panel of their own, and one
   accent colour marks what is alive in the window. Settings > Look has six accents, and a choice of how much moves:
   full, calm or off.

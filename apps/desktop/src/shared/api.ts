@@ -14,6 +14,31 @@ export interface Unfinished {
   title: string;
 }
 
+/** What the small window shows: the chat that most needs a look, and where its work is. */
+export interface MiniState {
+  /** The program behind the chat, so the main window can be brought to it. */
+  chat: string;
+  title: string;
+  project: string;
+  phase: "working" | "asking" | "done" | "idle";
+  headline: string;
+  subject: string;
+  /** The kind of step under way, which gives the window its colour. */
+  kind: string;
+  /** When the work began, for the clock. */
+  since: number | null;
+  steps: number;
+  /** The last lines of the change being written, or of what a command printed. */
+  lines: { sign: "+" | "-" | " " | "$"; text: string }[];
+  dark: boolean;
+  accent: string;
+  motion: string;
+  /** Opened by hand, so it stays whether or not the main window is in front. */
+  pinned: boolean;
+  /** Comes up by itself while the main window is out of sight. */
+  away: boolean;
+}
+
 export interface ProjectInfo {
   /** The folder's full path. */
   root: string;
@@ -97,6 +122,12 @@ export interface Methods {
   /** Phones as a second screen: turn them on or off, make the code a new phone scans, let one in, remove one. */
   phone: { params: PhoneAction; result: PhoneState };
 
+  /** What the small window should show now. The main process decides whether it is on screen. */
+  mini: { params: { state: MiniState }; result: null };
+  /** From the small window itself: bring the main window to the chat, or put the small one away. */
+  miniFront: { params: undefined; result: null };
+  miniClose: { params: undefined; result: null };
+
   chatOpen: { params: { session?: string }; result: string };
   chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };
   chatClose: { params: { chat: string }; result: null };
@@ -136,6 +167,10 @@ export interface Events {
   terminal: { id: string; data: string };
   terminalEnd: { id: string; code: number };
   dark: { dark: boolean };
+  /** For the small window: what to show. */
+  mini: { state: MiniState };
+  /** The small window was put away by the person. */
+  miniClosed: Record<string, never>;
   /** The person asked to see this conversation, from a notification or the icon by the clock. */
   show: { chat: string };
   /** Something about phones changed: one asks to be let in, connected or left. */

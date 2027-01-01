@@ -323,3 +323,12 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .now-stage .follow[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 .ask { border-color: color-mix(in srgb, var(--changed) 34%, var(--line-strong)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--changed) 7%, transparent), 0 14px 40px #0000003d; animation: ask-in 0.42s var(--spring) both; }
 @keyframes ask-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
+
+/* The moment the work ends: a light runs up the chat once, and the typing box answers with a ring. */
+.chat.just-done::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 3; background: linear-gradient(0deg, transparent 0%, color-mix(in srgb, var(--accent) 15%, transparent) 46%, color-mix(in srgb, var(--accent) 30%, transparent) 50%, transparent 54%) 0 0 / 100% 300% no-repeat; animation: done-sweep 1.15s var(--ease) both; }
+@keyframes done-sweep { from { background-position: 0 100%; opacity: 1; } to { background-position: 0 0; opacity: 0; } }
+.chat.just-done .composer { animation: done-ring 1.3s var(--ease); }
+@keyframes done-ring { 0% { box-shadow: 0 0 0 0 var(--accent-line); } 35% { box-shadow: 0 0 0 5px var(--accent-soft), 0 0 34px var(--accent-soft); } 100% { box-shadow: 0 0 0 12px transparent; } }
+.chat.just-done .turn:last-child .fold { animation: done-head 0.7s var(--spring); }
+@keyframes done-head { 0% { transform: scale(0.97); } 55% { transform: scale(1.025); } }
+.now-stage .follow.pin { padding: 0 6px; }

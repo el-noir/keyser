@@ -6,6 +6,7 @@ import type { AccountEvent, AccountMethods } from "@protocol/messages.ts";
 import type { Events } from "@shared/api.ts";
 import { isQuitting, stay, where } from "./background.ts";
 import { Engine } from "./engine.ts";
+import { hush, watchWindow } from "./mini.ts";
 import { AGENT_PARTITION } from "./pages.ts";
 import { Project } from "./project.ts";
 import { HOME, isHome } from "./page.ts";
@@ -43,6 +44,7 @@ export class AppWindow {
       webPreferences: { preload: join(import.meta.dirname, "../preload/index.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: true, spellcheck: false },
     });
     AppWindow.all.add(this);
+    watchWindow(this);
     if (maximized) this.window.maximize();
     this.#guard();
     this.window.once("ready-to-show", () => this.window.show());
@@ -167,11 +169,13 @@ export class AppWindow {
     let choice = store.load().onClose;
     if (choice === "ask") {
       const working = this.project?.working ?? 0;
+      hush(true);
       const asked = await dialog.showMessageBox(this.window, {
         type: "question", message: "Keep Keyser working?",
         detail: `Keyser is still working in ${working === 1 ? "one chat" : `${working} chats`}. It can carry on with the window closed, and tells you when it is done or has a question. Until then you find Keyser ${where()}.`,
         buttons: ["Keep working", "Stop the work and close", "Cancel"], defaultId: 0, cancelId: 2, noLink: true, checkboxLabel: "Do this every time",
       });
+      hush(false);
       if (asked.response === 2) return;
       choice = asked.response === 0 ? "keep" : "stop";
       if (asked.checkboxChecked) store.save({ onClose: choice });

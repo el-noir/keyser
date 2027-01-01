@@ -1,6 +1,6 @@
 // The live view of the work: what Keyser is doing this moment, shown as it happens. A change is written out line by
 // line, a command shows what it printed, a file being read is named. It is there only while the work goes on.
-import { Eye } from "@phosphor-icons/react";
+import { Eye, PictureInPicture } from "@phosphor-icons/react";
 import type { Step } from "@protocol/messages.ts";
 import { Counts, DiffLines } from "@/components/DiffLines.tsx";
 import { FileIcon } from "@/components/FileIcon.tsx";
@@ -21,6 +21,7 @@ const FIT = 7;
 /** `step` is the newest step of the work, or nothing once the answer is being written after it. */
 export function Stage({ step, activity, answering }: { step: Step | undefined; activity: string; answering: boolean }) {
   const follow = useLook((s) => s.follow);
+  const pinned = useLook((s) => s.pinned);
   const running = step?.state === "running";
   const path = step?.path && inProject(step.path);
   // Something said about the moment itself, such as waiting for the person, comes before the name of the step.
@@ -32,6 +33,7 @@ export function Stage({ step, activity, answering }: { step: Step | undefined; a
         <Mark state={running ? "doing" : "thinking"} size={17} />
         <span className="doing"><span className="shine ambient">{headline}</span>{subject && <b className={path ? "cut" : "cut mono"}>{subject}</b>}</span>
         <span className="space" />
+        <button className="follow pin" aria-pressed={pinned} aria-label="Small window" data-tip={pinned ? "Close the small window" : "Show this in a small window that stays above other apps"} onClick={() => setLook({ pinned: !pinned })}><PictureInPicture size={14} weight={pinned ? "fill" : "regular"} /></button>
         <button className="follow" aria-pressed={follow} data-tip={follow ? "Files Keyser changes open beside the chat. Click to stop that." : "Open the files Keyser changes beside the chat, as it works"} onClick={() => setLook({ follow: !follow })}><Eye size={14} weight={follow ? "fill" : "regular"} />{follow ? "Following" : "Follow"}</button>
       </header>
       {step && !answering && <View key={step.n} step={step} path={path || undefined} />}

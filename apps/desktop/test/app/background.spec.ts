@@ -21,7 +21,7 @@ async function open(desk: Desk) {
   mkdirSync(desk.env.KEYSER_APP_DATA!, { recursive: true });
   if (!existsSync(join(desk.env.KEYSER_APP_DATA!, "app.json"))) writeFileSync(join(desk.env.KEYSER_APP_DATA!, "app.json"), JSON.stringify({ theme: "dark" }));
   const started = await desk.start({ args: ["--force-device-scale-factor=2"] });
-  await started.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1560, 930));
+  await started.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop())[0]!.setSize(1560, 930));
   return started;
 }
 
@@ -52,8 +52,8 @@ async function system(app: ElectronApplication, onClose: number) {
   type Seen = { asked: string[]; notes: { title: string; body: string }[]; tip: string; menu: string[]; tray: number };
   return {
     seen: () => app.evaluate(() => JSON.parse(JSON.stringify((globalThis as unknown as { seen: Seen }).seen)) as Seen),
-    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close()),
-    visible: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible())),
+    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop())[0]!.close()),
+    visible: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop()).map((w) => w.isVisible())),
     clickNote: (n: number) => app.evaluate((_, at) => (globalThis as unknown as { seen: { notes: { click: () => void }[] } }).seen.notes[at]!.click(), n),
     /** What starting Keyser a second time does. */
     startAgain: () => app.evaluate(({ app: a }) => void a.emit("second-instance", {}, [process.argv[0]!], process.cwd())),
