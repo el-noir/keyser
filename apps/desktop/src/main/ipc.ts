@@ -3,6 +3,7 @@ import { app, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } fro
 import type { CommandState } from "@protocol/messages.ts";
 import type { Methods } from "@shared/api.ts";
 import * as files from "./files.ts";
+import * as hub from "./hub.ts";
 import { gitBefore, gitDiff, gitState } from "./git.ts";
 import { isHome } from "./page.ts";
 import { inside } from "./paths.ts";
@@ -69,6 +70,11 @@ const handlers: Handlers = {
   installUpdate: ({ version, when }) => (when === "idle" ? updateWhenIdle(version) : updateNow(version)),
   setOnClose: ({ onClose }) => done(store.save({ onClose: onClose === "keep" || onClose === "stop" ? onClose : "ask" })),
   settleCutOff: ({ session }) => done(store.save({ cutOff: store.load().cutOff.filter((c) => c.session !== session) })),
+  phone: async (action) => {
+    const state = await hub.phone(action);
+    if (action.do === "on" || action.do === "off") store.save({ phone: state.on });
+    return state;
+  },
   chatOpen: ({ session }, from) => project(from).openChat(session),
   chatCall: ({ chat, method, params }, from) => project(from).callChat(chat, method, params),
   chatClose: ({ chat }, from) => done(project(from).closeChat(chat)),
@@ -98,6 +104,9 @@ const handlers: Handlers = {
 };
 
 export function answerWindows() {
+  hub.onPhone((state) => AppWindow.all.forEach((w) => w.tell("phone", { state })));
+  // Phones that were let in expect to find this computer as soon as the app runs.
+  if (store.load().phone) void hub.phone({ do: "state" }).catch(() => {});
   ipcMain.handle("call", async (event: IpcMainInvokeEvent, method: string, params: unknown) => {
     try {
       const from = AppWindow.of(event.sender);

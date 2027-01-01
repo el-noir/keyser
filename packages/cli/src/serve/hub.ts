@@ -9,7 +9,10 @@ import { existsSync, statSync } from "node:fs";
 import { lineReader, toLine } from "@agent-harness/protocol/lines.ts";
 import { emptyMirror, fold, snapshot, type HubEvent, type HubMethods, type LiveChat, type Mirror } from "@agent-harness/protocol/hub.ts";
 import type { ChatEvent, FromEngine, Reply, Request } from "@agent-harness/protocol/messages.ts";
+import type { PhoneAction, PhoneState } from "@agent-harness/protocol/phone.ts";
 import { selfCommand } from "@agent-harness/security/bridge.ts";
+import { homeDir } from "@agent-harness/core/providers/registry.ts";
+import { PhoneDoor } from "./phone.ts";
 
 /** What a screen is sent: the answer to one of its requests, or something that happened. */
 export type FromHub = Reply | { event: HubEvent };
@@ -105,6 +108,8 @@ export class Hub {
   #ending = new Set<Promise<void>>();
   #count = 0;
   #said = "";
+  /** Where phones come in, when this hub has such a door. The desktop app steers it through the `phone` method. */
+  phones: { act: (action: PhoneAction) => PhoneState } | undefined;
 
   constructor(private start: StartChat = startProgram) {}
 
@@ -126,6 +131,11 @@ export class Hub {
     if (now === this.#said) return;
     this.#said = now;
     for (const send of this.#screens) send({ event: { type: "live", chats } });
+  }
+
+  /** Tells every screen something that is not about one conversation. */
+  tell(event: HubEvent) {
+    for (const send of this.#screens) send({ event });
   }
 
   #open(folder: string, session: string | undefined, browserPanel: boolean): Running {
@@ -190,6 +200,10 @@ export class Hub {
         return null;
       },
       live: () => this.live(),
+      phone: (action) => {
+        if (!this.phones) throw new Error("This version of keyser cannot be used from a phone.");
+        return this.phones.act(action);
+      },
     };
     return {
       request: async ({ id, method, params }) => {
@@ -218,12 +232,14 @@ export class Hub {
 }
 
 /** The hub for one app: the app is the first screen, on standard input and output, and the hub ends when the app does. */
-export async function serveHub(): Promise<number> {
+export async function serveHub(version: string): Promise<number> {
   const write = process.stdout.write.bind(process.stdout);
   // Anything else that prints would break the line format, so it goes where the app keeps its log.
   process.stdout.write = ((text: string | Uint8Array) => process.stderr.write(text)) as typeof process.stdout.write;
   const hub = new Hub();
   const screen = hub.connect((message) => void write(toLine(message)));
+  const door = new PhoneDoor(hub, homeDir(), version, (state) => hub.tell({ type: "phone", state }));
+  hub.phones = door;
   const read = lineReader<Request>((request) => void screen.request(request));
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (chunk) => read(String(chunk)));
@@ -232,6 +248,7 @@ export async function serveHub(): Promise<number> {
     process.stdin.once("close", resolve);
   });
   screen.leave();
+  door.close();
   await hub.close();
   return 0;
 }

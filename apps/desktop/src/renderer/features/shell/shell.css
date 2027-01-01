@@ -33,6 +33,7 @@
 .rail button:hover { background: var(--hover); color: var(--text); }
 .rail button:active { background: var(--pressed); }
 .rail button[aria-pressed="true"] { background: var(--pressed); color: var(--text); }
+.rail .badge.on { min-width: 8px; width: 8px; height: 8px; padding: 0; top: 6px; left: 38px; background: var(--added); }
 .rail .badge { position: absolute; top: 3px; left: 34px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--changed); color: var(--bar); font: 600 10px/15px var(--ui); text-align: center; }
 
 .columns-seam, .pane-seam { background: var(--seam); position: relative; transition: background var(--calm) 120ms, box-shadow var(--calm) 120ms; z-index: 2; }

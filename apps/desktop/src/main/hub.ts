@@ -4,6 +4,7 @@
 import { homedir } from "node:os";
 import type { HubEvent, HubMethods, LiveChat } from "@protocol/hub.ts";
 import type { ChatEvent, ChatMethods } from "@protocol/messages.ts";
+import type { PhoneAction, PhoneState } from "@protocol/phone.ts";
 import { Engine } from "./engine.ts";
 
 type Said = HubEvent | { type: "failed"; message: string };
@@ -14,6 +15,7 @@ const chats = new Map<string, (event: ChatEvent) => void>();
 /** What a conversation said before the answer that names it had been read. */
 const early = new Map<string, ChatEvent[]>();
 const watchers = new Set<(now: LiveChat[], before: LiveChat[]) => void>();
+const phoneWatchers = new Set<(state: PhoneState) => void>();
 
 function changed(now: LiveChat[]) {
   const before = live;
@@ -24,6 +26,7 @@ function changed(now: LiveChat[]) {
 function hub(): Engine<Said> {
   engine ??= new Engine<Said>(["hub"], homedir(), (event) => {
     if (event.type === "live") return changed(event.chats);
+    if (event.type === "phone") return phoneWatchers.forEach((watch) => watch(event.state));
     if (event.type === "chat") {
       const use = chats.get(event.chat);
       if (use) use(event.event);
@@ -70,6 +73,13 @@ export const working = (folder?: string) => live.filter((c) => c.since !== null 
 
 export function onLive(watch: (now: LiveChat[], before: LiveChat[]) => void) {
   watchers.add(watch);
+}
+
+/** Phones as screens of the hub. Asking starts the hub, which listens for phones again if it did when it last ran. */
+export const phone = (action: PhoneAction) => ask("phone", action);
+
+export function onPhone(watch: (state: PhoneState) => void) {
+  phoneWatchers.add(watch);
 }
 
 /** Stops the work in these conversations. What was said and done is kept. */

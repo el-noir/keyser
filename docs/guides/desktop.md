@@ -139,6 +139,8 @@ While the window is closed:
 - The chat, the open files, the terminals and the browser pane stay as they were, because the window is only hidden.
 - The computer does not go to sleep in the middle of the work. The screen may still turn off.
 
+- A phone you connected still reaches Keyser. See [Keyser from your phone](phone.md).
+
 With nothing going on, closing the window closes Keyser as before. Quitting Keyser while it works asks first, because
 that does stop the work.
 

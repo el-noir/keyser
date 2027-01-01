@@ -17,6 +17,8 @@ interface Saved {
   working: Unfinished[];
   /** Work that was cut off, until the person has carried on with it or let it go. */
   cutOff: Unfinished[];
+  /** Phones were turned on. The hub is then started with the app, so a phone finds it without a chat being opened first. */
+  phone: boolean;
 }
 
 const unfinished = (found: unknown): Unfinished[] =>
@@ -42,6 +44,7 @@ export function load(): Saved {
     onClose: found.onClose === "keep" || found.onClose === "stop" ? found.onClose : "ask",
     working: unfinished(found.working),
     cutOff: unfinished(found.cutOff),
+    phone: found.phone === true,
   };
   return saved;
 }
