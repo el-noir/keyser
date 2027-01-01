@@ -8,6 +8,11 @@
 - In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
   one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
   piece of the time strip lights the step it stands for.
+- Words typed in the small window always go to the chat named under its box, are kept while that chat is still
+  opening, and are not sent twice. What is half typed stays when Keyser shows something else in between. The small
+  window remembers where it was left on Linux too, and closing it closes it for every Keyser window.
+- The phone page has the desktop app's new look: darker surfaces, the warm accent on what can be pressed and on
+  questions, and chats and answers that slide in.
 - The small window can be shown at any time: **Show the small window** in the search box (Ctrl+K). With nothing
   running it has a box of its own, so the next piece of work can be asked for without going back to Keyser.
 - The small window is steadier. It comes and goes by whether Keyser's window can really be seen, not by what the

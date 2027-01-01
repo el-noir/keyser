@@ -72,6 +72,7 @@ function tell() {
   const state: MiniState = {
     chat: found?.chat.engine ?? "", title: found?.chat.title ?? "", project: app.project?.name ?? "",
     ...(found?.view ?? { phase: "idle" as const, headline: "Ready", subject: "", kind: "think", since: null, steps: 0, lines: [] }),
+    ...(app.project && chats[active] ? { front: { chat: chats[active].engine ?? "", title: chats[active].title } } : {}),
     dark: app.dark, accent: look.accent, motion: look.motion, pinned: look.pinned && !!app.project, away: look.mini,
   };
   const text = JSON.stringify(state);
@@ -97,10 +98,11 @@ export function watchMini() {
     if (now.project !== was.project || now.dark !== was.dark) soon();
   });
   window.keyser.on("miniClosed", () => setLook({ pinned: false }));
-  window.keyser.on("miniSay", ({ text }) => {
-    // For the chat in front, and only when it is free: with a question open the words would be taken as its answer.
-    const chat = chatNow();
-    if (chat && chat.talk.status !== "opening" && !chat.talk.asks.length && chat.talk.since === null) void send(chat, text);
+  window.keyser.on("miniSay", ({ chat, text }) => {
+    // For the chat the small window named, and only when it is free: with a question open the words would be taken as
+    // its answer. A chat that is still opening keeps them until it is ready.
+    const found = Object.values(useChats.getState().chats).find((c) => (c.engine ?? "") === chat) ?? (chat ? undefined : chatNow());
+    if (found && !found.talk.asks.length && found.talk.since === null) void send(found, text);
   });
   window.keyser.on("miniAnswer", ({ chat, id, body, yes }) => {
     // The question may have been answered in the main window meanwhile. Then there is nothing to pass on.

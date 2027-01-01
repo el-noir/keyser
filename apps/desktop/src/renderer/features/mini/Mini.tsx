@@ -80,33 +80,42 @@ function Asking({ state, front }: { state: MiniState; front: () => void }) {
       <div className="answers">
         {here && <><button className="answer" disabled={sent || !armed} onClick={() => reply(true)}>Yes</button><button className="deny" disabled={sent || !armed} onClick={() => reply(false)}>No</button></>}
         <button className={here ? "deny" : "answer"} onClick={front}>{here ? "Open Keyser" : "Answer in Keyser"}</button>
-        {failed && <span className="dim">That did not go through.</span>}
+        {failed && <span className="dim" role="alert">That did not go through.</span>}
       </div>
     </>
   );
 }
 
 /** With nothing running, the next piece of work can be asked for from here. */
-function Say() {
-  const [text, setText] = useState("");
+function Say({ chat, text, setText }: { chat: string; text: string; setText: (text: string) => void }) {
+  const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const latest = useRef(text);
+  latest.current = text;
   const go = () => {
     const words = text.trim();
-    if (!words) return;
+    if (!words || sending) return;
     setFailed(false);
-    void window.keyser.call("miniSay", { text: words }).then(() => setText(""), () => setFailed(true));
+    setSending(true);
+    void window.keyser.call("miniSay", { chat, text: words }).then(
+      // What was typed meanwhile is kept.
+      () => { if (latest.current.trim() === words) setText(""); },
+      () => setFailed(true),
+    ).finally(() => setSending(false));
   };
   return (
     <form className="say" onSubmit={(e) => { e.preventDefault(); go(); }}>
       <input aria-label="Ask Keyser" placeholder="Ask Keyser for something…" value={text} maxLength={4000} spellCheck={false} onChange={(e) => setText(e.target.value)} />
-      <button type="submit" aria-label="Send" title="Send" disabled={!text.trim()}><ArrowUp size={14} weight="bold" /></button>
-      {failed && <p className="what dim">That did not go through. Open Keyser to send it.</p>}
+      <button type="submit" aria-label="Send" title="Send" disabled={!text.trim() || sending}><ArrowUp size={14} weight="bold" /></button>
+      {failed && <p className="what dim" role="alert">That did not go through. Open Keyser to send it.</p>}
     </form>
   );
 }
 
 export function Mini() {
   const [state, setState] = useState<MiniState | null>(null);
+  // Kept here, so words half typed are still there after Keyser has shown something else in between.
+  const [draft, setDraft] = useState("");
   useEffect(() => window.keyser.on("mini", ({ state }) => setState(state)), []);
   useEffect(() => {
     if (!state) return;
@@ -143,7 +152,7 @@ export function Mini() {
         ) : phase === "working" ? (
           <div className="dots ambient" aria-hidden><i /><i /><i /></div>
         ) : (
-          <Say />
+          <Say chat={state.chat} text={draft} setText={setDraft} />
         )}
       </div>
       <footer>

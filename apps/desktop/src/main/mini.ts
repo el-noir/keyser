@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { BrowserWindow, nativeTheme, screen } from "electron";
 import type { MiniState } from "@shared/api.ts";
+import { isQuitting } from "./background.ts";
 import { liveChats, onLive } from "./hub.ts";
 import { HOME } from "./page.ts";
 import type { AppWindow } from "./window.ts";
@@ -88,7 +89,7 @@ export function miniState(w: AppWindow, state: MiniState) {
 function current(state: MiniState): MiniState {
   const open = state.phase === "asking" ? undefined : liveChats().find((c) => c.chat === state.chat && !c.ended)?.ask;
   if (open) return { ...state, phase: "asking", headline: open.kind === "question" ? "Keyser has a question" : "Keyser needs your yes", subject: `${open.title} ${open.body}`.trim(), kind: "ask", lines: [], until: undefined, ask: undefined };
-  return state.phase === "done" && state.until !== undefined && Date.now() >= state.until ? { ...state, phase: "idle", headline: "Ready", subject: "", kind: "think", lines: [], steps: 0 } : state;
+  return state.phase === "done" && state.until !== undefined && Date.now() >= state.until ? { ...state, phase: "idle", headline: "Ready", subject: "", kind: "think", lines: [], steps: 0, chat: state.front?.chat ?? state.chat, title: state.front?.title ?? state.title } : state;
 }
 
 const wanted = (w: AppWindow, mine: Watched) => !!mine.state && (mine.state.pinned || (mine.state.away && away(w, mine) && !mine.dismissed && current(mine.state).phase !== "idle"));
@@ -126,6 +127,8 @@ function raise(first: MiniState) {
   const made = new BrowserWindow({
     ...at, width: WIDTH, height: HEIGHT, show: false, frame: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: true,
     title: MINI_TITLE, backgroundColor: (first.dark ?? nativeTheme.shouldUseDarkColors) ? "#161615" : "#f4f4f2",
+    // On a Mac the first click on a window that is not in front would otherwise only bring it forward.
+    acceptFirstMouse: true,
     webPreferences: { preload: join(import.meta.dirname, "../preload/index.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   mini = made;
@@ -136,12 +139,23 @@ function raise(first: MiniState) {
     const [x = 0, y = 0] = made.getPosition();
     place = { x, y };
   };
+  // "moved" is not told everywhere, so both are listened to.
   made.on("moved", keepPlace);
+  made.on("move", keepPlace);
+  // A page that did not come up, or went down, leaves nothing to show. It is tried again the next time something changes.
+  const lost = () => {
+    if (mini !== made) return;
+    mini = undefined;
+    loaded = false;
+    if (!made.isDestroyed()) made.destroy();
+  };
+  made.webContents.on("did-fail-load", (_event, _code, _text, _url, main) => void (main && lost()));
+  made.webContents.on("render-process-gone", lost);
   // Closed with the system's own keys instead of its button: that is the person putting it away too.
   made.on("close", () => {
     keepPlace();
     const w = owner;
-    if (mini !== made || !w) return;
+    if (mini !== made || !w || isQuitting()) return;
     mini = undefined;
     loaded = false;
     miniClose(w);
@@ -168,12 +182,17 @@ export function miniFront(w: AppWindow) {
 }
 
 export function miniClose(w: AppWindow) {
-  const mine = watched.get(w);
-  // Closed is closed, however it came. Put away while the person is elsewhere, it stays away until they have been back
-  // in the main window.
-  if (mine) mine.dismissed = away(w, mine);
-  if (mine?.state) mine.state = { ...mine.state, pinned: false };
-  w.tell("miniClosed", {});
+  // Closed by a click in it, the main window may be told a moment later that it is no longer in front. That must not
+  // bring the small window straight back.
+  const clicked = !!mini && !mini.isDestroyed() && mini.isFocused();
+  // Closed is closed, however it came, and for every window it could have spoken for next. Put away while the person is
+  // elsewhere, it stays away until they have been back in the main window.
+  for (const [other, mine] of watched) {
+    if (other !== w && !wanted(other, mine)) continue;
+    mine.dismissed = clicked || away(other, mine);
+    if (mine.state) mine.state = { ...mine.state, pinned: false };
+    other.tell("miniClosed", {});
+  }
   settle();
 }
 
@@ -192,10 +211,11 @@ export function miniAnswer(w: AppWindow, shown: { chat: string; id: number; body
  * Passes on words typed in the small window. Only while nothing is running and nothing is asked: words typed while a
  * question is open would answer it, and that is for the main window, where the whole question can be seen.
  */
-export function miniSay(w: AppWindow, text: string) {
+export function miniSay(w: AppWindow, said: { chat: string; text: string }) {
   const mine = watched.get(w);
-  const phase = mine?.state && current(mine.state).phase;
-  const words = text.trim();
-  if ((phase !== "idle" && phase !== "done") || !words || words.length > 4000) throw new Error("Keyser cannot take that now.");
-  w.tell("miniSay", { text: words });
+  const now = mine?.state && current(mine.state);
+  const words = said.text.trim();
+  // The chat is the one the small window named under its box, so the words cannot land anywhere else.
+  if (!now || (now.phase !== "idle" && now.phase !== "done") || now.chat !== said.chat || !words || words.length > 4000) throw new Error("Keyser cannot take that now.");
+  w.tell("miniSay", { chat: now.chat, text: words });
 }

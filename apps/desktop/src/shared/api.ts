@@ -38,6 +38,8 @@ export interface MiniState {
   accent: string;
   motion: string;
   /** Opened by hand, so it stays whether or not the main window is in front. */
+  /** The chat in front in the main window: where words typed in the small window go when nothing is running. */
+  front?: { chat: string; title: string };
   pinned: boolean;
   /** Comes up by itself while the main window is out of sight. */
   away: boolean;
@@ -136,7 +138,7 @@ export interface Methods {
   /** From the small window: the person's yes or no to the question it shows. */
   miniAnswer: { params: { /** The chat, the question and its words as the small window showed them. */ chat: string; id: number; body: string; yes: boolean }; result: null };
   /** Words typed in the small window while nothing is running, for the chat in front. */
-  miniSay: { params: { text: string }; result: null };
+  miniSay: { params: { /** The chat the small window named under its box. */ chat: string; text: string }; result: null };
 
   chatOpen: { params: { session?: string }; result: string };
   chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };
@@ -184,7 +186,7 @@ export interface Events {
   /** A yes or no given in the small window, for the page that has the chat to pass on. */
   miniAnswer: { chat: string; id: number; body: string; yes: boolean };
   /** Words typed in the small window, for the page to send in the chat in front. */
-  miniSay: { text: string };
+  miniSay: { chat: string; text: string };
   /** The person asked to see this conversation, from a notification or the icon by the clock. */
   show: { chat: string };
   /** Something about phones changed: one asks to be let in, connected or left. */
