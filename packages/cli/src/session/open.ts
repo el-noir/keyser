@@ -29,13 +29,14 @@ import { loadSkills } from "@agent-harness/tools/skills.ts";
 import { loadMcpConfig, lspTrusted, skillDirs, trustLsp } from "../config/mcp.ts";
 import type { TodoItem } from "@agent-harness/tools/todo.ts";
 import { sessionTools } from "./tools.ts";
-import { FileTrace, summarize } from "@agent-harness/core/trace.ts";
+import { summarize } from "@agent-harness/core/trace.ts";
 import { zeroUsage, type Activity, type Message, type ToolCall, type ToolResult } from "@agent-harness/core/types.ts";
 import { CheckpointStore } from "@agent-harness/core/proof/checkpoint.ts";
 import { CompletionGate, type GateVerdict } from "@agent-harness/core/proof/gate.ts";
 import { loadSettings, type ApprovalMode } from "../config/settings.ts";
 import { UsageError } from "../io/usage.ts";
 import { listSessions, newSessionId, sessionsDir, type SavedSession } from "./store.ts";
+import { SessionTrace, newTraceDir, workFolder } from "./trace.ts";
 import { SnapshotStore } from "@agent-harness/tools/snapshots.ts";
 import { buildReceipt, readTrace, saveReceipt, type Receipt } from "../proof/receipt.ts";
 import { EvidenceLog } from "@agent-harness/security/evidence.ts";
@@ -283,7 +284,6 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // What one task may cost. The flag wins over the saved setting.
   let budget = numberFlag("budget") ?? (settings.values.budget ? Number(settings.values.budget) : undefined);
   const money = (usd: number) => `$${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)}`;
-  const newTraceDir = () => join(homeDir(), "traces", new Date().toISOString().replace(/[:.]/g, "-"));
   const firstTraceDir = resolve(values["trace-dir"] ?? newTraceDir());
 
   // Background jobs belong to this process: they are stopped when it ends, however it ends.
@@ -344,6 +344,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
 
   const quiet = values.quiet;
   const err = (s: string) => { if (!quiet) process.stderr.write(s); };
+  // Where the conversation is saved as well, that is what the person is told about: it fails for the same reason.
+  const noRecord = (why: string) => { if (!opts.interactive) process.stderr.write(`keyser: the record of this run is not complete, because it could not be written: ${why}\n`); };
   let midLine = false;
   const ui: SessionUi = {
     onText: (delta) => { err(delta); midLine = !delta.endsWith("\n"); },
@@ -403,12 +405,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const sentAt = new WeakMap<object, string>();
   const storeFor = (key: string | undefined) => {
     if (!key) return undefined;
-    if (!stores.has(key)) stores.set(key, SnapshotStore.open(join(homeDir(), "snapshots", basename(sessionsDir(cwd)), key), cwd));
+    if (!stores.has(key)) stores.set(key, SnapshotStore.open(workFolder("snapshots", basename(sessionsDir(cwd)), key), cwd));
     return stores.get(key);
   };
   /** Builds an agent for one model. A failure is the harness's own, and the trace directory must still say so. */
   const build = async (model: string, traceDir: string, checkpointsFor?: string) => {
-    const trace = new FileTrace(traceDir);
+    const trace = new SessionTrace(traceDir, noRecord);
     const startedAt = Date.now();
     if (isClaudeCode(model)) {
       // The user's installed Claude Code does the work, signed in by the user in that program. Nothing of keyser's engine runs.
@@ -493,7 +495,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
           provider, profile: target.profile, model, system, tools: helperTools, cwd,
           spillDir: join(helperDir, "outputs"),
           sandbox: sandbox.enabled ? sandbox : undefined,
-          trace: new FileTrace(helperDir),
+          trace: new SessionTrace(helperDir, noRecord),
           maxTurns: 40,
           patienceSeconds,
           signal: abort.signal,
@@ -565,7 +567,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
                 if (taken && step.kind === "run") sentAt.set(taken, text);
               },
             }
-          : checkpointsFor ? { checkpoints: new CheckpointStore(join(homeDir(), "checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
+          : checkpointsFor ? { checkpoints: new CheckpointStore(workFolder("checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
         // The hooks are looked up on each call, so an interface can take them over after the agent exists.
         onText: (delta) => ui.onText(delta),
         onActivity: (activity) => ui.onActivity?.(activity),
@@ -702,7 +704,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         files = undefined;
       }
       const receipt = buildReceipt(readTrace(session.traceDir), files);
-      if (receipt) saveReceipt(session.traceDir, receipt);
+      try {
+        if (receipt) saveReceipt(session.traceDir, receipt);
+      } catch {
+        // It is shown all the same.
+      }
       return receipt;
     },
     undo: () => {
