@@ -3,7 +3,7 @@ import type { Profile } from "../model/profile.ts";
 import { type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
 import { cutShort, refusalIn, trouble } from "./errors.ts";
 import { streamSse } from "./http.ts";
-import { parseArgs, tokens } from "./parts.ts";
+import { argsToSend, parseArgs, tokens } from "./parts.ts";
 
 type WireMessage = Record<string, unknown>;
 
@@ -126,7 +126,7 @@ export class OpenAiProvider implements Provider {
     const rawMessage = {
       role: "assistant",
       content: text || (calls.length ? null : ""),
-      ...(calls.length ? { tool_calls: calls.map((c, i) => ({ id: toolCalls[i]!.id, type: "function", function: { name: c.name, arguments: c.args || "{}" } })) } : {}),
+      ...(calls.length ? { tool_calls: calls.map((c, i) => ({ id: toolCalls[i]!.id, type: "function", function: { name: c.name, arguments: argsToSend(c.args) } })) } : {}),
     };
     return { message: { role: "assistant", text, toolCalls, raw: { wire: "openai", content: rawMessage } }, stop, usage, model };
   }

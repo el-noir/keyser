@@ -3,7 +3,7 @@ import type { Profile } from "../model/profile.ts";
 import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage } from "../types.ts";
 import { cutShort, refusalIn, trouble } from "./errors.ts";
 import { freshToken, streamSse } from "./http.ts";
-import { parseArgs, tokens } from "./parts.ts";
+import { argsToSend, parseArgs, tokens } from "./parts.ts";
 
 type Item = Record<string, unknown>;
 
@@ -129,6 +129,7 @@ export class ResponsesProvider implements Provider {
     for (const item of output) {
       if (item.type === "function_call") {
         toolCalls.push({ id: String(item.call_id), name: String(item.name), input: parseArgs(String(item.arguments ?? "")) });
+        item.arguments = argsToSend(String(item.arguments ?? ""));
       } else if (item.type === "message") {
         for (const part of (item.content as Item[] | undefined) ?? []) {
           if (part.type === "output_text") text += String(part.text ?? "");

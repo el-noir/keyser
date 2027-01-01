@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { loadBuiltinProfiles, resolveProfile } from "../../src/model/profile.ts";
 import { AnthropicProvider } from "../../src/providers/anthropic.ts";
 import { GoogleProvider } from "../../src/providers/google.ts";
+import { argsToSend, parseArgs } from "../../src/providers/parts.ts";
 import { OpenAiProvider } from "../../src/providers/openai.ts";
 import { ALL_TOOLS } from "../../src/tools/index.ts";
 import type { Message, ModelRequest } from "../../src/types.ts";
@@ -60,6 +61,18 @@ describe("openai wire", () => {
     const r = await new OpenAiProvider("m", profile(), { baseUrl: server.url }).complete(request([{ role: "user", text: "hi" }]), {});
     expect(r.stop).toBe("max_tokens");
     expect(r.message.toolCalls[0]!.input).toEqual({ __invalid_json: '{"path": "a' });
+    // Strict servers refuse a conversation that holds it, so it does not go back to them.
+    expect((r.message.raw!.content as { tool_calls: { function: { arguments: string } }[] }).tool_calls[0]!.function.arguments).toBe("{}");
+  });
+
+  test("arguments with a small mistake inside a text are read as they were meant, and go back mended", () => {
+    const sent = '{"command": "grep \\d\\$ a\n\tb \\"c\\" \\\\n it\\\'s", "n": 1}';
+    expect(() => JSON.parse(sent)).toThrow();
+    const meant = { command: "grep \\d\\$ a\n\tb \"c\" \\n it's", n: 1 };
+    expect(parseArgs(sent)).toEqual(meant);
+    expect(JSON.parse(argsToSend(sent))).toEqual(meant);
+    for (const broken of ['{"a": "b', '{"a": 1,, }', "[1]", "7"]) expect(parseArgs(broken)).toEqual({ __invalid_json: broken });
+    expect(argsToSend("")).toBe("{}");
   });
 });
 
