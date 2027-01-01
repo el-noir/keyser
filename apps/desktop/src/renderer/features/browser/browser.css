@@ -7,3 +7,12 @@
 .web-page { flex: 1; min-height: 0; background: #fff; }
 .servers { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .servers:empty { display: none; }
+/* The page the agent works in says so, in the one place the person looks when the page moves by itself. */
+.agent-bar { flex: none; min-height: 34px; display: flex; align-items: center; gap: 9px; padding: 3px 8px 3px 13px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bar); color: var(--text-2); font-size: 12.8px; }
+.agent-bar > svg { flex: none; color: var(--text-3); }
+.agent-bar b { font-weight: 600; color: var(--text); }
+.agent-bar .button { height: 26px; padding: 0 10px; }
+.agent-bar.working { color: var(--text); }
+.agent-bar.working .spinner { color: var(--working); }
+.agent-bar.held { color: var(--text); }
+.agent-bar.held > svg { color: var(--changed); }

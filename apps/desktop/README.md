@@ -33,4 +33,7 @@ bun run dist                             # an installer for this system, in dist
 - The page gets no Node and no Electron. What it asks for is checked in `src/main/ipc.ts`, and paths go through
   `inside()` in `src/main/paths.ts`, which keeps them in the open project.
 - Web pages load only in the browser pane, in a session of their own with no bridge.
+- The agent's browser tool works in a page of that pane. Its commands go from `keyser serve chat` to `src/main/pages.ts`,
+  which passes them to that one page and to nothing else. The page is named by the window, and only a web page of the
+  window's own, in the agent's session, is accepted.
 - Git is only read, with the project's own hooks and helper programs switched off.

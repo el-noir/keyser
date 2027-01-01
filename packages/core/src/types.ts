@@ -21,6 +21,8 @@ export interface ToolResult {
   output: string;
   isError: boolean;
   images?: ImagePart[];
+  /** Pictures kept for the person to look at, when the model cannot see them and so is not sent them. */
+  shown?: ImagePart[];
 }
 
 export interface UserMessage {

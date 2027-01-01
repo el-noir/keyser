@@ -5,6 +5,8 @@ import { callParts, diffLines } from "@agent-harness/tui/components/toolcard.ts"
 
 /** Most characters of one step's output that are sent to an app. The whole of it stays in the trace. */
 const MAX_OUTPUT = 20_000;
+/** Most steps of a reopened conversation that come with their pictures. */
+const MAX_PICTURES = 12;
 /** Most lines of one change. */
 const MAX_DIFF = 400;
 
@@ -20,7 +22,7 @@ export function stepFor(n: number, name: string, input: Record<string, unknown>)
   };
 }
 
-export const finish = (step: Step, result: ToolResult): Step => ({ ...step, state: result.isError ? "failed" : "ok", output: clip(result.output) });
+export const finish = (step: Step, result: ToolResult): Step => ({ ...step, state: result.isError ? "failed" : "ok", output: clip(result.output), ...((result.images ?? result.shown)?.length ? { pictures: (result.images ?? result.shown)!.map(({ mime, data }) => ({ mime, data })) } : {}) });
 
 /** What the person typed inside a message, which may carry the project's instructions or keyser's notes in front. */
 function typedIn(text: string, said: string[] | undefined, title: string): string | undefined {
@@ -63,5 +65,8 @@ export function transcript(messages: Message[], said: string[] | undefined, titl
     }
   }
   for (const item of open.values()) if (item.step.state === "running") item.step.state = "failed";
+  // A long conversation can hold many pictures. Only the newest are sent again when it is reopened.
+  const withPictures = items.filter((i) => i.kind === "step" && i.step.pictures);
+  for (const item of withPictures.slice(0, -MAX_PICTURES)) if (item.kind === "step") delete item.step.pictures;
   return items;
 }
