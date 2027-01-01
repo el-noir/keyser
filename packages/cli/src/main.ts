@@ -59,6 +59,15 @@ export function nearFlag(flag: string): string | undefined {
 /** Flags that mean "answer once and exit" when no command is named. */
 const HEADLESS_FLAGS = ["-p", "--prompt", "--prompt-file"];
 
+/** A terminal can be left standing in a folder that is gone. There is nothing to work on, and most of what follows would fail. */
+function folderIsThere(): boolean {
+  try {
+    return Boolean(process.cwd());
+  } catch {
+    return false;
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const command = argv[0];
   const rest = argv.slice(1);
@@ -71,6 +80,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return 0;
   }
+  if (!folderIsThere()) throw new Error("The folder you are in was deleted or moved. Go to one that exists, and start keyser there.");
   const moved = moveOldHome();
   if (moved) process.stderr.write(moved + "\n");
 

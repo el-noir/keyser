@@ -192,3 +192,19 @@ test("a folder that cannot be written does not stop the work, and is mentioned o
   expect(r.stderr).toContain("This conversation could not be saved");
   expect(r.stderr).not.toContain("Continue with");
 }, 60_000);
+
+test.skipIf(NO_TERMINAL)("a folder deleted while keyser works in it ends nothing, and started from such a folder it says so", async () => {
+  const d = sit();
+  const t = await session(d);
+  t.type(`${task("go", [{ name: "bash", input: { command: "rm -rf \"$PWD\"; echo gone" } }, { name: "bash", input: { command: "echo more" } }, "Still here."]).replaceAll("\n", " ")}\r`);
+  expect(await t.sees("Still here.")).toBe(true);
+  t.type("/quit\r");
+  expect(await t.ends()).toBe(0);
+  expect(saved(d)).toHaveLength(1);
+
+  for (const args of [[], ["run", "--prompt", "hi"]]) {
+    const lost = inTerminal(["sh", "-c", 'mkdir lost; cd lost; rmdir ../lost; exec "$@"', "sh", ...d.argv(args)], { cwd: d.home, env: d.env() });
+    expect(await lost.ends()).toBe(2);
+    expect(lost.shown()).toContain("The folder you are in was deleted or moved.");
+  }
+}, 60_000);
