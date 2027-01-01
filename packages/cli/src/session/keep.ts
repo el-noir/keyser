@@ -72,3 +72,43 @@ export class Keeper {
     return saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages, said }, process.env, { working });
   }
 }
+
+/**
+ * Keeps a conversation that has no screen of its own, line by line or a single task: it is saved when a message is
+ * sent and after every step. The work goes on when that fails, and the person is told once.
+ */
+export class Saver {
+  /** The message that is being worked on. */
+  task = "";
+  /** Why the last save failed, until one succeeds. */
+  unsaved = "";
+
+  constructor(private session: Session, readonly kept = new Keeper(session)) {
+    const { onToolCall, onToolResult } = session.ui;
+    session.ui.onToolCall = (name, input) => {
+      onToolCall(name, input);
+      this.save(true);
+    };
+    session.ui.onToolResult = (result) => {
+      onToolResult(result);
+      this.save(true);
+    };
+  }
+
+  /** Saves the conversation as it stands. `working` means the message is not finished, so if nothing more comes it was cut off. */
+  save(working: boolean): void {
+    const say = (text: string) => process.stderr.write(`keyser: ${text}\n`);
+    try {
+      this.kept.save(this.task, working);
+      if (this.unsaved) say("this conversation is being saved again.");
+      this.unsaved = "";
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      if (!this.unsaved) {
+        this.session.endLine();
+        say(`this conversation is not being saved: ${why}. The work goes on, and saving is tried again as it does.`);
+      }
+      this.unsaved = why;
+    }
+  }
+}

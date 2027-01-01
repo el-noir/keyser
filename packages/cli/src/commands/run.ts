@@ -2,6 +2,8 @@
 import { unverifiedLine, withSession } from "../session/open.ts";
 import { UsageError } from "../io/usage.ts";
 import { show } from "../io/show.ts";
+import { cutShort } from "../io/leaving.ts";
+import { Saver } from "../session/keep.ts";
 import { receiptText } from "../proof/receipt.ts";
 import { isAllowed, isLocalSite, needsApproval, siteAllowed, siteOf } from "@agent-harness/tui/session/approvals.ts";
 import { loadAllowed, loadAllowedSites } from "../config/allowed.ts";
@@ -13,7 +15,9 @@ export function run(args: string[], opts: { memory?: boolean } = {}): Promise<nu
   // --unattended: for work nobody is watching, such as `keyser overnight`. A step that a session would stop and ask
   // about under the user's permission setting is refused, with the reason given to the agent, instead of taken.
   const unattended = args.includes("--unattended");
-  return withSession(args.filter((a) => a !== "--unattended"), async (session) => {
+  // --no-save: for work in a copy of the folder that is thrown away, where nobody could carry on with it.
+  const save = !args.includes("--no-save");
+  return withSession(args.filter((a) => a !== "--unattended" && a !== "--no-save"), async (session) => {
     const { agent, task, traceDir, err, endLine, withInstructions } = session;
     if (unattended) {
       session.ui.approve = async (call) => {
@@ -29,8 +33,16 @@ export function run(args: string[], opts: { memory?: boolean } = {}): Promise<nu
       };
     }
     if (!task?.trim()) throw new UsageError("Give the task with --prompt-file or --prompt.");
-    const result = await agent.run(withInstructions(task));
+    // Saved like any other conversation, so that one that was cut off, or that left something open, can be carried on with.
+    const saver = save ? new Saver(session) : undefined;
+    const work = agent.run(session.resumed ? task : withInstructions(task));
+    if (saver) {
+      saver.task = task;
+      saver.save(true);
+    }
+    const result = await work;
     endLine();
+    saver?.save(cutShort());
     if (result.error) show(process.stderr, `keyser: ${result.status}: ${result.error}\n`);
     if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
     // What changed and what shows it works, from the run's own trace. Saved beside it as receipt.json and receipt.md.
@@ -39,6 +51,7 @@ export function run(args: string[], opts: { memory?: boolean } = {}): Promise<nu
     if (session.private) err(`${session.private.summary()}\n`);
     const s = result.summary;
     err(`[${s.stop}] ${s.turns} turns, ${s.input_tokens} in / ${s.output_tokens} out, ${s.cost_usd === null ? "cost unknown" : `$${s.cost_usd.toFixed(4)}`}, ${(s.duration_ms / 1000).toFixed(1)}s. Trace: ${traceDir}\n`);
+    if (saver && !saver.unsaved && result.status !== "done") err("To carry on with it: keyser -c\n");
     // The streamed reply went to stderr; stdout carries only the final reply, for scripts.
     if (result.text) show(process.stdout, result.text.trimEnd() + "\n");
     // Exit 0 whenever the agent stopped on its own. Non-zero means the harness failed.
