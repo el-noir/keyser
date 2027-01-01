@@ -68,7 +68,8 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   await expect(chat.getByText("Added the tax.")).toBeVisible();
   await expect(view).toContainText("Done");
   // Its own button puts it away, and the main window knows.
-  await small.getByRole("button", { name: "Close the small window" }).click();
+  // The click ends the page it was made on, so its own end is not waited for.
+  await Promise.all([small.waitForEvent("close"), small.getByRole("button", { name: "Close the small window" }).click().catch(() => {})]);
   await expect.poll(() => app.windows().length).toBe(1);
 
   // With the main window out of sight the small one comes by itself, shows a question, and leads back to it.
@@ -78,7 +79,12 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   await say(page, "make the file");
   await expect(page.getByText(/^Working, /)).toBeVisible();
   const again = app.waitForEvent("window");
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!.hide());
+  // A test screen does not say which window is in front, so the person being in the main window is said for it.
+  await app.evaluate(({ BrowserWindow }) => {
+    const main = BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!;
+    main.emit("focus");
+    main.hide();
+  });
   const second = await again;
   await expect(second.getByText("Keyser needs your yes")).toBeVisible();
   await second.getByRole("button", { name: "Answer in Keyser" }).click();

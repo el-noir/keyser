@@ -174,14 +174,20 @@ export function finishOnboarding(task = "") {
   if (task && chats[active]) void send(chats[active], task);
 }
 
+/** The theme the window should have. A change that is still spreading shows whatever this is when it lands. */
+let wanted: boolean | undefined;
+
 function show(dark: boolean) {
   const root = document.documentElement;
+  const first = wanted === undefined;
+  const same = wanted === dark;
+  wanted = dark;
   const change = () => {
-    root.dataset.theme = dark ? "dark" : "light";
-    set({ dark });
+    root.dataset.theme = wanted ? "dark" : "light";
+    set({ dark: !!wanted });
   };
   // The first time there is nothing to change from.
-  if (!root.dataset.theme || root.dataset.theme === (dark ? "dark" : "light")) change();
+  if (first || same) change();
   else spread(change);
 }
 

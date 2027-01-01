@@ -102,7 +102,8 @@
 
 /* Panels arrive one after another when the window opens, and a panel that is brought in later arrives the same way. */
 @keyframes island-in { from { opacity: 0; transform: translateY(14px); } }
-.work .chat { animation: island-in 0.55s var(--spring) both; }
+/* The chat is made again each time another chat is chosen, so the arrival is on what holds it. */
+.work-area { animation: island-in 0.55s var(--spring) both; }
 .work [data-tabset] { animation: island-in 0.55s var(--spring) 70ms both; }
 .work .dock { animation: island-in 0.5s var(--spring) 130ms both; }
 .work .rail { animation: appear 0.6s var(--ease) 160ms both; }

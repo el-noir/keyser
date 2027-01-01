@@ -50,9 +50,13 @@ export function pickMini(chats: Chat[], active: string, now: number) {
 
 let sent = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** Looks again once finished work has stopped being news. Apart from `timer`, so it never holds back what is new. */
+let later: ReturnType<typeof setTimeout> | undefined;
 
 function tell() {
   timer = undefined;
+  clearTimeout(later);
+  later = undefined;
   const app = useApp.getState();
   const { chats, order, active } = useChats.getState();
   const look = useLook.getState();
@@ -64,7 +68,7 @@ function tell() {
     dark: app.dark, accent: look.accent, motion: look.motion, pinned: look.pinned && !!app.project, away: look.mini,
   };
   // Work that has just ended stops being news a little later, with nothing else happening to say so.
-  if (state.phase === "done") timer ??= setTimeout(tell, LINGER);
+  if (state.phase === "done") later = setTimeout(tell, LINGER);
   const text = JSON.stringify(state);
   if (text === sent) return;
   sent = text;

@@ -44,9 +44,12 @@ export function watchWindow(w: AppWindow) {
     settle();
   };
   w.window.on("blur", () => {
-    // Clicking the small window takes the main one out of front as well. That is no reason for it to change.
-    if (mini && !mini.isDestroyed() && mini.isFocused()) return;
-    gone();
+    // Clicking the small window takes the main one out of front as well, and on some systems the small one is not yet
+    // in front at this moment. So it is looked at a little later, and only counts when the person is still away.
+    setTimeout(() => {
+      if (w.window.isDestroyed() || w.window.isFocused() || (mini && !mini.isDestroyed() && mini.isFocused())) return;
+      gone();
+    }, 150);
   });
   w.window.on("hide", gone);
   w.window.on("minimize", gone);
@@ -72,8 +75,9 @@ function settle() {
   const [next] = [...watched].filter(([w, mine]) => !w.window.isDestroyed() && wanted(mine)).sort((a, b) => rank(a[1].state!) - rank(b[1].state!));
   if (!next) {
     owner = undefined;
-    if (mini && !mini.isDestroyed()) mini.destroy();
+    const old = mini;
     mini = undefined;
+    if (old && !old.isDestroyed()) old.destroy();
     loaded = false;
     return;
   }
@@ -85,7 +89,9 @@ function settle() {
 
 function open(first: MiniState) {
   const area = screen.getPrimaryDisplay().workArea;
-  const at = place ?? { x: area.x + area.width - WIDTH - 20, y: area.y + area.height - HEIGHT - 20 };
+  // Where it was last left, as long as a screen is still there.
+  const onScreen = place && screen.getAllDisplays().some(({ workArea: a }) => place!.x + WIDTH > a.x && place!.x < a.x + a.width && place!.y + HEIGHT > a.y && place!.y < a.y + a.height);
+  const at = place && onScreen ? place : { x: area.x + area.width - WIDTH - 20, y: area.y + area.height - HEIGHT - 20 };
   loaded = false;
   const made = new BrowserWindow({
     ...at, width: WIDTH, height: HEIGHT, show: false, frame: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: true,
@@ -96,9 +102,19 @@ function open(first: MiniState) {
   made.setAlwaysOnTop(true, "floating");
   made.webContents.on("will-navigate", (event) => event.preventDefault());
   made.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  made.on("moved", () => {
+  const keepPlace = () => {
     const [x = 0, y = 0] = made.getPosition();
     place = { x, y };
+  };
+  made.on("moved", keepPlace);
+  // Closed with the system's own keys instead of its button: that is the person putting it away too.
+  made.on("close", () => {
+    keepPlace();
+    const w = owner;
+    if (mini !== made || !w) return;
+    mini = undefined;
+    loaded = false;
+    miniClose(w);
   });
   made.webContents.once("did-finish-load", () => {
     if (made.isDestroyed()) return;
@@ -123,8 +139,9 @@ export function miniFront(w: AppWindow) {
 
 export function miniClose(w: AppWindow) {
   const mine = watched.get(w);
-  // One opened by hand is simply closed. One that came by itself stays away until the person has been back.
-  if (mine && !mine.state?.pinned) mine.dismissed = true;
+  // Closed is closed, however it came. Put away while the person is elsewhere, it stays away until they have been back
+  // in the main window.
+  if (mine) mine.dismissed = mine.away;
   if (mine?.state) mine.state = { ...mine.state, pinned: false };
   w.tell("miniClosed", {});
   settle();

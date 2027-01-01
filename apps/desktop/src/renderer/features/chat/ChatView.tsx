@@ -65,8 +65,9 @@ function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
   useEffect(() => {
     const ended = wasBusy.current && !busy;
     wasBusy.current = busy;
+    // New work that starts at once takes the mark away, so the next end can be marked again.
+    setJustDone(ended);
     if (!ended) return;
-    setJustDone(true);
     const timer = setTimeout(() => setJustDone(false), 1500);
     return () => clearTimeout(timer);
   }, [busy]);

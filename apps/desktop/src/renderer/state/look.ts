@@ -68,7 +68,8 @@ export function setLook(change: Partial<Look>) {
   useLook.setState(change);
   const now = useLook.getState();
   localStorage.setItem(KEY, JSON.stringify({ ...now, pinned: undefined }));
-  if (now.accent !== was.accent) spread(() => show(now));
+  // What is shown is read when it is shown, which can be a moment later, so a change made meanwhile is not undone.
+  if (now.accent !== was.accent) spread(() => show(useLook.getState()));
   else show(now);
 }
 
