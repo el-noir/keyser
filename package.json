@@ -7,7 +7,7 @@
   "scripts": {
     "test": "bun test packages tests",
     "test:e2e": "bun test tests",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/phone/page",
     "budget": "bun scripts/line-budget.ts",
     "check": "bun run typecheck && bun run test && bun run budget"
   },

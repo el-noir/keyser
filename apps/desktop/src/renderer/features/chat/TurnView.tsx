@@ -1,6 +1,6 @@
 // One message from the person and what came of it: the work, the answer, the changes, and what proves them.
 import { ArrowBendUpLeft, ArrowBendUpRight, ArrowSquareOut, CaretRight, Info, Receipt, SealCheck, Warning, WarningCircle } from "@phosphor-icons/react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ReceiptView, Step } from "@protocol/messages.ts";
 import { Counts, DiffLines } from "@/components/DiffLines.tsx";
 import { FileIcon } from "@/components/FileIcon.tsx";
@@ -12,6 +12,7 @@ import { usePanes } from "@/state/panes.ts";
 import { split, summary, type Block, type Turn } from "@/state/transcript.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { Pictures, picturesOf } from "./Pictures.tsx";
 import { Steps, inProject, lines } from "./Steps.tsx";
 
 /** Most lines of one changed file shown under an answer. The Changes pane has the rest. */
@@ -28,6 +29,7 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
   const [open, setOpen] = useState<boolean>();
   const shown = open ?? (working || (last && steps.length <= 8));
   const sum = summary(steps);
+  const pictures = useMemo(() => picturesOf(steps), [turn.blocks]);
   return (
     <>
       {turn.asked && <Said text={turn.asked} />}
@@ -40,6 +42,7 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
           </button>
         )}
         {shown && work.length > 0 && <div className="work-list">{work.map((b, i) => <BlockView key={i} block={b} quiet live={working} />)}</div>}
+        <Pictures pictures={pictures} />
         {answer.map((b, i) => <BlockView key={i} block={b} live={working && i === answer.length - 1} />)}
         {working && activity && <div className="now-doing"><span className="shine">{activity}</span></div>}
         {!working && <Result turn={turn} steps={steps} chat={chat} last={last} />}

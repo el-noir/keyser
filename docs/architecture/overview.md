@@ -83,6 +83,21 @@ models and settings, and `keyser serve chat` for each open conversation, then ex
 it. The session, the rules for asking, undo and what is saved are the same code the terminal uses. `apps/desktop` is
 built on it.
 
+`keyser serve hub` stands between conversations and the screens that show them. It starts the `serve chat` programs,
+keeps each one running whether or not anything is watching, and remembers what each has come to, so a screen that
+attaches in the middle of the work is sent all of it and then what follows. Any number of screens can watch and steer
+the same conversation. The desktop app is the first screen, over standard input and output, and it stays alive with its
+window hidden while a conversation works. Another kind of screen is added in `cli/src/serve/hub.ts` by calling
+`Hub.connect` with its own way to send a line; the messages are in `packages/protocol/src/hub.ts`.
+
+A phone is the second kind of screen. `cli/src/serve/phone.ts` is the door it comes in by: while the person has it
+turned on, the hub listens on the local network, serves the page in `packages/phone/page` (bundled into the program
+through an HTML import), and speaks the link in `packages/protocol/src/phone.ts` over a WebSocket. The door lets a
+phone ask for six things only (the list, watch, stop watching, send, stop, answer) and passes on only the events named
+in `PHONE_SEES`. Getting in takes a one-time code shown by the desktop app and a yes there. Every message after the
+two opening lines is sealed by `packages/phone/src/seal.ts`, which both sides share, because a page served over plain
+http gets no encryption from the browser.
+
 ## Benchmarks
 
 `benchmarks/` is a separate Python project that runs agents on fixed tasks and scores them. It launches keyser only through

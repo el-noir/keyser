@@ -16,7 +16,7 @@ bun run dist                             # an installer for this system, in dist
 
 | Folder | What it holds |
 | --- | --- |
-| `src/main/` | The process that may touch the computer: windows, the engine, files, git, terminals |
+| `src/main/` | The process that may touch the computer: windows, the engine, files, git, terminals. `hub.ts` is the one `keyser serve hub` that runs every chat; `background.ts` is Keyser with its window closed (icon by the clock, notifications) |
 | `src/preload/` | The one bridge between the page and that process |
 | `src/shared/` | The types of what crosses the bridge |
 | `src/renderer/features/` | The page, one folder for each part a person would name: chat, files, editor, terminal, browser, changes, history, settings, setup, start, and the shell around them |
@@ -33,4 +33,7 @@ bun run dist                             # an installer for this system, in dist
 - The page gets no Node and no Electron. What it asks for is checked in `src/main/ipc.ts`, and paths go through
   `inside()` in `src/main/paths.ts`, which keeps them in the open project.
 - Web pages load only in the browser pane, in a session of their own with no bridge.
+- The agent's browser tool works in a page of that pane. Its commands go from `keyser serve chat` to `src/main/pages.ts`,
+  which passes them to that one page and to nothing else. The page is named by the window, and only a web page of the
+  window's own, in the agent's session, is accepted.
 - Git is only read, with the project's own hooks and helper programs switched off.

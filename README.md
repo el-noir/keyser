@@ -108,6 +108,7 @@ everything it needs, so the terminal version is not required.
 | [`packages/tui/`](packages/tui) | The full-screen session: screen and commands, components, first-time setup, themes and motion |
 | [`packages/cli/`](packages/cli) | The `keyser` command, one file per command |
 | [`packages/protocol/`](packages/protocol) | The messages an app and `keyser serve` exchange |
+| [`packages/phone/`](packages/phone) | The page a phone loads to watch and answer the agent, and the lock on its link |
 | [`apps/desktop/`](apps/desktop) | The desktop app for Windows, macOS and Linux |
 | [`profiles/`](profiles) | Model families and providers as data. A new model or endpoint is usually a JSON change |
 | [`themes/`](themes) | The colours of the named themes, one file each |

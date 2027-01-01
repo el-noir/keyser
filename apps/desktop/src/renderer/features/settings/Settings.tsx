@@ -1,21 +1,28 @@
 import { CaretDown, Monitor, Moon, Sun, X, type Icon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { CommandState, SettingRow } from "@protocol/messages.ts";
-import type { Theme } from "@shared/api.ts";
+import type { OnClose, Theme } from "@shared/api.ts";
 import { Logo } from "@/components/Logo.tsx";
 import { MenuButton } from "@/components/Menu.tsx";
 import { Keys } from "@/components/Tips.tsx";
 import { arrows, shortcut } from "@/lib/keys.ts";
 import { modelName } from "@/lib/words.ts";
-import { account, attempt, checkUpdate, installUpdate, refreshAccount, say, setTheme, useApp } from "@/state/app.ts";
+import { account, attempt, checkUpdate, installUpdate, refreshAccount, say, setOnClose, setTheme, useApp } from "@/state/app.ts";
 import "./settings.css";
 
 const THEMES: { value: Theme; label: string; icon: Icon }[] = [{ value: "system", label: "Automatic", icon: Monitor }, { value: "light", label: "Light", icon: Sun }, { value: "dark", label: "Dark", icon: Moon }];
+const ON_CLOSE: { value: OnClose; label: string; description: string }[] = [
+  { value: "ask", label: "Ask me", description: "Keyser asks whether to keep working or stop." },
+  { value: "keep", label: "Keep working", description: "Keyser carries on without the window, and tells you when it is done or has a question." },
+  { value: "stop", label: "Stop the work", description: "Keyser stops. The conversation is kept, so you can carry on later." },
+];
 /** Choices named by a single word read better with a capital. */
 const nice = (value: string) => ({ on: "On", off: "Off", auto: "Automatic", ask: "Always ask", "auto-edit": "Edit freely", "full-auto": "Never ask", technical: "Technical", plain: "Everyday" })[value] ?? value;
 
 export function Settings() {
-  const { account: state, theme, project, boot, update, updating } = useApp();
+  const { account: state, theme, project, boot, update, updating, onClose } = useApp();
+  const closing = ON_CLOSE.find((c) => c.value === onClose)!;
+  const icon = boot?.platform === "darwin" ? "in the menu bar" : "by the clock";
   const [command, setCommand] = useState<CommandState>();
   const commandDo = async (what: "status" | "install" | "remove") => {
     const found = await attempt(window.keyser.call("command", { do: what }));
@@ -70,6 +77,14 @@ export function Settings() {
             ))}
           </section>
         )}
+
+        <h2>In the background</h2>
+        <section className="group">
+          <div className="setting">
+            <div><div>Closing the window while Keyser is working</div><div className="dim">{closing.description}{onClose !== "stop" && ` While it works with no window, a Keyser icon ${icon} shows what it is doing and can stop it.`}</div></div>
+            <MenuButton className="button" label={`Closing the window while Keyser is working: ${closing.label}`} items={ON_CLOSE.map((c) => ({ label: c.label, detail: c.description, chosen: c.value === onClose, act: () => void setOnClose(c.value) }))}>{closing.label}<CaretDown size={11} /></MenuButton>
+          </div>
+        </section>
 
         <h2>Look</h2>
         <section className="group">

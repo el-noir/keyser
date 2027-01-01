@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+- The desktop app keeps working when you close its window. Closing while Keyser is busy asks whether to keep
+  working or stop. If it keeps working, a Keyser icon by the clock (the menu bar on a Mac) shows what it is doing,
+  opens the window again and can stop the work. You get a notification when the work is done, and when Keyser has a
+  question or needs your yes, which it waits for. The chat, files, terminals and browser pane are as you left them.
+  Settings has the choice under "In the background".
+- The computer does not go to sleep while the desktop app is working.
+- Work that was cut off, as when the computer is shut down, is offered again the next time you open the project.
+- An update asked for in the middle of work can wait until the work is done.
+- Keyser from your phone. In the desktop app, **Phone** shows a code to scan. The phone then shows every open chat,
+  what the agent is doing, and its questions, which you can answer there. You can also send a message and stop the
+  work. It works on your own Wi-Fi with nothing in between, is off until you turn it on, needs your yes on the
+  computer for each new phone, and seals everything it sends. See [the guide](docs/guides/phone.md).
+- `keyser serve hub` runs conversations for apps and keeps them going while no screen is attached. More than one
+  screen can watch and steer the same conversation.
+- Fewer repeated questions before commands. A line that chains commands, such as `cd app && npm test`, can now be
+  allowed from now on, and runs without a question once each command on it is allowed. Before, such a line asked
+  every time.
+- With asking turned off, nothing is asked. Before, on a system with no sandbox, every command after the agent had
+  read from the web asked again. The warning shown when you turn asking off now says what that leaves open.
+- The desktop app keeps the "when to ask" choice for the chats you open afterwards, and for the terminal.
+- An allowed command no longer lets PowerShell brackets or braces carry a second command along.
+- In the desktop app the agent's browser is the Browser panel. You watch it open pages, click and type, you can use
+  the page yourself, and **Take over** makes the agent wait until you hand the page back, for instance after you have
+  signed in somewhere. The agent's pages keep their own sign-ins, apart from the pages you open yourself. In the
+  terminal the browser is as before: the Chrome or Edge on your computer, without a window.
+- A screenshot the agent takes shows as a picture in the conversation, and opens larger when you click it. So does
+  any other picture a step returns.
+- In the desktop app the agent knows it is in the app and not in a terminal.
+- The browser finds a field by the words of its label.
+
 ## 0.7.0
 
 - `keyser update` replaces the program with the newest release, checked against the release's checksums. `keyser update --check` only says whether there is one.

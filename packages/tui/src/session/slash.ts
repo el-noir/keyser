@@ -391,7 +391,8 @@ async function permissions(ctx: CommandContext): Promise<void> {
 export async function confirmUnprotected(pick: CommandContext["pick"]): Promise<boolean> {
   const warning = new Panel(yellow(bold("Commands will run unprotected")), yellow, () => [
     "This system has no sandbox. With asking turned off, a command the agent runs can",
-    "change or delete anything your account can, and can use the network.",
+    "change or delete anything your account can, and can use the network. That",
+    "includes a command that a web page it read talks it into.",
     "",
     dim("File edits can still be undone with /undo. What commands change cannot."),
   ]);
