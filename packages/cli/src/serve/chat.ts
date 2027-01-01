@@ -12,7 +12,7 @@ import { UsageError } from "../io/usage.ts";
 import { titleOf } from "../session/store.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
 import { plainly } from "./damaged.ts";
-import { earlier, keepEarlier, keepWriting, shareEarlier, takeWriting } from "./beside.ts";
+import { earlier, keepEarlier, keepWriting, shareEarlier, leftWriting } from "./beside.ts";
 import { fewerPictures } from "@agent-harness/protocol/hub.ts";
 import { appPage } from "./page.ts";
 import { finish, stepFor, transcript } from "./transcript.ts";
@@ -418,7 +418,7 @@ function start(session: Session, version: string): Promise<number> {
   });
   if (session.resumed) {
     // An answer that was cut off in the middle joins the conversation as one that was stopped does: as far as it came.
-    const left = takeWriting(session.cwd, session.resumed.id, session.agent.messages.length);
+    const left = leftWriting(session.cwd, session.resumed.id, session.agent.messages.length);
     if (left && session.agent.messages.at(-1)?.role !== "assistant") session.agent.messages.push({ role: "assistant", text: left, toolCalls: [] });
   }
   wire.emit({ type: "ready", state: state(), items: session.resumed ? everything(session.resumed.id, session.resumed.said, session.resumed.title) : [] });

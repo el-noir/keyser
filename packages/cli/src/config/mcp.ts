@@ -2,8 +2,9 @@
 // .keyser/mcp.json, but starting a server means running a program, so a project's list is used only after the user
 // has looked at it and said yes with `keyser mcp trust`, and again whenever the file changes.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { writeWhole } from "@agent-harness/core/write.ts";
 import { projectRoot } from "@agent-harness/core/loop/prompt.ts";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
 import type { McpServer } from "@agent-harness/mcp/client.ts";
@@ -53,7 +54,7 @@ export function writeMcpFile(path: string, servers: Record<string, McpServer>): 
   } catch {
     // A new file, or one that could not be read: start clean.
   }
-  writeFileSync(path, JSON.stringify({ ...data, mcpServers: servers }, null, 2) + "\n");
+  writeWhole(path, JSON.stringify({ ...data, mcpServers: servers }, null, 2) + "\n");
 }
 
 const digest = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -73,7 +74,7 @@ export function isTrusted(path: string, env: Env = process.env): boolean {
 export function trust(path: string, env: Env = process.env): void {
   const file = trustFile(env);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(file, JSON.stringify({ ...trusted(env), [resolve(path)]: digest(path) }, null, 2) + "\n");
+  writeWhole(file, JSON.stringify({ ...trusted(env), [resolve(path)]: digest(path) }, null, 2) + "\n");
 }
 
 export interface McpConfig {
@@ -143,5 +144,5 @@ export function trustLsp(cwd: string, env: Env = process.env): void {
     // No list yet.
   }
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(file, JSON.stringify([...new Set([...list, resolve(projectRoot(cwd))])].sort(), null, 2) + "\n");
+  writeWhole(file, JSON.stringify([...new Set([...list, resolve(projectRoot(cwd))])].sort(), null, 2) + "\n");
 }

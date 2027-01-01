@@ -2,8 +2,9 @@
 // with its file tools or with a command, can be put back. The record is a git repository of keyser's own, kept outside
 // the project. It never reads the project's git settings, so nothing in the folder can make it run a program.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeWhole } from "@agent-harness/core/write.ts";
 
 export interface Snapshot {
   id: number;
@@ -43,8 +44,8 @@ export class SnapshotStore {
     this.globalConfig = join(dir, "gitconfig");
   }
 
-  /** Opens the store for one session, creating it if needed. Undefined where git is not installed. */
-  static open(dir: string, cwd: string): SnapshotStore | undefined {
+  /** Opens the store for one session, creating it if needed. Undefined where git is not installed. `shared` when another keyser is at work in it right now. */
+  static open(dir: string, cwd: string, shared = false): SnapshotStore | undefined {
     const store = new SnapshotStore(dir, cwd);
     try {
       if (spawnSync("git", ["--version"], { stdio: "ignore", timeout: 10_000, windowsHide: true }).status !== 0) return undefined;
@@ -55,9 +56,9 @@ export class SnapshotStore {
         mkdirSync(join(store.gitDir, "info"), { recursive: true });
         writeFileSync(join(store.gitDir, "info", "exclude"), SKIPPED.join("\n") + "\n");
       }
-      // Git leaves this behind when it is ended in the middle of a record, and then refuses every later one. The store is
-      // this session's alone, so whoever made it is gone.
-      rmSync(join(store.gitDir, "index.lock"), { force: true });
+      // Git leaves this behind when it is ended in the middle of a record, and then refuses every later one. Nobody else
+      // is at work in this store, so whoever made it is gone.
+      if (!shared) rmSync(join(store.gitDir, "index.lock"), { force: true });
       try {
         if (existsSync(store.indexFile)) store.points = JSON.parse(readFileSync(store.indexFile, "utf8")) as Snapshot[];
       } catch {
@@ -110,8 +111,7 @@ export class SnapshotStore {
   }
 
   private save(): void {
-    writeFileSync(`${this.indexFile}.tmp`, JSON.stringify(this.points));
-    renameSync(`${this.indexFile}.tmp`, this.indexFile);
+    writeWhole(this.indexFile, JSON.stringify(this.points));
   }
 
   list(): Snapshot[] {

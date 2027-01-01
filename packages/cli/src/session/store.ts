@@ -3,9 +3,10 @@
 //   <id>.steps     what has happened since, one line a step, while a message is being worked on. One that is left
 //                  over when no keyser is at work on it means the work was cut off
 //   <id>.json.bak  the whole conversation as it was one save earlier, for when the first file is damaged
-import { closeSync, copyFileSync, existsSync, fstatSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fstatSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, uptime } from "node:os";
 import { join } from "node:path";
+import { moveOver } from "@agent-harness/core/write.ts";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
 import type { Message } from "@agent-harness/core/types.ts";
 
@@ -113,18 +114,6 @@ function put(path: string, text: string, flag: "w" | "wx" | "a"): void {
   }
 }
 
-/** Moves a file over another. On Windows a virus scanner or a backup can hold the target for a moment, so this waits for it. */
-function replace(from: string, to: string): void {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return renameSync(from, to);
-    } catch (e) {
-      if (process.platform !== "win32" || attempt >= 10 || (e as NodeJS.ErrnoException).code === "ENOENT") throw e;
-      Bun.sleepSync(20);
-    }
-  }
-}
-
 /** Whether the program that wrote these steps is still at it. A process number says nothing after a restart or on another computer. */
 function live(start: StepsStart | undefined): boolean {
   if (!start || !(start.pid > 0) || start.pid === process.pid || start.host !== hostname()) return false;
@@ -195,7 +184,7 @@ export function saveSession(session: SavedSession, env: Env = process.env, opts:
     throw e;
   }
   if (fileNow && !seen!.damaged) keepCopy(path);
-  replace(tmp, path);
+  moveOver(tmp, path);
   now.file = stamp(path);
   now.updated = updated;
   known.set(path, now);

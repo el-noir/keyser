@@ -23,7 +23,7 @@ const KEPT = 1_000_000;
 const open = new Map<string, Open>();
 /** Unsaved text for files that are not open yet: one that was renamed, by its new path, or one from before a crash. */
 const carried = new Map<string, Edit>();
-/** Called after each edit. */
+/** Called after each edit, and when edits were saved. */
 export const edited = new Set<() => void>();
 
 /**
@@ -34,10 +34,13 @@ export function unsavedText(closing: boolean): Record<string, Edit> {
   const all = new Map(carried);
   if (!closing) for (const [path, o] of open) if (isUnsaved(o)) all.set(path, { text: o.model.getValue(), stamp: o.stamp });
   let left = KEPT;
-  return Object.fromEntries([...all].filter(([, { text }]) => (left -= text.length) >= 0));
+  // One that is too long is left out by itself, and not all that come after it.
+  return Object.fromEntries([...all].filter(([, { text }]) => text.length <= left && ((left -= text.length), true)));
 }
 
+/** A project is opened. What was typed in another one has no place in it, also where a file has the same name. */
 export function bringBack(edits: Record<string, Edit>) {
+  for (const path of [...open.keys()]) closeText(path);
   carried.clear();
   for (const [path, edit] of Object.entries(edits)) if (typeof edit?.text === "string") carried.set(path, edit);
 }
@@ -45,7 +48,11 @@ export function bringBack(edits: Record<string, Edit>) {
 /** A file is about to be shown under a new name. Edits that were not saved go with it. */
 export function carryText(from: string, to: string) {
   const o = open.get(from);
+  // One from before a crash may not have been shown yet.
+  const kept = carried.get(from);
+  carried.delete(from);
   if (o && isUnsaved(o)) carried.set(to, { text: o.model.getValue() });
+  else if (!o && kept) carried.set(to, kept);
   useFiles.getState().setUnsaved(from, false);
 }
 
@@ -88,6 +95,7 @@ export async function saveFile(path: string, anyway = false): Promise<boolean> {
     o.saved = version;
     useFiles.getState().setUnsaved(path, isUnsaved(o));
     useFiles.getState().refresh();
+    for (const tell of edited) tell();
     return true;
   } catch (e) {
     say(errorText(e));

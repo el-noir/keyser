@@ -65,10 +65,13 @@ export function restore(root: string, kept: unknown, running: { session: string;
   chats.select((opened[saved.active!] ?? opened[0]!).key);
 }
 
+/** Writes it down now. `closing` when the person was asked about what is not saved, and let it go. */
+export let saveLayout: (closing?: boolean) => void = () => {};
+
 export function watchLayout() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last = "";
-  const save = (closing = false) => {
+  const save = (saveLayout = (closing = false) => {
     const { project, dock } = useApp.getState();
     if (!project) return;
     const { chats, order, active } = useChats.getState();
@@ -84,7 +87,7 @@ export function watchLayout() {
     if (now === last) return;
     last = now;
     void window.keyser.call("saveLayout", { root: project.root, layout }).catch(() => {});
-  };
+  });
   // Not put off again by every change, as it would never happen in the middle of work.
   const later = () => {
     timer ??= setTimeout(() => {

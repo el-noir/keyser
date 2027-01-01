@@ -20,6 +20,8 @@ interface Chat {
   at: string;
   /** Settles once the hub knows it, which takes a moment after a hub was lost. */
   there: Promise<unknown>;
+  /** The window let go of it, and what the hub is to be told about that once it knows the conversation. */
+  gone?: "close" | "detach";
 }
 
 /** A hub does next to nothing itself, so one that says nothing for this long hangs. */
@@ -86,6 +88,8 @@ function lost(why: string) {
       chat.use({ type: "failed", message: why });
       continue;
     }
+    // The next hub counts from the start again, and may give this name to another conversation.
+    chat.at = "";
     const was = before.find((c) => c.chat === name);
     chat.there = again(name, chat, was, why).catch((e: Error) => {
       if (chats.get(name) !== chat) return;
@@ -106,6 +110,7 @@ async function again(name: string, chat: Chat, was: LiveChat | undefined, why: s
     // One that nothing was said in was never saved, and starts afresh.
     ...(was?.title ? { session: was.session } : {}),
     ...(was && was.since !== null ? { cut: why } : {}),
+    ...(was?.mode ? { mode: was.mode } : {}),
   });
 }
 
@@ -128,6 +133,7 @@ async function join(name: string, chat: Chat, params: HubMethods["open"]["params
   opening++;
   try {
     await ask("open", params, (at) => {
+      if (chat.gone) return void ask(chat.gone, { chat: at }).catch(() => {});
       // Two windows that show one conversation would take its news from each other. The one that asked last has it.
       const other = names.get(at);
       if (other && other !== name) {
@@ -163,16 +169,17 @@ export async function callChat(name: string, method: keyof ChatMethods, params: 
   return ask("call", { chat: chat.at, method, params });
 }
 
-function forget(name: string): Chat | undefined {
+function forget(name: string, gone: Chat["gone"]): Chat | undefined {
   const chat = chats.get(name);
   if (!chat) return undefined;
+  chat.gone = gone;
   chats.delete(name);
   names.delete(chat.at);
   return chat;
 }
 
 export function closeChat(name: string) {
-  const chat = forget(name);
+  const chat = forget(name, "close");
   if (!chat || !engine) return;
   if (chat.at) void ask("close", { chat: chat.at }).catch(() => {});
   // Known here at once, so that nothing asks about work that has just been ended.
@@ -181,7 +188,7 @@ export function closeChat(name: string) {
 
 /** Lets go of a conversation without ending it: whoever opens it next is told all of it from the start. */
 export async function leaveChat(name: string): Promise<void> {
-  const chat = forget(name);
+  const chat = forget(name, "detach");
   if (chat?.at && engine) await ask("detach", { chat: chat.at }).catch(() => {});
 }
 

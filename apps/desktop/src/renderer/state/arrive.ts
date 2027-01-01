@@ -10,6 +10,7 @@ export function together(use: (chat: string, event: ChatEvent) => void, every = 
   let held: [chat: string, event: ChatEvent][] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   const take = () => {
+    clearTimeout(timer);
     timer = undefined;
     if (!held.length) return;
     const now = held;
@@ -23,8 +24,11 @@ export function together(use: (chat: string, event: ChatEvent) => void, every = 
       }
     }
   };
+  // A window out of sight gets its timers late, up to a minute, and draws nothing that holding back could save.
+  const hidden = () => globalThis.document?.hidden === true;
+  globalThis.document?.addEventListener("visibilitychange", () => hidden() && take());
   return (chat: string, event: ChatEvent) => {
     held.push([chat, event]);
-    if (timer === undefined) take();
+    if (timer === undefined || hidden()) take();
   };
 }

@@ -113,9 +113,14 @@ test.skipIf(WINDOWS)("a conversation whose program is killed in the middle of an
   expect(hub.live().find((c) => c.chat === chat)).toMatchObject({ since: null, ended: "cut", title: "make it" });
   expect(hub.of(other)).toHaveLength(before);
   expect(programs()).toContain(otherProgram!);
+  // Looked at and closed again, without a word said, it still has all of it the next time.
+  const { session } = hub.live().find((c) => c.chat === chat)!;
+  await hub.call("close", { chat });
+  const again = await hub.open(session);
+  expect(brief(await hub.shown(again)).slice(0, 3)).toEqual(["user: make it", "write ok", "text: The first half of the answer"]);
   model.will({ say: "The rest." });
-  await hub.say(chat, "carry on");
-  await hub.until("the rest", () => hub.of(chat).some((e) => e.type === "idle"));
+  await hub.say(again, "carry on");
+  await hub.until("the rest", () => hub.of(again).some((e) => e.type === "idle"));
   // The model is told everything too, the half answer included.
   expect(model.asked.at(-1)).toContain("The first half of the answer");
   expect(model.asked.at(-1)).toContain("make it");

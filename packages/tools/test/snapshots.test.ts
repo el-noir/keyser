@@ -85,6 +85,9 @@ test("a session that was killed in the middle of a record goes on recording when
   const first = store.take({ kind: "run", label: "first" })!;
   // What git and a half-finished write leave behind when everything is ended at once.
   writeFileSync(join(dir, "git", "index.lock"), "");
+  // While another keyser is at work in the same conversation, the lock is its own and is left alone.
+  SnapshotStore.open(dir, cwd, true);
+  expect(existsSync(join(dir, "git", "index.lock"))).toBe(true);
   const again = SnapshotStore.open(dir, cwd)!;
   writeFileSync(join(cwd, "a.txt"), "two\n");
   expect(again.take({ kind: "run", label: "second" })).toBeDefined();

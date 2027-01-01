@@ -8,7 +8,7 @@ import { agentPage } from "@/features/browser/agent.ts";
 import { send, useChats } from "./chats.ts";
 import { useFiles } from "./files.ts";
 import { usePanes } from "./panes.ts";
-import { restore, watchLayout } from "./layout.ts";
+import { restore, saveLayout, watchLayout } from "./layout.ts";
 import { easeInto, spread } from "./look.ts";
 import { watchMini } from "./mini.ts";
 
@@ -193,6 +193,8 @@ function show(dark: boolean) {
 }
 
 async function enter(project: ProjectInfo) {
+  // The project that is left: the person was asked about what is not saved there.
+  saveLayout(true);
   const { saved, running } = await window.keyser.call("layout").catch(() => ({ saved: null, running: [] }));
   set({ project, setup: false, settings: false, dock: "files", cutOff: [] });
   useChats.getState().reset();

@@ -146,15 +146,17 @@ test("a program that stops in the middle of the work is started again from what 
   const [a, b] = [screen(), screen()];
   const chat = await a.call<string>("open", { folder });
   await b.call("open", { folder });
-  programs[0]!.say({ type: "ready", state: state("s1", "build it"), items: [] });
+  programs[0]!.say({ type: "ready", state: { ...state("s1", "build it"), mode: "auto-edit" }, items: [] });
   programs[1]!.say({ type: "ready", state: state("s2"), items: [] });
+  // Changed in this chat alone. Another chat may have saved another choice since.
+  programs[0]!.say({ type: "state", state: { ...state("s1", "build it"), mode: "ask" } });
   programs[0]!.say({ type: "item", item: { kind: "user", text: "build it" } });
   programs[0]!.say({ type: "working", since: 7 });
   programs[0]!.say({ type: "ask", ask: { id: 1, kind: "command", title: "Run this command?", body: "x", plain: [], why: "", canStopAsking: false, options: [] } });
   const others = b.chat().length;
   programs[0]!.dies("The Keyser engine stopped.");
   expect(programs).toHaveLength(3);
-  expect(programs[2]!.args).toEqual(["--cwd", folder, "--session", "s1"]);
+  expect(programs[2]!.args).toEqual(["--cwd", folder, "--session", "s1", "--approvals", "ask"]);
   programs[2]!.say({ type: "ready", state: state("s1", "build it"), items: [{ kind: "user", text: "build it" }] });
   expect(a.chat().slice(-2)).toEqual([
     { type: "ready", state: state("s1", "build it"), items: [{ kind: "user", text: "build it" }] },
@@ -179,10 +181,12 @@ test("a chat nothing was said in starts fresh when its program stops, without a 
   const a = screen();
   await a.call("open", { folder });
   programs[0]!.say({ type: "ready", state: state("s1"), items: [] });
+  // A note, as after choosing another model, is nothing said, and nothing is saved for it.
+  programs[0]!.say({ type: "item", item: { kind: "note", tone: "quiet", text: "Now using another model." } });
   programs[0]!.dies("The Keyser engine stopped.");
   expect(programs[1]!.args).toEqual(["--cwd", folder]);
   programs[1]!.say({ type: "ready", state: state("s2"), items: [] });
-  expect(a.chat().map((e) => e.type)).toEqual(["ready", "ready"]);
+  expect(a.chat().map((e) => e.type)).toEqual(["ready", "item", "ready"]);
   // One that never got as far as being ready has a reason that starting it again would not change.
   const b = screen();
   await b.call("open", { folder });

@@ -76,6 +76,7 @@ export class Hub {
       return {
         chat, folder, session: mirror.state?.id ?? session, title: mirror.state?.title ?? "", since: mirror.since, watchers: watchers.size,
         ...(program.pid ? { pid: program.pid } : {}),
+        ...(mirror.state ? { mode: mirror.state.mode } : {}),
         ...(mirror.ended !== null ? { ended: mirror.ended } : {}),
         ...(ask ? { ask: { kind: ask.kind, title: ask.title, body: ask.body.split("\n")[0]!.slice(0, 200) } } : {}),
       };
@@ -96,7 +97,7 @@ export class Hub {
     for (const send of this.#screens) send({ event });
   }
 
-  async #open(folder: string, session: string | undefined, browserPanel: boolean, cut: string): Promise<Running> {
+  async #open(folder: string, session: string | undefined, browserPanel: boolean, cut: string, mode?: string): Promise<Running> {
     if (typeof folder !== "string" || !existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`The folder ${folder} is not there.`);
     if (session !== undefined && !/^[\w.-]+$/.test(session)) throw new Error("That conversation has a name that cannot be opened.");
     // Closed a moment ago, it may still be saving. Opened before that is done, it would come back without its end.
@@ -106,13 +107,14 @@ export class Hub {
     if (there) return there;
     const chat = `chat-${++this.#count}`;
     const running: Omit<Running, "program"> = { chat, folder, session: session ?? "", browserPanel, mirror: emptyMirror(), watchers: new Set(), again: 0, cut, silent: false };
-    const whole = Object.assign(running, { program: this.#launch(running as Running, session) });
+    const whole = Object.assign(running, { program: this.#launch(running as Running, session, mode) });
     this.#chats.set(chat, whole);
     return whole;
   }
 
-  #launch(running: Running, session: string | undefined): Program {
-    return this.start(["--cwd", running.folder, ...(session ? ["--session", session] : []), ...(running.browserPanel ? ["--browser-panel"] : [])], running.folder, {
+  /** `mode` is when it asks. A conversation that is started again keeps the one it had: the saved one may be another chat's by now. */
+  #launch(running: Running, session: string | undefined, mode?: string): Program {
+    return this.start(["--cwd", running.folder, ...(session ? ["--session", session] : []), ...(mode ? ["--approvals", mode] : []), ...(running.browserPanel ? ["--browser-panel"] : [])], running.folder, {
       event: (event) => this.#heard(running, event),
       stopped: (why) => this.#stopped(running, why),
       quiet: (ms) => this.#quiet(running, ms),
@@ -143,7 +145,7 @@ export class Hub {
     running.again = Date.now();
     if (since !== null) running.cut = why;
     try {
-      running.program = this.#launch(running, items.length ? state.id : undefined);
+      running.program = this.#launch(running, state.title ? state.id : undefined, state.mode);
     } catch (e) {
       this.#heard(running, { type: "failed", message: e instanceof Error ? e.message : String(e) });
     }
@@ -187,8 +189,8 @@ export class Hub {
       for (const event of snapshot(running.mirror)) send({ event: { type: "chat", chat: running.chat, event } });
     };
     const handlers: { [K in keyof HubMethods]: (params: HubMethods[K]["params"]) => Promise<HubMethods[K]["result"]> | HubMethods[K]["result"] } = {
-      open: async ({ folder, session, browserPanel, cut }) => {
-        const running = await this.#open(folder, session, browserPanel === true, String(cut ?? ""));
+      open: async ({ folder, session, browserPanel, cut, mode }) => {
+        const running = await this.#open(folder, session, browserPanel === true, String(cut ?? ""), mode);
         watch(running);
         this.#tell();
         return running.chat;

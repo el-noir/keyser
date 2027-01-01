@@ -61,7 +61,9 @@ export class Project {
     const page = this.#page;
     const chat = await hub.openChat(this.root, session, (chat, event) => this.#heard(chat, event));
     // The window, or the page in it, went away while the conversation was starting.
-    if (this.#closed || page !== this.#page) hub.closeChat(chat);
+    // Work goes on without a page, as it does in begin(): the next page opens the conversation again.
+    if (page !== this.#page && !this.#closed && hub.working().some((c) => c.chat === chat)) await hub.leaveChat(chat);
+    else if (this.#closed || page !== this.#page) hub.closeChat(chat);
     else this.#chats.add(chat);
     return chat;
   }

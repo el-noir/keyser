@@ -4,8 +4,9 @@
 //                  when the program was lost in the middle of it
 //   <id>.earlier   what was said and done before the conversation was summarised to make room. The model has its notes
 //                  of that; the person still wants to read it
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { writeWhole } from "@agent-harness/core/write.ts";
 import type { Item } from "@agent-harness/protocol/messages.ts";
 import { sessionsDir } from "../session/store.ts";
 
@@ -25,19 +26,22 @@ export function keepWriting(cwd: string, id: string, at: number, text: string): 
     const path = file(cwd, id, "writing");
     if (!text.trim()) return rmSync(path, { force: true });
     mkdirSync(sessionsDir(cwd), { recursive: true, mode: 0o700 });
-    writeFileSync(`${path}.tmp`, JSON.stringify({ at, text }), { mode: 0o600 });
-    renameSync(`${path}.tmp`, path);
+    writeWhole(path, JSON.stringify({ at, text }), 0o600);
   });
 }
 
-/** The unfinished answer that was left behind after `at` messages, if there is one. It is taken, and not found again. */
-export function takeWriting(cwd: string, id: string, at: number): string | undefined {
+/**
+ * The unfinished answer that was left behind after `at` messages, if there is one. It stays there until the conversation
+ * is saved with it, or with what came after it: someone may only look, and close the conversation again.
+ */
+export function leftWriting(cwd: string, id: string, at: number): string | undefined {
   return quietly(() => {
     const path = file(cwd, id, "writing");
     if (!existsSync(path)) return undefined;
     const left = JSON.parse(readFileSync(path, "utf8")) as { at?: number; text?: string };
+    if (left.at === at && typeof left.text === "string" && left.text.trim()) return left.text.trimEnd();
     rmSync(path, { force: true });
-    return left.at === at && typeof left.text === "string" && left.text.trim() ? left.text.trimEnd() : undefined;
+    return undefined;
   });
 }
 

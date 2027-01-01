@@ -1,7 +1,7 @@
 // What a screen and `keyser serve hub` say to each other. The hub keeps conversations running whether or not anything is
 // looking at them, and any number of screens may watch and steer the same one: the desktop app's window, and later a
 // phone. A screen that arrives in the middle of the work is first told everything so far, and then what happens next.
-import { withDelta, type AskView, type ChatEvent, type ChatMethods, type ChatState, type Item } from "./messages.ts";
+import { withDelta, type AskMode, type AskView, type ChatEvent, type ChatMethods, type ChatState, type Item } from "./messages.ts";
 import type { PhoneAction, PhoneState } from "./phone.ts";
 
 /** One conversation the hub is running. */
@@ -23,11 +23,13 @@ export interface LiveChat {
   watchers: number;
   /** Its program, so that an app whose hub was lost can wait until that has saved. Phones are not told. */
   pid?: number;
+  /** When it asks before acting, once the program has said it. */
+  mode?: AskMode;
 }
 
 export interface HubMethods {
   /** Starts a conversation in a folder, or joins the one already running for that saved conversation. The caller watches it from here on. */
-  open: { params: { folder: string; session?: string; /** The screen has a browser panel the agent may work in. Only the desktop app says so. */ browserPanel?: boolean; /** The conversation was at work when the hub before this one was lost: why, in words. It is opened from where it was saved and says so. */ cut?: string }; result: string };
+  open: { params: { folder: string; session?: string; /** The screen has a browser panel the agent may work in. Only the desktop app says so. */ browserPanel?: boolean; /** The conversation was at work when the hub before this one was lost: why, in words. It is opened from where it was saved and says so. */ cut?: string; /** When it asks before acting. Without it, as the saved setting has it. */ mode?: AskMode }; result: string };
   /** Watches a conversation that is running: a `ready` event with everything so far, then what follows. */
   attach: { params: { chat: string }; result: null };
   /** Stops watching. The conversation runs on. */
