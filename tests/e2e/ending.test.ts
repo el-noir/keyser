@@ -208,3 +208,18 @@ test.skipIf(NO_TERMINAL)("a folder deleted while keyser works in it ends nothing
     expect(lost.shown()).toContain("The folder you are in was deleted or moved.");
   }
 }, 60_000);
+
+test.skipIf(NO_TERMINAL)("a list to choose from that is ended from outside gives the terminal its cursor back", async () => {
+  const d = sit();
+  for (const [signal, code] of [["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+    const t = inTerminal(d.argv(["model"]), { cwd: d.project, env: d.env() });
+    expect(await t.sees("to move")).toBe(true);
+    expect(t.raw()).toContain("\x1b[?25l");
+    t.proc.kill(signal);
+    expect(await t.ends()).toBe(code);
+    await Bun.sleep(100);
+    expect(t.raw().lastIndexOf("\x1b[?25h")).toBeGreaterThan(t.raw().lastIndexOf("\x1b[?25l"));
+    // Pasted text is no longer wrapped in codes either.
+    expect(t.raw().lastIndexOf("\x1b[?2004l")).toBeGreaterThan(t.raw().lastIndexOf("\x1b[?2004h"));
+  }
+}, 60_000);

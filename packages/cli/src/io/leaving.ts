@@ -3,6 +3,7 @@
 // to carry on.
 import { mkdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { release } from "node:os";
+import { isatty } from "node:tty";
 import { join } from "node:path";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
 import pkg from "../../package.json" with { type: "json" };
@@ -93,7 +94,7 @@ function outlivesTerminal(): boolean {
   } catch {
     // Only Linux has this file. Elsewhere a program that no longer has the terminal for anything was sent away from it.
   }
-  return ![process.stdin, process.stdout, process.stderr].some((s) => s.isTTY);
+  return ![0, 1, 2].some(isatty);
 }
 
 /** For the whole program, from its first moment: a fault ends it in good order, and so does losing whoever was listening. */
@@ -102,6 +103,12 @@ export function watchForFaults(): void {
   process.on("unhandledRejection", crashed);
   // The window was closed, or the program this one was writing to has ended. Without work to stop there is nothing to do.
   for (const stream of [process.stdout, process.stderr]) stream.on("error", () => stopWork && void leave(129));
+  // A list to choose from, or a key being typed: killed by the signal itself, it would leave the terminal without a
+  // cursor. Ending of its own accord puts that back. Whoever has more to do on a signal says so, and then this is not it.
+  if (!isatty(0)) return;
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+    if (signal !== "SIGHUP" || !outlivesTerminal()) process.on(signal, () => process.listenerCount(signal) === 1 && process.exit(code));
+  }
 }
 
 /** For a session: the signals that end a program. `stop` stops the work that is going on. A second signal does not wait. */
