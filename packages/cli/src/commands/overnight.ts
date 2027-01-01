@@ -342,7 +342,7 @@ export async function overnight(args: string[]): Promise<number> {
     mkdirSync(traceDir, { recursive: true });
     const promptFile = join(dir, String(task.n), "task.txt");
     writeFileSync(promptFile, task.text);
-    const command = [...selfCommand(), "run", "--unattended", "--prompt-file", promptFile, "--cwd", cwd, "--trace-dir", traceDir, ...(budget !== undefined ? ["--budget", String(budget)] : []), ...options.pass];
+    const command = [...selfCommand(), "run", "--unattended", "--no-save", "--prompt-file", promptFile, "--cwd", cwd, "--trace-dir", traceDir, ...(budget !== undefined ? ["--budget", String(budget)] : []), ...options.pass];
     return new Promise((done) => {
       child = spawn(command[0]!, command.slice(1), { stdio: ["ignore", "ignore", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
       task.pid = child.pid;

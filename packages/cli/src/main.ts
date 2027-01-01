@@ -171,7 +171,8 @@ else if (import.meta.main) {
       let message = e instanceof Error ? e.message : String(e);
       // The argument parser's own wording goes on about positional arguments; say which flag, and the one it resembles.
       const unknown = (e as { code?: string })?.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'(-[^']*)'/.exec(message)?.[1]?.split("=")[0] : undefined;
-      if (unknown) message = `There is no option ${unknown}.${nearFlag(unknown) ? ` Did you mean ${nearFlag(unknown)}?` : ""}`;
+      const near = unknown && nearFlag(unknown);
+      if (unknown) message = near === unknown ? `${unknown} does not work with this command.` : `There is no option ${unknown}.${near ? ` Did you mean ${near}?` : ""}`;
       process.stderr.write(`keyser: ${message}\n`);
       if (e instanceof UsageError || String((e as { code?: unknown })?.code ?? "").startsWith("ERR_PARSE_ARGS")) process.stderr.write("\nRun `keyser --help` for the commands and flags.\n");
       process.exit(2);
