@@ -19,7 +19,7 @@
     --chat: #fff; --bar: #f3f3f6; --raised: #ededf0; --sunk: #f6f6f8; --hover: #0000000a; --pressed: #00000014;
     --line: #dedee4; --line-strong: #b6b6c0;
     --text: #1c1c1b; --text-2: #4e4e4c; --text-3: #6d6d68;
-    --accent: #d96a00; --accent-2: #f0a020; --accent-ink: #fff;
+    --accent: #d96a00; --accent-2: #f0a020; --accent-ink: #1d1203;
     --changed: #8a5a00; --added: #1f8a43; --removed: #b3362e; --link: #2f74d0;
     --added-line: #dff3e1; --removed-line: #fbe4e2; --needs-line: #8a5a0014;
     color-scheme: light;
