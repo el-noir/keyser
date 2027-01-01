@@ -177,8 +177,15 @@ test("work cut off by a computer that goes off is offered again", async ({ desk 
   // Everything goes at once, as it does when the power is cut: on Windows that means the app's helper programs too,
   // which otherwise live a moment longer and make the next start think Keyser is still open.
   const gone = new Promise((resolve) => first.app.process().once("exit", resolve));
-  if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(first.app.process().pid), "/T", "/F"], { stdio: "ignore" });
-  else first.app.process().kill("SIGKILL");
+  // taskkill reports a failure when one of the helpers has ended by the time it gets to it. The app itself going is what counts,
+  // and that is waited for below.
+  if (process.platform === "win32") {
+    try {
+      execFileSync("taskkill", ["/pid", String(first.app.process().pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {
+      first.app.process().kill();
+    }
+  } else first.app.process().kill("SIGKILL");
   await gone;
 
   desk.model.will({ say: "Picked up where I was and finished." });
