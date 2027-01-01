@@ -60,7 +60,7 @@ export class Engine<E = ChatEvent> {
       if (!this.#closing && !this.#told) onEvent({ type: "failed", message: why } as E);
     };
     this.#child.on("error", (e) => ended((e as NodeJS.ErrnoException).code === "ENOENT" ? `The Keyser engine could not be started: ${existsSync(folder) ? `${command} was not found` : `the folder ${folder} is gone`}.` : `The Keyser engine could not be started: ${e.message}`));
-    const gone = (code: number | null) => ended(this.#hung || `The Keyser engine stopped${code ? ` (code ${code})` : ""}.${this.#log.trim() ? ` It said: ${this.#log.trim().split("\n").slice(-3).join(" ")}` : ""}`);
+    const gone = (code: number | null) => ended(this.#hung || `The Keyser engine stopped${code ? ` (code ${code})` : ""}.${code && this.#log.trim() ? ` It said: ${this.#log.trim().split("\n").slice(-3).join(" ")}` : ""}`);
     this.#child.on("close", gone);
     // Something it started can outlive it and hold its output open, and then the end above never comes.
     this.#child.on("exit", (code) => setTimeout(() => gone(code), 1000));

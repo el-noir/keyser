@@ -12,6 +12,7 @@
 - After a summary of a long conversation your last request is still there word for word, with what you typed while the
   agent worked, and so is what was remembered. A second summary keeps the notes of the first.
 - An exported conversation shows what you typed, without the project's instructions in front.
+- What you typed while the agent worked is kept when you then stop it and close the conversation.
 - `keyser overnight` goes on when you close the terminal, on Linux and macOS. `keyser overnight stop` stops it.
   Neither takes another program, or the run of another folder, for its own any more.
 - `keyser -p` and `keyser run` save their conversation, so one that was cut off can be carried on with: `keyser -c`, or

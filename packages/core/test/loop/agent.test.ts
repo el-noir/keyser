@@ -258,6 +258,13 @@ test("a note queued before the next message reaches the model ahead of it", asyn
   expect(provider.requests[0]!.messages.map((m) => (m.role === "user" ? m.text : m.role))).toEqual(["also keep the old name", "now rename the function"]);
 });
 
+test("what was typed before the work was stopped is part of the conversation, so closing it loses nothing", async () => {
+  const stop = new AbortController();
+  const t = make([{ text: "never heard" }], { hook: () => { t.agent.steer("and the tests too"); stop.abort(); } });
+  expect((await t.agent.run("fix it", stop.signal)).status).toBe("aborted");
+  expect(t.agent.messages.map((m) => m.role === "user" && m.text)).toEqual(["fix it", "and the tests too"]);
+});
+
 test("onStep reports each message and each step that can change something, and rewindTo returns to a message", async () => {
   const cwd = tmp();
   const p = profile();

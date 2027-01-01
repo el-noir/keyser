@@ -285,6 +285,8 @@ export class Agent {
 
     const end = (status: RunStatus, error?: string): RunResult => {
       this.closeOpenCalls(status === "aborted" ? "Not run: the work was interrupted before this call." : "This call did not finish: the run stopped.");
+      // What was typed and not delivered yet is part of the conversation too, and is saved with it.
+      this.drainSteering();
       const summary = this.summary(status, startedAt, error);
       this.activeMs = summary.duration_ms;
       const unverified = status === "done" ? opts.gate?.open() : undefined;
@@ -445,6 +447,8 @@ export class Agent {
               trace.event("user", { text: verdict.message, gate: true });
               continue;
             }
+            // Something may have been typed while the check ran.
+            if (this.steering.length) continue;
           }
           return end("done");
         }
