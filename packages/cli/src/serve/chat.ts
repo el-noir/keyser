@@ -134,6 +134,14 @@ function start(session: Session, version: string): Promise<number> {
     doing = text;
     emit({ type: "activity", text });
   };
+  session.ui.onRetry = (retry) => {
+    // The unfinished answer goes, and the line says why and when the next one is due.
+    const held = Math.min(pending.length, retry.takeBack);
+    pending = pending.slice(0, pending.length - held);
+    if (retry.takeBack > held) emit({ type: "delta", text: "", back: retry.takeBack - held });
+    doing = retry.line;
+    emit({ type: "activity", text: retry.line });
+  };
   session.ui.onToolCall = (name, input) => {
     doing = "";
     const step = stepFor(++count, name, input);

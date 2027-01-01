@@ -1,5 +1,5 @@
 // Turns what the engine reports into what the chat shows. No React and no Electron here, so it is easy to test.
-import type { AskView, ChatEvent, ChatState, Item, ReceiptView, Step } from "@protocol/messages.ts";
+import { withDelta, type AskView, type ChatEvent, type ChatState, type Item, type ReceiptView, type Step } from "@protocol/messages.ts";
 
 export type Block =
   | { kind: "text"; text: string }
@@ -44,10 +44,11 @@ function onTurn(turns: Turn[], change: (turn: Turn) => Turn): Turn[] {
 
 const addBlock = (turns: Turn[], block: Block) => onTurn(turns, (t) => ({ ...t, blocks: [...t.blocks, block] }));
 
-function addText(turns: Turn[], text: string): Turn[] {
+function addText(turns: Turn[], delta: { text: string; back?: number }): Turn[] {
   const end = last(last(turns)?.blocks ?? []);
-  if (end?.kind !== "text") return addBlock(turns, { kind: "text", text });
-  return onTurn(turns, (t) => ({ ...t, blocks: [...t.blocks.slice(0, -1), { kind: "text", text: end.text + text }] }));
+  const text = withDelta(end?.kind === "text" ? end.text : "", delta);
+  // Nothing is left of an answer that was lost before its first new word.
+  return onTurn(turns, (t) => ({ ...t, blocks: [...(end?.kind === "text" ? t.blocks.slice(0, -1) : t.blocks), ...(text ? [{ kind: "text" as const, text }] : [])] }));
 }
 
 function addItem(turns: Turn[], item: Item, working: boolean, now?: number): Turn[] {
@@ -81,7 +82,7 @@ export function apply(talk: Talk, event: ChatEvent, now = Date.now()): Talk {
     case "item":
       return { ...talk, turns: addItem(talk.turns, event.item, talk.since !== null, now), activity: "" };
     case "delta":
-      return { ...talk, turns: addText(talk.turns, event.text), activity: "" };
+      return { ...talk, turns: addText(talk.turns, event), activity: "" };
     case "step":
       return { ...talk, turns: updateStep(talk.turns, event.step, now) };
     case "plan":

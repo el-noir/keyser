@@ -1,7 +1,7 @@
 // What a screen and `keyser serve hub` say to each other. The hub keeps conversations running whether or not anything is
 // looking at them, and any number of screens may watch and steer the same one: the desktop app's window, and later a
 // phone. A screen that arrives in the middle of the work is first told everything so far, and then what happens next.
-import type { AskView, ChatEvent, ChatMethods, ChatState, Item } from "./messages.ts";
+import { withDelta, type AskView, type ChatEvent, type ChatMethods, type ChatState, type Item } from "./messages.ts";
 import type { PhoneAction, PhoneState } from "./phone.ts";
 
 /** One conversation the hub is running. */
@@ -79,8 +79,9 @@ export function fold(m: Mirror, event: ChatEvent): Mirror {
     }
     case "delta": {
       const end = m.items[m.items.length - 1];
-      if (end?.kind === "text") return { ...m, items: [...m.items.slice(0, -1), { kind: "text", text: end.text + event.text }], writing: true };
-      return { ...m, items: [...m.items, { kind: "text", text: event.text }], writing: true };
+      const before = end?.kind === "text" ? m.items.slice(0, -1) : m.items;
+      const text = withDelta(end?.kind === "text" ? end.text : "", event);
+      return { ...m, items: text ? [...before, { kind: "text", text }] : before, writing: text !== "" };
     }
     case "step": {
       const at = m.items.findLastIndex((i) => i.kind === "step" && i.step.n === event.step.n);

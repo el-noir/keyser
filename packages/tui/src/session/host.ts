@@ -38,6 +38,7 @@ export interface HostSession {
     approve?: (call: ToolCall) => Promise<true | string>;
     onGate?: (verdict: GateVerdict | "checking") => void;
     onCompact?: (result: import("@agent-harness/core/loop/agent.ts").CompactResult | "working") => void;
+    onRetry?: (retry: import("@agent-harness/core/loop/ask.ts").Retry) => void;
     onNotice?: (text: string) => void;
     ask?: (question: string, options: string[]) => Promise<string | undefined>;
   };

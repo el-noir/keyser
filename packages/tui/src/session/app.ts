@@ -70,6 +70,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   let fresh = !host.resumedTitle;
   let turn: AbortController | undefined;
   let block: { view: Markdown; text: string } | undefined;
+  /** The line that says an answer was lost and is asked for again. One line, however often that happens. */
+  let lost: { view: Text; why: string } | undefined;
   let cards: ToolCard[] = [];
   let transcript: Component[] = [];
   let tail: Component[] = [];
@@ -172,8 +174,31 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       show();
     });
 
+  /** Takes something that was shown off the screen again. */
+  const remove = (c: Component) => {
+    tui.removeChild(c);
+    transcript = transcript.filter((t) => t !== c);
+  };
   // What the agent shows and asks goes through these.
+  session.ui.onRetry = (retry) => {
+    if (block && retry.takeBack) {
+      block.text = block.text.slice(0, -retry.takeBack);
+      if (!block.text.trim()) remove(block.view);
+      endBlock();
+    }
+    if (lost) remove(lost.view);
+    lost = { view: new Text(dim(`↻ ${retry.line}`), 1, 1), why: retry.why };
+    insert(lost.view);
+    working("Waiting to try again");
+  };
+  /** Once it is known what became of a lost answer, its line no longer says what is about to happen. */
+  const settled = (how = "") => {
+    lost?.view.setText(dim(`↻ ${lost.why}${how}`));
+    lost = undefined;
+  };
+  const carriedOn = () => settled(" Asked again, and carried on.");
   session.ui.onText = (delta) => {
+    carriedOn();
     if (!block) {
       block = { view: new Markdown("", 1, 1, markdownTheme), text: "" };
       insert(block.view);
@@ -184,6 +209,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     tui.requestRender();
   };
   session.ui.onToolCall = (name, input) => {
+    carriedOn();
     endBlock();
     const card = new ToolCard(name, input);
     steps++;
@@ -383,6 +409,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     animate(1000);
     busy = false;
     turn = undefined;
+    settled();
     loader.stop();
     clearInterval(ticker);
     terminal.setProgress(false);

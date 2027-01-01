@@ -150,6 +150,9 @@ export interface ReceiptView {
   seconds: number;
 }
 
+/** The text of an answer with one more piece of it. */
+export const withDelta = (text: string, delta: { text: string; back?: number }): string => (delta.back ? text.slice(0, Math.max(0, text.length - delta.back)) : text) + delta.text;
+
 /** What has been said and done, in order. A saved conversation is turned back into these. */
 export type Item =
   | { kind: "user"; text: string; waiting?: boolean }
@@ -198,7 +201,11 @@ export type ChatEvent =
   | { type: "ready"; state: ChatState; items: Item[] }
   | { type: "state"; state: ChatState }
   | { type: "item"; item: Item }
-  | { type: "delta"; text: string }
+  /**
+   * More of the answer being written. `back` characters are taken off the end of what was shown first: the connection
+   * dropped in the middle of the answer, and it is written again from the start.
+   */
+  | { type: "delta"; text: string; back?: number }
   | { type: "step"; step: Step }
   | { type: "plan"; steps: { mark: " " | "~" | "x"; text: string }[] }
   | { type: "activity"; text: string }

@@ -119,9 +119,10 @@ test("the recap of a continued conversation drops the instructions in front of t
 /** A terminal that keeps what was drawn and lets the test press keys. */
 function fakeTerminal() {
   let input: (data: string) => void = () => {};
+  let resized: () => void = () => {};
   const out: string[] = [];
-  const terminal: Terminal = {
-    start: (onInput) => { input = onInput; },
+  const terminal: Terminal & { columns: number } = {
+    start: (onInput, onResize) => { input = onInput; resized = onResize; },
     stop: () => {},
     drainInput: async () => {},
     write: (data) => { out.push(data); },
@@ -131,7 +132,12 @@ function fakeTerminal() {
     moveBy: () => {}, hideCursor: () => {}, showCursor: () => {}, clearLine: () => {}, clearFromCursor: () => {}, clearScreen: () => {},
     setTitle: () => {}, setProgress: () => {}, setProgramStatus: () => {},
   };
-  return { terminal, type: (keys: string) => input(keys), drawn: () => out.join("").replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "") };
+  /** One column more or less, which draws the whole screen afresh. */
+  const resize = () => {
+    terminal.columns = terminal.columns === 100 ? 99 : 100;
+    resized();
+  };
+  return { terminal, resize, type: (keys: string) => input(keys), drawn: () => out.join("").replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "") };
 }
 
 function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
@@ -818,4 +824,55 @@ test("with asking off no command is asked about after web content, and what is a
   expect(questionFor(note, ctx({ always: new Set(["remember"]) }))).toMatchObject({ kind: "note", canStopAsking: false });
   expect(questionFor(command, ctx({ privateUnheld: true, always: new Set(["bash"]), allowed: ["cd", "npm test"] }))).toMatchObject({ canStopAsking: false });
   expect(questionFor(command, ctx({ privateUnheld: true }))?.remember).toBeUndefined();
+});
+
+test("an answer lost on the way leaves the screen, and one line says so until it comes again", async () => {
+  const term = fakeTerminal();
+  const host = fakeHost();
+  const ui = host.session.ui;
+  const lose = (takeBack: number, seconds: number) => ui.onRetry!({ line: `The connection dropped. Trying again in ${seconds} seconds.`, why: "The connection dropped.", attempt: 1, waitMs: 1, takeBack });
+  let go: () => void = () => {};
+  const held = () => new Promise<void>((done) => (go = done));
+  host.session.agent.run = (async () => {
+    ui.onText("The total is wr");
+    await held();
+    lose(15, 4);
+    await held();
+    lose(0, 8);
+    await held();
+    ui.onText("The total is right.");
+    await held();
+    lose(19, 2);
+    return { status: "aborted", text: "", summary: { input_tokens: 1, output_tokens: 1, cost_usd: null } };
+  }) as never;
+  void runTui(host, term.terminal);
+  await settle();
+  // A full redraw shows what is on the screen now, and not what was there before.
+  const screen = async () => {
+    await settle();
+    const before = term.drawn().length;
+    term.resize();
+    await settle();
+    return term.drawn().slice(before);
+  };
+  term.type("fix it");
+  term.type("\r");
+  expect(await screen()).toContain("The total is wr");
+  go();
+  const lost = await screen();
+  expect(lost).not.toContain("The total is wr");
+  expect(lost).toContain("The connection dropped. Trying again in 4 seconds.");
+  go();
+  const again = await screen();
+  expect(again).toContain("Trying again in 8 seconds.");
+  expect(again).not.toContain("Trying again in 4 seconds.");
+  go();
+  const back = await screen();
+  expect(back.split("The total is").length).toBe(2);
+  expect(back).toContain("The connection dropped. Asked again, and carried on.");
+  // Stopped while it waits: nothing claims that another try is on its way.
+  go();
+  const stopped = await screen();
+  expect(stopped).not.toContain("Trying again");
+  expect(stopped).toContain("Interrupted.");
 });
