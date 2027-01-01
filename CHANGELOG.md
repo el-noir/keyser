@@ -13,6 +13,7 @@
 - Files in older kinds of text, and the two-byte files of Windows PowerShell, can be read and changed without damage.
 - Small mistakes in a model's tool calls, such as a line break inside a text or a number in quotes, no longer cost a
   round. Arguments that cannot be read at all no longer end the task on strict servers.
+- A conversation held in private mode is carried on in private mode, also when you forget the flag.
 - A model that answers with nothing is asked up to three more times, and a task that ends that way is never called done.
 - In the desktop app, work goes on by itself when one of the programs behind the window is lost. Work that was cut off
   is offered again in its chat.
