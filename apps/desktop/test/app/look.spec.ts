@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, say, test } from "./support/app.ts";
+import type { ElectronApplication } from "@playwright/test";
 
 test("the work is shown live, the file being changed is marked and opened, and following can be turned off", async ({ desk }) => {
   desk.file("src/cart.ts", "export const total = (price: number) => price;\n");
@@ -52,6 +53,16 @@ test("an empty chat offers things to start with, and the accent and movement can
   await expect(root).toHaveAttribute("data-motion", "off");
 });
 
+/**
+ * The small window, whenever it came. On a screen shared with other programs Keyser's window can go behind one of them
+ * at any moment, and then the small window is there before the test asks for it.
+ */
+async function smallWindow(app: ElectronApplication) {
+  const found = () => app.windows().find((w) => !w.isClosed() && w.url().endsWith("#mini"));
+  await expect.poll(() => !!found()).toBe(true);
+  return found()!;
+}
+
 test("a small window shows the work above other apps, by hand or when Keyser's window goes out of sight", async ({ desk }) => {
   desk.file("src/cart.ts", "export const total = (price: number) => price;\n");
   desk.commit();
@@ -60,9 +71,8 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   const { app, page } = await desk.start();
   const chat = page.getByRole("main", { name: "Chat" });
   await say(page, "add the tax");
-  const opened = app.waitForEvent("window");
   await chat.getByRole("button", { name: "Small window" }).click();
-  const small = await opened;
+  const small = await smallWindow(app);
   const view = small.getByRole("main", { name: "What Keyser is doing now" });
   await expect(view).toBeVisible();
   await expect(view).toContainText("shop");
@@ -80,21 +90,21 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   await page.getByRole("button", { name: "New chat", exact: true }).click();
   await say(page, "make the file");
   await expect(page.getByText(/^Working, /)).toBeVisible();
-  const again = app.waitForEvent("window");
   // A test screen does not say which window is in front, so the person being in the main window is said for it.
   await app.evaluate(({ BrowserWindow }) => {
     const main = BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!;
     main.emit("focus");
     main.hide();
   });
-  const second = await again;
+  const second = await smallWindow(app);
   // The whole command can be read there, so the yes can be given there too, without going back to Keyser.
   await expect(second.getByText("Run this command?")).toBeVisible();
   await expect(second.getByText("echo hi > made.txt")).toBeVisible();
   await second.getByRole("button", { name: "Yes", exact: true }).click();
   await expect.poll(() => existsSync(join(desk.root, "made.txt"))).toBe(true);
   await expect(second.getByText(/^Done/)).toBeVisible();
-  await second.getByRole("button", { name: "Open Keyser" }).click();
+  // The small window goes once Keyser is back in front, which can be before the click has been answered.
+  await second.getByRole("button", { name: "Open Keyser" }).click().catch(() => {});
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!.isVisible())).toBe(true);
   await expect(page.getByText("Made it.")).toBeVisible();
 });

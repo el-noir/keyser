@@ -81,7 +81,7 @@ const handlers: Handlers = {
   // The ones below are asked by the small window, and `from` is then the window it speaks for.
   miniFront: (_, from) => done(miniFront(from)),
   miniClose: (_, from) => done(miniClose(from)),
-  miniAnswer: ({ id, yes }, from) => done(miniAnswer(from, Number(id), yes)),
+  miniAnswer: ({ chat, id, body, yes }, from) => done(miniAnswer(from, { chat: String(chat), id: Number(id), body: String(body) }, yes)),
   chatOpen: ({ session }, from) => project(from).openChat(session),
   chatCall: ({ chat, method, params }, from) => project(from).callChat(chat, method, params),
   chatClose: ({ chat }, from) => done(project(from).closeChat(chat)),

@@ -17,6 +17,9 @@ function Clock({ since }: { since: number }) {
   return <span className="clock mono">{clock(Math.max(0, Math.round((now - since) / 1000)))}</span>;
 }
 
+/** How long the answers stay unarmed after a question appears, so a click meant for what was there before does not land on them. */
+const ARM = 700;
+
 /**
  * A question that waits. A yes or no can be given here only when it is the kind that can be judged from its words, and
  * all of those words fit in the window. Otherwise the main window is the place to answer.
@@ -24,24 +27,60 @@ function Clock({ since }: { since: number }) {
 function Asking({ state, front }: { state: MiniState; front: () => void }) {
   const text = useRef<HTMLParagraphElement>(null);
   const [fits, setFits] = useState(false);
+  const [armed, setArmed] = useState(false);
   const [sent, setSent] = useState(false);
+  const [failed, setFailed] = useState(false);
   const ask = state.ask;
   useLayoutEffect(() => {
     const box = text.current;
-    setFits(!!box && box.scrollHeight <= box.clientHeight + 1);
+    if (!box) return;
+    // Measured again whenever the text could have wrapped anew: another size, or the letters arriving late.
+    // The words are measured themselves, as they lie: all of them must end inside the box that shows them.
+    const measure = () => {
+      const words = document.createRange();
+      words.selectNodeContents(box);
+      const [inner, outer] = [words.getBoundingClientRect(), box.getBoundingClientRect()];
+      setFits(inner.height > 0 && inner.bottom <= outer.bottom + 0.5 && inner.right <= outer.right + 0.5);
+    };
+    setFits(false);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    void document.fonts.ready.then(measure);
+    return () => watch.disconnect();
+  }, [state.chat, ask?.id, ask?.body, ask?.quick]);
+  useEffect(() => {
+    setArmed(false);
     setSent(false);
-  }, [ask?.id, ask?.body]);
+    setFailed(false);
+    const timer = setTimeout(() => setArmed(true), ARM);
+    return () => clearTimeout(timer);
+  }, [state.chat, ask?.id, ask?.body]);
+  useEffect(() => {
+    if (!sent) return;
+    // An answer that went through takes the question away. One that did not is said, and the way back is offered.
+    const timer = setTimeout(() => {
+      setSent(false);
+      setFailed(true);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [sent]);
   const reply = (yes: boolean) => {
-    if (!ask || sent) return;
+    if (!ask || sent || !armed) return;
     setSent(true);
-    void window.keyser.call("miniAnswer", { id: ask.id, yes }).catch(() => setSent(false));
+    void window.keyser.call("miniAnswer", { chat: state.chat, id: ask.id, body: ask.body, yes }).catch(() => {
+      setSent(false);
+      setFailed(true);
+    });
   };
+  const here = !!ask?.quick && fits && !failed;
   return (
     <>
       <p ref={text} className={`what${ask?.quick ? " mono" : ""}`}>{ask?.quick ? ask.body : state.subject}</p>
       <div className="answers">
-        {ask?.quick && fits && <><button className="answer" disabled={sent} onClick={() => reply(true)}>Yes</button><button className="deny" disabled={sent} onClick={() => reply(false)}>No</button></>}
-        <button className={ask?.quick && fits ? "deny" : "answer"} onClick={front}>{ask?.quick && fits ? "Open Keyser" : "Answer in Keyser"}</button>
+        {here && <><button className="answer" disabled={sent || !armed} onClick={() => reply(true)}>Yes</button><button className="deny" disabled={sent || !armed} onClick={() => reply(false)}>No</button></>}
+        <button className={here ? "deny" : "answer"} onClick={front}>{here ? "Open Keyser" : "Answer in Keyser"}</button>
+        {failed && <span className="dim">That did not go through.</span>}
       </div>
     </>
   );
