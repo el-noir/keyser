@@ -8,7 +8,7 @@ import { isHome } from "./page.ts";
 import { inside } from "./paths.ts";
 import type { Project } from "./project.ts";
 import * as store from "./store.ts";
-import { installUpdate } from "./update.ts";
+import { updateNow, updateWhenIdle } from "./background.ts";
 import { AppWindow, openOutside } from "./window.ts";
 
 type Handlers = { [K in keyof Methods]: (params: Methods[K]["params"], from: AppWindow) => Promise<Methods[K]["result"]> | Methods[K]["result"] };
@@ -31,6 +31,8 @@ const handlers: Handlers = {
     dark: nativeTheme.shouldUseDarkColors,
     project: from.project ? store.describe(from.project.root) : null,
     recent: store.recent(),
+    onClose: store.load().onClose,
+    cutOff: store.load().cutOff,
   }),
   setTheme: ({ theme }) => {
     nativeTheme.themeSource = theme;
@@ -64,7 +66,9 @@ const handlers: Handlers = {
     if (what !== "status") store.save({ command: what === "remove" ? "off" : app.getVersion() });
     return state;
   },
-  installUpdate: ({ version }) => installUpdate(version),
+  installUpdate: ({ version, when }) => (when === "idle" ? updateWhenIdle(version) : updateNow(version)),
+  setOnClose: ({ onClose }) => done(store.save({ onClose: onClose === "keep" || onClose === "stop" ? onClose : "ask" })),
+  settleCutOff: ({ session }) => done(store.save({ cutOff: store.load().cutOff.filter((c) => c.session !== session) })),
   chatOpen: ({ session }, from) => project(from).openChat(session),
   chatCall: ({ chat, method, params }, from) => project(from).callChat(chat, method, params),
   chatClose: ({ chat }, from) => done(project(from).closeChat(chat)),

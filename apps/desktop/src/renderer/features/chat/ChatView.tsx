@@ -1,9 +1,9 @@
 import { ArrowDown, CaretRight, Check, Circle, CircleHalf } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { when } from "@/lib/words.ts";
-import { useApp } from "@/state/app.ts";
+import { settleCutOff, useApp } from "@/state/app.ts";
 import { useFiles } from "@/state/files.ts";
-import { useActiveChat, useChats, type Chat } from "@/state/chats.ts";
+import { send, useActiveChat, useChats, type Chat } from "@/state/chats.ts";
 import type { Talk } from "@/state/transcript.ts";
 import { AskBox } from "./AskBox.tsx";
 import { Composer } from "./Composer.tsx";
@@ -57,6 +57,8 @@ function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
   useEffect(() => useProjectFiles.getState().load(root), [root, tick, talk.since === null]);
 
   const question = talk.asks[0];
+  const session = talk.state?.id ?? chat.session;
+  const cut = useApp((s) => s.cutOff.some((c) => c.session === session)) && talk.status === "ready" && talk.since === null;
   return (
     <main className={`chat${wide ? " wide" : ""}`} aria-label="Chat">
       {talk.status === "failed" ? <Failed chat={chat} /> : chat.early ? <div className="talk"><div><Said text={chat.early} /><div className="turn"><div className="fold working"><span className="spinner" aria-hidden /><span>Starting</span></div></div></div></div> : !talk.turns.length ? <Fresh chat={chat} /> : (
@@ -75,6 +77,16 @@ function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
         <div className="bottom">
           {away && talk.turns.length > 0 && <button className="button jump" onClick={toEnd}><ArrowDown size={13} />To the end</button>}
           {talk.plan.length > 0 && !question && <Plan steps={talk.plan} />}
+          {cut && !question && (
+            <div className="card cut-off" role="status">
+              <div><div>This work was cut off</div><div className="dim">Keyser stopped in the middle of it, as when the computer is shut down. Everything up to then is kept.</div></div>
+              <button className="button main" onClick={() => {
+                settleCutOff(session!);
+                void send(chat, "Carry on from where you stopped.");
+              }}>Carry on</button>
+              <button className="button" onClick={() => settleCutOff(session!)}>Leave it</button>
+            </div>
+          )}
           {question && <AskBox key={question.id} chat={chat} view={question} typedAt={typedAt} waiting={talk.asks.length - 1} />}
           <Composer chat={chat} typedAt={typedAt} />
         </div>

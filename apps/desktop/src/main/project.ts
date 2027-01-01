@@ -1,9 +1,11 @@
-// Everything that runs for one opened folder. Closing the window, or opening another folder in it, ends all of it.
+// Everything that runs for one opened folder. Closing the window for good, or opening another folder in it, ends all
+// of it. A window that is only hidden keeps its project, so the agent can go on working in it.
 import { realpath, stat } from "node:fs/promises";
 import type { Events } from "@shared/api.ts";
-import type { AccountEvent, AccountMethods, ChatMethods } from "@protocol/messages.ts";
+import type { AccountEvent, AccountMethods, ChatEvent, ChatMethods } from "@protocol/messages.ts";
 import { Engine } from "./engine.ts";
 import { Watcher } from "./files.ts";
+import * as hub from "./hub.ts";
 import { Terminals } from "./terminals.ts";
 
 export type Tell = <K extends keyof Events>(event: K, value: Events[K]) => void;
@@ -12,9 +14,8 @@ export class Project {
   readonly terminals: Terminals;
   readonly watcher: Watcher;
   #account: Engine<AccountEvent> | undefined;
-  #chats = new Map<string, Engine>();
-  #working = new Set<string>();
-  #count = 0;
+  #chats = new Set<string>();
+  #closed = false;
 
   static async open(folder: string, tell: Tell): Promise<Project> {
     const root = await realpath(folder).catch(() => undefined);
@@ -27,9 +28,13 @@ export class Project {
     this.watcher = new Watcher(root, (folders) => tell("disk", { folders }));
   }
 
-  /** Chats where the agent is busy right now. */
+  /** Chats of this window where the agent is busy right now. */
   get working(): number {
-    return this.#working.size;
+    return hub.working().filter((c) => this.#chats.has(c.chat)).length;
+  }
+
+  has(chat: string): boolean {
+    return this.#chats.has(chat);
   }
 
   account(method: keyof AccountMethods, params: unknown): Promise<unknown> {
@@ -40,33 +45,40 @@ export class Project {
     return this.#account.call(method, params);
   }
 
-  openChat(session?: string): string {
+  async openChat(session?: string): Promise<string> {
     if (session !== undefined && !/^[\w.-]+$/.test(session)) throw new Error("That conversation has a name that cannot be opened.");
-    const chat = `chat-${++this.#count}`;
-    this.#chats.set(chat, new Engine(["chat", "--cwd", this.root, ...(session ? ["--session", session] : [])], this.root, (event) => {
-      if (event.type === "working") this.#working.add(chat);
-      if (event.type === "idle" || event.type === "failed") this.#working.delete(chat);
-      this.tell("chat", { chat, event });
-    }));
+    const chat = await hub.openChat(this.root, session, (chat, event) => this.#heard(chat, event));
+    // The window went away while the conversation was starting.
+    if (this.#closed) hub.closeChat(chat);
+    else this.#chats.add(chat);
     return chat;
   }
 
+  /** Everything a conversation says passes through here on its way to the window. */
+  #heard(chat: string, event: ChatEvent) {
+    this.tell("chat", { chat, event });
+  }
+
   callChat(chat: string, method: keyof ChatMethods, params: unknown): Promise<unknown> {
-    const engine = this.#chats.get(chat);
-    if (!engine) throw new Error("This conversation is closed.");
-    return engine.call(method, params);
+    if (!this.#chats.has(chat)) throw new Error("This conversation is closed.");
+    return hub.callChat(chat, method, params);
   }
 
   closeChat(chat: string) {
-    this.#chats.get(chat)?.close();
-    this.#chats.delete(chat);
-    this.#working.delete(chat);
+    if (!this.#chats.delete(chat)) return;
+    hub.closeChat(chat);
+  }
+
+  /** Stops the work in this window's chats and resolves once it has stopped. */
+  stopWork() {
+    return hub.stopWork(hub.working().filter((c) => this.#chats.has(c.chat)));
   }
 
   close() {
+    this.#closed = true;
     this.watcher.close();
     this.terminals.closeAll();
     this.#account?.close();
-    for (const chat of [...this.#chats.keys()]) this.closeChat(chat);
+    for (const chat of [...this.#chats]) this.closeChat(chat);
   }
 }
