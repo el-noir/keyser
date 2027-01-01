@@ -187,3 +187,15 @@ export function miniAnswer(w: AppWindow, shown: { chat: string; id: number; body
   if (!state?.ask?.quick || state.chat !== shown.chat || state.ask.id !== shown.id || state.ask.body !== shown.body) throw new Error("That question is no longer open.");
   w.tell("miniAnswer", { chat: state.chat, id: state.ask.id, body: state.ask.body, yes: yes === true });
 }
+
+/**
+ * Passes on words typed in the small window. Only while nothing is running and nothing is asked: words typed while a
+ * question is open would answer it, and that is for the main window, where the whole question can be seen.
+ */
+export function miniSay(w: AppWindow, text: string) {
+  const mine = watched.get(w);
+  const phase = mine?.state && current(mine.state).phase;
+  const words = text.trim();
+  if ((phase !== "idle" && phase !== "done") || !words || words.length > 4000) throw new Error("Keyser cannot take that now.");
+  w.tell("miniSay", { text: words });
+}

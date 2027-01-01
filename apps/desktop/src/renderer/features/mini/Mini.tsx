@@ -1,5 +1,5 @@
 // The small window's whole page: what Keyser is doing, in a space the size of a card, above whatever else is open.
-import { ArrowSquareOut, Check, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, ArrowUp, Check, X } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MiniState } from "@shared/api.ts";
 import { Mark } from "@/components/Mark.tsx";
@@ -86,6 +86,25 @@ function Asking({ state, front }: { state: MiniState; front: () => void }) {
   );
 }
 
+/** With nothing running, the next piece of work can be asked for from here. */
+function Say() {
+  const [text, setText] = useState("");
+  const [failed, setFailed] = useState(false);
+  const go = () => {
+    const words = text.trim();
+    if (!words) return;
+    setFailed(false);
+    void window.keyser.call("miniSay", { text: words }).then(() => setText(""), () => setFailed(true));
+  };
+  return (
+    <form className="say" onSubmit={(e) => { e.preventDefault(); go(); }}>
+      <input aria-label="Ask Keyser" placeholder="Ask Keyser for something…" value={text} maxLength={4000} spellCheck={false} onChange={(e) => setText(e.target.value)} />
+      <button type="submit" aria-label="Send" title="Send" disabled={!text.trim()}><ArrowUp size={14} weight="bold" /></button>
+      {failed && <p className="what dim">That did not go through. Open Keyser to send it.</p>}
+    </form>
+  );
+}
+
 export function Mini() {
   const [state, setState] = useState<MiniState | null>(null);
   useEffect(() => window.keyser.on("mini", ({ state }) => setState(state)), []);
@@ -124,7 +143,7 @@ export function Mini() {
         ) : phase === "working" ? (
           <div className="dots ambient" aria-hidden><i /><i /><i /></div>
         ) : (
-          <p className="what dim">Nothing is running.</p>
+          <Say />
         )}
       </div>
       <footer>
