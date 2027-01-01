@@ -2,6 +2,7 @@
 // looking at them, and any number of screens may watch and steer the same one: the desktop app's window, and later a
 // phone. A screen that arrives in the middle of the work is first told everything so far, and then what happens next.
 import type { AskView, ChatEvent, ChatMethods, ChatState, Item } from "./messages.ts";
+import type { PhoneAction, PhoneState } from "./phone.ts";
 
 /** One conversation the hub is running. */
 export interface LiveChat {
@@ -35,13 +36,17 @@ export interface HubMethods {
   close: { params: { chat: string }; result: null };
   /** Every conversation that is running. */
   live: { params: undefined; result: LiveChat[] };
+  /** Phones as screens: turns them on and off, makes the code a new phone scans, lets a phone in or removes one. Only the desktop app can ask this. */
+  phone: { params: PhoneAction; result: PhoneState };
 }
 
 export type HubEvent =
   /** Something happened in a conversation the screen is watching. */
   | { type: "chat"; chat: string; event: ChatEvent }
   /** The list of running conversations changed: one started or ended, began or finished work, or has a question. */
-  | { type: "live"; chats: LiveChat[] };
+  | { type: "live"; chats: LiveChat[] }
+  /** Something about phones changed: one asks to be let in, connected or left. */
+  | { type: "phone"; state: PhoneState };
 
 /** What a conversation has come to so far, kept so that a screen arriving late can be shown all of it. */
 export interface Mirror {

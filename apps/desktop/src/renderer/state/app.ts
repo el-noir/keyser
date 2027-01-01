@@ -1,6 +1,7 @@
 // What the whole window shares: the open project, the theme, what is showing at the side, and the account.
 import { create } from "zustand";
 import type { AccountMethods, Params, ProviderRow, Result, UpdateState } from "@protocol/messages.ts";
+import type { PhoneAction, PhoneState } from "@protocol/phone.ts";
 import type { Boot, OnClose, ProjectInfo, Theme, Unfinished } from "@shared/api.ts";
 import { errorText } from "@/lib/words.ts";
 import { agentPage } from "@/features/browser/agent.ts";
@@ -46,10 +47,14 @@ interface AppState {
   onClose: OnClose;
   /** Work in this project that was cut off when the app last stopped without warning. */
   cutOff: Unfinished[];
+  /** True while the window about using Keyser from a phone is open. */
+  phone: boolean;
+  /** What is known about phones, once it has been asked. */
+  phones: PhoneState | null;
 }
 
 export const useApp = create<AppState>(() => ({
-  boot: null, project: null, recent: [], dark: true, theme: "system", dock: "files", settings: false, finder: false, account: null, setup: false, onboarding: false, accountTrouble: "", message: "", confirm: null, signInUrl: "", update: null, updating: false, onClose: "ask", cutOff: [],
+  boot: null, project: null, recent: [], dark: true, theme: "system", dock: "files", settings: false, finder: false, account: null, setup: false, onboarding: false, accountTrouble: "", message: "", confirm: null, signInUrl: "", update: null, updating: false, onClose: "ask", cutOff: [], phone: false, phones: null,
 }));
 
 const set = useApp.setState;
@@ -113,6 +118,13 @@ export function installUpdate() {
   // In the middle of work the update can wait for it. Taken at once, the work stops and is offered again afterwards.
   if (Object.values(useChats.getState().chats).some((c) => c.talk.since !== null)) return set({ confirm: { title: `Update Keyser to ${version}?`, detail: `Keyser is still working. The update can wait until the work is done. If you update now, the work stops, and Keyser offers to carry on with it afterwards. ${how}`, buttons: [{ label: "Update when the work is done", act: go("idle") }, { label: "Update now", act: go("now") }, { label: "Not now" }] } });
   set({ confirm: { title: `Update Keyser to ${version}?`, detail: `${how} Chats are saved.`, buttons: [{ label: "Update", act: go("now") }, { label: "Not now" }] } });
+}
+
+/** Asks something about phones as a second screen, and keeps the answer. */
+export async function phone(action: PhoneAction): Promise<PhoneState | undefined> {
+  const phones = await attempt(window.keyser.call("phone", action));
+  if (phones) set({ phones });
+  return phones;
 }
 
 export async function setOnClose(onClose: OnClose) {
@@ -221,6 +233,7 @@ export async function start() {
     useChats.getState().select(found.key);
   });
   window.keyser.on("disk", ({ folders }) => useFiles.getState().changed(folders));
+  window.keyser.on("phone", ({ state }) => set({ phones: state }));
   window.keyser.on("popup", ({ url }) => void usePanes.getState().openBrowser(url));
   window.keyser.on("agentPage", ({ chat, show }) => agentPage(chat, show));
   window.keyser.on("account", ({ event }) => {
