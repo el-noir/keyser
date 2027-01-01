@@ -5,6 +5,7 @@ import { closeSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { commandArgv, commandEnv, type JobStarter } from "@agent-harness/core/tools/bash.ts";
 import { ToolError, type Tool } from "@agent-harness/core/tools/types.ts";
+import { Guard } from "./guard.ts";
 
 const WINDOWS = process.platform === "win32";
 const MAX_JOBS = 8;
@@ -20,6 +21,19 @@ interface Job {
   startedAt: number;
   exit?: { code: number | null; signal: string | null };
   stopped?: boolean;
+  /** Its first program ended and left others running, as `server &` does. */
+  left?: boolean;
+}
+
+/** True when a program of the group that `pid` led is still running. */
+function groupLives(pid: number | undefined): boolean {
+  if (!pid || WINDOWS) return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class JobManager implements JobStarter {
@@ -27,7 +41,7 @@ export class JobManager implements JobStarter {
   private n = 0;
 
   /** `dir` is where the log files go. `cap` is the most characters of output one read returns. */
-  constructor(private dir: string, private cap = 12_000) {}
+  constructor(private dir: string, private cap = 12_000, private guard = new Guard()) {}
 
   start(command: string, opts: Parameters<JobStarter["start"]>[1]): string {
     const running = [...this.jobs.values()].filter((j) => !j.exit);
@@ -45,7 +59,13 @@ export class JobManager implements JobStarter {
       closeSync(out);
     }
     const job: Job = { id, command, child, log, shown: 0, startedAt: Date.now() };
-    child.on("exit", (code, signal) => { job.exit = { code, signal }; });
+    if (child.pid) this.guard.add(child.pid);
+    child.on("exit", (code, signal) => {
+      job.exit = { code, signal };
+      // Programs it left behind are still this job's. They end with it or with the session, and not later.
+      job.left = groupLives(child.pid);
+      if (child.pid && !job.left) this.guard.drop(child.pid);
+    });
     child.on("error", (err) => { job.exit ??= { code: -1, signal: err.message }; });
     this.jobs.set(id, job);
     return `Started in the background as ${id}. It keeps running after this call. Read its output with job (id="${id}", action="output"; add wait_sec to wait for it to print or finish), and stop it with action="stop".`;
@@ -60,7 +80,16 @@ export class JobManager implements JobStarter {
   private status(job: Job): string {
     if (!job.exit) return `running for ${Math.round((Date.now() - job.startedAt) / 1000)}s`;
     if (job.stopped) return "stopped";
-    return job.exit.code === null ? `killed by ${job.exit.signal}` : `exited with code ${job.exit.code}`;
+    return (job.exit.code === null ? `killed by ${job.exit.signal}` : `exited with code ${job.exit.code}`) + (this.leftovers(job) ? ", and left programs running that stop with the job" : "");
+  }
+
+  /** Asked anew each time: once the group is empty its number can go to another program, which is not ours to touch. */
+  private leftovers(job: Job): boolean {
+    if (job.left && !groupLives(job.child.pid)) {
+      job.left = false;
+      this.guard.drop(job.child.pid!);
+    }
+    return Boolean(job.left);
   }
 
   private size(job: Job): number {
@@ -102,11 +131,11 @@ export class JobManager implements JobStarter {
 
   async stop(id: string): Promise<string> {
     const job = this.get(id);
-    if (job.exit) return `${job.id} had already ended (${this.status(job)}).`;
+    if (job.exit && !this.leftovers(job)) return `${job.id} had already ended (${this.status(job)}).`;
     job.stopped = true;
     this.kill(job);
-    for (let i = 0; i < 40 && !job.exit; i++) await new Promise((r) => setTimeout(r, 100));
-    return job.exit ? `Stopped ${job.id}.` : `Asked ${job.id} to stop, but it has not ended yet.`;
+    for (let i = 0; i < 40 && (!job.exit || this.leftovers(job)); i++) await new Promise((r) => setTimeout(r, 100));
+    return job.exit && !job.left ? `Stopped ${job.id}.` : `Asked ${job.id} to stop, but it has not ended yet.`;
   }
 
   list(): string {
@@ -126,7 +155,7 @@ export class JobManager implements JobStarter {
     if (!WINDOWS) {
       setTimeout(() => {
         try {
-          if (!job.exit) process.kill(-pid, "SIGKILL");
+          if (!job.exit || this.leftovers(job)) process.kill(-pid, "SIGKILL");
         } catch {
           // Already gone.
         }
@@ -137,7 +166,7 @@ export class JobManager implements JobStarter {
   /** Stops every job at once, for when the session ends. Nothing started here may outlive it. */
   stopAll(): void {
     for (const job of this.jobs.values()) {
-      if (job.exit) continue;
+      if (job.exit && !this.leftovers(job)) continue;
       job.stopped = true;
       const pid = job.child.pid;
       if (!pid) continue;

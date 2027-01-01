@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { removeDir } from "../../core/test/helpers.ts";
@@ -7,6 +7,7 @@ import { defaultShell } from "@agent-harness/core/sandbox/shell.ts";
 import { shellTool } from "@agent-harness/core/tools/bash.ts";
 import type { ToolContext } from "@agent-harness/core/tools/types.ts";
 import { askTool, parseOptions } from "../src/ask.ts";
+import { Guard } from "../src/guard.ts";
 import { JobManager, jobTool } from "../src/jobs.ts";
 import { parseTodos, todoTool, type TodoItem } from "../src/todo.ts";
 
@@ -67,6 +68,99 @@ test("job explains a wrong id or action, and ending the session stops what is ru
   for (let i = 0; i < 50 && jobs.running; i++) await Bun.sleep(100);
   expect(jobs.running).toBe(0);
 }, 40_000);
+
+const posix = process.platform !== "win32";
+const there = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** Waits for a number to be written to a file, such as a program's own process number. */
+async function numberIn(file: string): Promise<number> {
+  for (let i = 0; i < 100 && !(existsSync(file) && readFileSync(file, "utf8").includes("\n")); i++) await Bun.sleep(50);
+  return Number(readFileSync(file, "utf8"));
+}
+const gone = async (pid: number) => {
+  for (let i = 0; i < 60 && there(pid); i++) await Bun.sleep(50);
+  return !there(pid);
+};
+
+test.skipIf(!posix)("programs a job leaves behind are still the job's: they show, and they stop with it or with the session", async () => {
+  const { bash, job, jobs, ctx } = setup();
+  const leave = (file: string) => bash.run({ command: `sleep 300 & echo $! > ${file}`, background: true }, ctx);
+  await leave("one");
+  const one = await numberIn(join(ctx.cwd, "one"));
+  let out = "";
+  for (let i = 0; i < 20 && !out.includes("exited"); i++) out = await text(job.run({ action: "output", id: "job1", wait_sec: 1 }, ctx));
+  expect(out).toContain("[job1: exited with code 0, and left programs running that stop with the job]");
+  expect(await text(job.run({ action: "stop", id: "job1" }, ctx))).toBe("Stopped job1.");
+  expect(await gone(one)).toBe(true);
+  await leave("two");
+  const two = await numberIn(join(ctx.cwd, "two"));
+  await Bun.sleep(300);
+  expect(there(two)).toBe(true);
+  jobs.stopAll();
+  expect(await gone(two)).toBe(true);
+}, 40_000);
+
+test.skipIf(!posix)("when keyser is killed outright, its background jobs and the command it was running go with it", async () => {
+  const { ctx } = setup();
+  // A program that does what a session does: one job, one command in the middle, one command that is over.
+  const script = join(ctx.cwd, "session.ts");
+  writeFileSync(script, `
+    import { spawn } from "node:child_process";
+    import { Guard } from ${JSON.stringify(join(import.meta.dir, "..", "src", "guard.ts"))};
+    import { JobManager } from ${JSON.stringify(join(import.meta.dir, "..", "src", "jobs.ts"))};
+    import { defaultShell } from ${JSON.stringify(Bun.resolveSync("@agent-harness/core/sandbox/shell.ts", import.meta.dir))};
+    const guard = new Guard(50);
+    new JobManager("logs", undefined, guard).start("echo $$ > job; trap '' TERM HUP; while :; do sleep 1; done", { cwd: process.cwd(), shell: defaultShell() });
+    const earlier = spawn("bash", ["-c", "echo $$ > earlier; exec sleep 300"], { detached: true, stdio: "ignore" });
+    setTimeout(() => {
+      guard.commandBegan();
+      spawn("bash", ["-c", "echo $$ > command; sleep 300; true"], { detached: true, stdio: "ignore" });
+    }, 200);
+    setInterval(() => {}, 1000);
+  `);
+  const session = Bun.spawn([process.execPath, script], { cwd: ctx.cwd, stdout: "ignore", stderr: "inherit" });
+  const [job, command, earlier] = [await numberIn(join(ctx.cwd, "job")), await numberIn(join(ctx.cwd, "command")), await numberIn(join(ctx.cwd, "earlier"))];
+  await Bun.sleep(1000);
+  expect([there(job), there(command)]).toEqual([true, true]);
+  session.kill("SIGKILL");
+  await session.exited;
+  try {
+    expect(await gone(job)).toBe(true);
+    expect(await gone(command)).toBe(true);
+    // What was there before the command began is not the command's, such as a browser opened for a sign-in.
+    expect(there(earlier)).toBe(true);
+  } finally {
+    process.kill(earlier, "SIGKILL");
+  }
+}, 40_000);
+
+test.skipIf(!posix)("the guard lets go of what has ended by itself", async () => {
+  const { ctx } = setup();
+  const script = join(ctx.cwd, "drop.ts");
+  writeFileSync(script, `
+    import { spawn } from "node:child_process";
+    import { Guard } from ${JSON.stringify(join(import.meta.dir, "..", "src", "guard.ts"))};
+    const guard = new Guard();
+    for (const name of ["a", "kept", "b"]) {
+      const child = spawn("bash", ["-c", "echo $$ > " + name + "; exec sleep 300"], { detached: true, stdio: "ignore" });
+      guard.add(child.pid!);
+      if (name === "kept") guard.drop(child.pid!);
+    }
+    setTimeout(() => process.kill(process.pid, "SIGKILL"), 500);
+  `);
+  const session = Bun.spawn([process.execPath, script], { cwd: ctx.cwd, stdout: "ignore", stderr: "inherit" });
+  await session.exited;
+  const [a, kept, b] = [await numberIn(join(ctx.cwd, "a")), await numberIn(join(ctx.cwd, "kept")), await numberIn(join(ctx.cwd, "b"))];
+  expect([await gone(a), await gone(b)]).toEqual([true, true]);
+  expect(there(kept)).toBe(true);
+  process.kill(kept, "SIGKILL");
+}, 20_000);
 
 test("bash offers background only when the session can keep jobs", () => {
   expect(Object.keys(shellTool(defaultShell()).spec.schema.properties)).not.toContain("background");

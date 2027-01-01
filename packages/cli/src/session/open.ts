@@ -15,6 +15,7 @@ import { createSandbox, describeSandbox, holdsNetwork, wrapCommand, type Sandbox
 import { toolsFor } from "@agent-harness/core/tools/index.ts";
 import { findBrowser } from "@agent-harness/browser/cdp.ts";
 import { BrowserSession } from "@agent-harness/browser/tool.ts";
+import { Guard } from "@agent-harness/tools/guard.ts";
 import { JobManager } from "@agent-harness/tools/jobs.ts";
 import { LspHub } from "@agent-harness/lsp/client.ts";
 import { HELPER_TOOLS, type HelperRunner } from "@agent-harness/tools/task.ts";
@@ -286,7 +287,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const firstTraceDir = resolve(values["trace-dir"] ?? newTraceDir());
 
   // Background jobs belong to this process: they are stopped when it ends, however it ends.
-  const jobs = new JobManager(join(firstTraceDir, "jobs"));
+  const guard = new Guard();
+  const jobs = new JobManager(join(firstTraceDir, "jobs"), undefined, guard);
   process.on("exit", () => jobs.stopAll());
   // MCP servers and skills are fixed for the session, so the tool definitions that name them never change.
   const mcpConfig = loadMcpConfig(cwd);
@@ -571,9 +573,13 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         onToolCall: (name, input) => {
           // In an engagement, everything the agent does is on the record, not only what reached the network.
           if (!["read", "search", "todo", "ask", "lsp"].includes(name)) evidence?.add("action", { tool: name, input });
+          if (name === "bash") guard.commandBegan();
           ui.onToolCall(name, input);
         },
-        onToolResult: (r) => ui.onToolResult(r),
+        onToolResult: (r) => {
+          if (r.name === "bash") guard.commandEnded();
+          ui.onToolResult(r);
+        },
         approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
         onCompact: (result) => {
           // The messages a point counted are gone after a summary; its files can still be restored.
