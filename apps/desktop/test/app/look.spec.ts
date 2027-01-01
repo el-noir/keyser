@@ -68,7 +68,7 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   desk.commit();
   const edit = { tool: { name: "edit", input: { path: "src/cart.ts", old: "=> price;", new: "=> price * 1.2;" } } };
   desk.model.will({ wait: 2500, ...edit }, { wait: 1500, say: "Added the tax." });
-  const { app, page } = await desk.start();
+  const { app, page } = await desk.start(process.env.KEYSER_SHOTS ? { args: ["--force-device-scale-factor=2"] } : undefined);
   const chat = page.getByRole("main", { name: "Chat" });
   await say(page, "add the tax");
   await chat.getByRole("button", { name: "Small window" }).click();
@@ -78,7 +78,11 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   await expect(view).toContainText("shop");
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isAlwaysOnTop()).length)).toBe(1);
   await expect(chat.getByText("Added the tax.")).toBeVisible();
+  // Done, with what came of it: how the answer opens, and how much was changed.
   await expect(view).toContainText("Done");
+  await expect(view).toContainText("Added the tax.");
+  await expect(view).toContainText("1 file changed+1−1");
+  if (process.env.KEYSER_SHOTS) { await small.waitForTimeout(900); await small.screenshot({ path: `${process.env.KEYSER_SHOTS}/done.png` }); }
   // Its own button puts it away, and the main window knows.
   // The click ends the page it was made on, so its own end is not waited for.
   await Promise.all([small.waitForEvent("close"), small.getByRole("button", { name: "Close the small window" }).click().catch(() => {})]);

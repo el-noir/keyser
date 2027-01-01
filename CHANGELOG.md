@@ -27,6 +27,8 @@
 - In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
   one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
   piece of the time strip lights the step it stands for.
+- When work is over, the small window says what came of it: how the answer opens, and how many files and lines were
+  changed. It used to repeat what you had asked.
 - The desktop app's search box (Ctrl+K) lists the other chats that are at work first, each with what it is doing now
   or that it waits for your answer. Picking one goes to it.
 - In the small window, the count of other chats at work is a button. It turns the window to the next chat at work,

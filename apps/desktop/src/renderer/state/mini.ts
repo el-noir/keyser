@@ -29,8 +29,12 @@ const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202
 export const quick = (ask: { kind: string; body: string; plain: string[] }) =>
   (ask.kind === "command" || ask.kind === "site") && ask.body.trim() !== "" && !UNSEEN.test(ask.body) && !ask.plain.some((line) => /^\s*careful/i.test(line));
 
+/** The first line of an answer as plain words, without the marks that shape it on the page. */
+export const opening = (answer: string) =>
+  (answer.split("\n").find((line) => /[\p{L}\p{N}]/u.test(line)) ?? "").replace(/^\s*(#+|[-*>]|\d+\.)\s+/, "").replace(/(\*\*|__|`)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim().slice(0, 200);
+
 /** What one chat has to show. `now` decides whether work that ended is still news. */
-export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until" | "ask"> {
+export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until" | "ask" | "changed"> {
   const { talk } = chat;
   const turn = talk.turns.at(-1);
   const steps = turn?.blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])) ?? [];
@@ -49,7 +53,14 @@ export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "head
       : [];
     return { phase: "working", headline, subject: running && !talk.activity ? (path ? nameOf(path) : step.what) : "", kind: step && !answering ? kindOf(step.tool) : "think", since: talk.since, steps: steps.length, lines };
   }
-  if (turn?.ended !== undefined && now - turn.ended < LINGER) return { phase: "done", headline: turn.seconds !== undefined ? `Done in ${duration(turn.seconds)}` : "Done", subject: turn.asked, kind: "done", since: null, steps: steps.length, lines: [], until: turn.ended + LINGER };
+  if (turn?.ended !== undefined && now - turn.ended < LINGER) {
+    // What came of it: the answer's opening words, and how much was changed. What was asked is already in the chat's name.
+    const last = turn.blocks.at(-1);
+    const edits = steps.filter((s) => s.path && s.diff?.length);
+    const sign = (of: string) => edits.reduce((n, s) => n + s.diff!.filter((row) => row.sign === of).length, 0);
+    const changed = edits.length ? { changed: { files: new Set(edits.map((s) => s.path)).size, added: sign("+"), removed: sign("-") } } : {};
+    return { phase: "done", headline: turn.seconds !== undefined ? `Done in ${duration(turn.seconds)}` : "Done", subject: (last?.kind === "text" && opening(last.text)) || turn.asked, kind: "done", since: null, steps: steps.length, lines: [], until: turn.ended + LINGER, ...changed };
+  }
   return { phase: "idle", headline: "Ready", subject: "", kind: "think", since: null, steps: 0, lines: [] };
 }
 
