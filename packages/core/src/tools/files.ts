@@ -35,7 +35,7 @@ async function loadText(path: string, shown: string): Promise<{ text: string; le
   return { ...file, stamp: stamp(buf) };
 }
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** The picture formats models accept, told apart by their first bytes, since a file's name can be wrong. */
 export function imageMime(buf: Uint8Array): string | undefined {
