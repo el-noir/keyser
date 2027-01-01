@@ -201,3 +201,32 @@ test("a project folder that is moved away while it is open is said to be gone, a
   expect(desk.read("notes.txt")).toBe("kept\n");
   mkdirSync(desk.root, { recursive: true });
 });
+
+test("what was typed in a file and not saved is back after the window was lost", async ({ desk }) => {
+  desk.file("readme.md", "# shop\n");
+  desk.file("todo.md", "one\n");
+  const first = await desk.start();
+  await first.page.getByRole("treeitem", { name: "readme.md" }).click();
+  await first.page.locator(".monaco-editor .view-lines").click();
+  await first.page.keyboard.type("Words not saved. ");
+  await first.page.waitForTimeout(1200);
+  const gone = new Promise((resolve) => first.app.process().once("exit", resolve));
+  first.app.process().kill("SIGKILL");
+  await gone;
+
+  const second = await desk.start();
+  await expect(second.page.locator(".monaco-editor")).toContainText("Words not saved.");
+  expect(desk.read("readme.md")).toBe("# shop\n");
+  await second.page.locator(".monaco-editor .view-lines").click();
+  await second.page.keyboard.press("ControlOrMeta+S");
+  await expect.poll(() => desk.read("readme.md")).toContain("Words not saved.");
+
+  // Let go of on closing, it is not brought back.
+  await second.page.keyboard.type("Nor these. ");
+  await second.page.waitForTimeout(1200);
+  await second.app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = (() => 0) as typeof dialog.showMessageBoxSync));
+  await second.app.close();
+  const third = await desk.start();
+  await expect(third.page.locator(".monaco-editor")).toContainText("Words not saved.");
+  await expect(third.page.locator(".monaco-editor")).not.toContainText("Nor these.");
+});

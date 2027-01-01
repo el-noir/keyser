@@ -1,6 +1,7 @@
 // The project's files: listing, reading, saving, and noticing changes made elsewhere.
+import { isUtf8 } from "node:buffer";
 import { watch, type FSWatcher } from "node:fs";
-import { access, mkdir, opendir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, open, opendir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { LISTED, type Entry, type FileContent } from "@shared/api.ts";
 import { git } from "./git.ts";
@@ -70,8 +71,29 @@ export async function write(root: string, path: string, text: string, stamp?: nu
     const now = await stat(full).then((s) => s.mtimeMs, () => undefined);
     if (now !== undefined && now !== stamp) throw new Error(`${path} changed on disk since you opened it.`);
   }
-  await writeFile(full, text);
+  await replace(full, Buffer.from(text));
   return (await stat(full)).mtimeMs;
+}
+
+/** Writes over a file where it is. On a disk that is full, a plain write empties the file before it fails. This puts back what was there. */
+async function replace(full: string, text: Buffer) {
+  const before = await readFile(full).catch(() => undefined);
+  if (!before) return writeFile(full, text);
+  // It was shown with marks in place of the letters that could not be read, and those would be saved over the letters.
+  if (!isUtf8(before)) throw new Error("This file keeps its letters in an older way (not UTF-8), and saving it here would damage them. Change it in the program it was made with.");
+  const file = await open(full, "r+");
+  const put = async (bytes: Buffer) => {
+    for (let at = 0; at < bytes.length; ) at += (await file.write(bytes, at, bytes.length - at, at)).bytesWritten;
+    await file.truncate(bytes.length);
+  };
+  try {
+    await put(text).catch(async (e: unknown) => {
+      await put(before);
+      throw e;
+    });
+  } finally {
+    await file.close();
+  }
 }
 
 const exists = (path: string) => access(path).then(() => true, () => false);

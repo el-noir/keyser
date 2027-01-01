@@ -1,6 +1,7 @@
 // Remembers, for each project, what was open and what was typed and not sent. Terminals are not brought back: what ran
 // in them is gone. The main process keeps it in a file, so that it is there after a crash or a power cut as well.
 import { normalizeWorkspaceModel } from "react-resizable-panels";
+import { bringBack, edited, unsavedText, type Edit } from "@/features/editor/models.ts";
 import { useApp, type Dock } from "./app.ts";
 import { useChats } from "./chats.ts";
 import { tabsOf, usePanes, type Pane } from "./panes.ts";
@@ -11,6 +12,8 @@ interface Saved {
   chats: { session?: string; title: string; /** Typed and not sent. */ draft?: string }[];
   active: number;
   panes: unknown;
+  /** Files that were typed in and not saved, by path. */
+  edits?: Record<string, Edit>;
 }
 
 /** Writing it down takes the disk a moment, and while an answer is being written the changes never stop coming. */
@@ -38,12 +41,13 @@ function read(given: unknown): Partial<Saved> {
     if (!c || (!isText(c.session) && !isText(c.draft))) return [];
     return [{ title: isText(c.title) ? c.title : "New chat", ...(isText(c.session) ? { session: c.session } : {}), ...(isText(c.draft) ? { draft: c.draft } : {}) }];
   });
-  return { ...(saved.dock === null || saved.dock === "files" || saved.dock === "history" ? { dock: saved.dock } : {}), chats, active: Number(saved.active) || 0, panes: saved.panes };
+  return { ...(saved.dock === null || saved.dock === "files" || saved.dock === "history" ? { dock: saved.dock } : {}), chats, active: Number(saved.active) || 0, panes: saved.panes, edits: typeof saved.edits === "object" && saved.edits !== null ? saved.edits : {} };
 }
 
 /** `running` are chats that an earlier page of this window was watching when it crashed or was loaded again. */
 export function restore(root: string, kept: unknown, running: { session: string; title: string }[]) {
   const saved = read(kept ?? before(root));
+  bringBack(saved.edits!);
   if (saved.dock !== undefined) useApp.setState({ dock: saved.dock });
   try {
     const panes = normalizeWorkspaceModel<Pane>(saved.panes, { mapTab: (tab) => (tab.data?.kind && tab.data.kind !== "terminal" ? tab : null) });
@@ -64,7 +68,7 @@ export function restore(root: string, kept: unknown, running: { session: string;
 export function watchLayout() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last = "";
-  const save = () => {
+  const save = (closing = false) => {
     const { project, dock } = useApp.getState();
     if (!project) return;
     const { chats, order, active } = useChats.getState();
@@ -75,7 +79,7 @@ export function watchLayout() {
       const draft = [c.early, c.draft].filter(Boolean).join("\n");
       return { key: k, title: c.title, ...(session ? { session } : {}), ...(draft ? { draft } : {}) };
     }).filter((c) => c.session || c.draft);
-    const layout: Saved = { dock, chats: open.map(({ key: _, ...c }) => c), active: Math.max(0, open.findIndex((c) => c.key === active)), panes: usePanes.getState().layout };
+    const layout: Saved = { dock, chats: open.map(({ key: _, ...c }) => c), active: Math.max(0, open.findIndex((c) => c.key === active)), panes: usePanes.getState().layout, edits: unsavedText(closing) };
     const now = JSON.stringify([project.root, layout]);
     if (now === last) return;
     last = now;
@@ -89,7 +93,8 @@ export function watchLayout() {
     }, EVERY_MS);
   };
   // Closing the window must not lose what changed in its last moments.
-  addEventListener("pagehide", save);
+  addEventListener("pagehide", () => save(true));
+  edited.add(later);
   useApp.subscribe(later);
   useChats.subscribe(later);
   usePanes.subscribe(later);

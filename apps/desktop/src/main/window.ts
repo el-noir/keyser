@@ -112,6 +112,7 @@ export class AppWindow {
       if (reason === "clean-exit" || this.window.isDestroyed() || isQuitting()) return;
       log(`the page was lost (${reason}, ${exitCode})`);
       this.#waiting?.abort();
+      this.unsaved = 0;
       this.#lost = [...this.#lost.filter((at) => Date.now() - at < 60_000), Date.now()];
       if (this.#lost.length <= 3) return void this.load();
       void dialog.showMessageBox(this.window, {
