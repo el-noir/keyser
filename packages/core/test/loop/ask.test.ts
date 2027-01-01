@@ -170,6 +170,20 @@ describe("a run that goes through it", () => {
     expect(t.agent.messages.at(-1)).toMatchObject({ role: "assistant", text: "I have found that the cause" });
   });
 
+  test("an empty answer is not done: the model is told and asked once more, and the empty turn is not kept", async () => {
+    const p = provider(() => call("echo one"), () => "  ", () => "Now it is done.");
+    const t = make(p);
+    expect(await t.agent.run("go")).toMatchObject({ status: "done", text: "Now it is done." });
+    expect(t.agent.messages.map((m) => m.role)).toEqual(["user", "assistant", "tool", "user", "assistant"]);
+    expect((p.asked[2]!.req.messages.at(-1) as { text: string }).text).toContain("Your last reply was empty");
+    expect(t.retries.map((r) => r.line)).toEqual(["The model sent an empty answer. Asking it once more."]);
+    // Empty again after real work: that is its way of stopping. Empty from the start: nothing was done, and that is said.
+    expect((await make(provider(() => call("echo one"), () => "")).agent.run("go")).status).toBe("done");
+    const silent = provider(() => "");
+    expect(await make(silent).agent.run("go")).toMatchObject({ status: "error", error: expect.stringContaining("empty answer twice") });
+    expect(silent.asked).toHaveLength(2);
+  });
+
   test("a provider that pauses without end is stopped", async () => {
     const p = provider(() => answer("", { stop: "pause" }));
     expect(await make(p, { maxTurns: Infinity }).agent.run("go")).toMatchObject({ status: "error", error: expect.stringContaining("paused the answer") });

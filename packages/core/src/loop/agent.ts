@@ -87,6 +87,7 @@ const MAX_PAUSES = 30;
 /** The same step with the same result this many times in a row draws a warning to the model, and twice as many ends the run. */
 const STUCK_FAILING = 3;
 const STUCK_SAME = 8;
+const EMPTY_NOTE = "Your last reply was empty: no text and no tool call. If the task is finished, say so and sum up what was done. If it is not, carry on with the next step.";
 const STUCK_NOTE = "You have made the same call several times in a row and got the same result each time. Repeating it will not change the outcome. Try a different approach, or stop and tell the user what is blocking you.";
 const BUDGET_NOTE = "This task has used four fifths of the budget the user set for it, and it will be stopped when the budget is reached. Wrap up now: finish the change you are in the middle of, leave the files in a working state, run the check that shows it works if one fits, and then reply with what is done and what is left. Do not start anything new.";
 
@@ -243,6 +244,10 @@ export class Agent {
     let repeats = 0;
     let turnsThisRun = 0;
     let cutOffs = 0;
+    /** The last answer was empty and the model was told. */
+    let empty = false;
+    /** A tool has run in this task. */
+    let acted = false;
     const costAtStart = this.cost() ?? 0;
     let warned = false;
     let lastText = "";
@@ -340,7 +345,9 @@ export class Agent {
         turnsThisRun++;
         this.usage = addUsage(this.usage, response.usage);
         this.contextTokens = response.usage.input + response.usage.cacheRead + response.usage.cacheWrite + response.usage.output;
-        this.messages.push(response.message);
+        // A turn with nothing in it is not kept: most providers refuse a conversation that holds one.
+        const nothing = !response.message.text.trim() && !response.message.toolCalls.length;
+        if (!nothing || response.stop === "pause") this.messages.push(response.message);
         if (response.message.text) lastText = response.message.text;
         trace.event("model", {
           turn: this.turns,
@@ -374,6 +381,17 @@ export class Agent {
             break;
         }
         cutOffs = 0;
+
+        // Nothing at all is not "done". The model is asked once more, and told, since the same question may get the same silence.
+        if (nothing && !empty) {
+          empty = true;
+          this.messages.push({ role: "user", text: EMPTY_NOTE });
+          trace.event("retry", { trouble: "empty", attempt: 1, wait_ms: 0, took_back: heard.length });
+          opts.onRetry?.({ why: "The model sent an empty answer.", line: "The model sent an empty answer. Asking it once more.", attempt: 1, waitMs: 0, takeBack: heard.length });
+          continue;
+        }
+        if (nothing && !lastText && !acted) return end("error", "The model sent an empty answer twice, so nothing was done. Send the message again, or choose another model.");
+        empty = false;
 
         if (calls.length === 0) {
           // The model is done, unless the user queued something while it worked. The record is waited for first, so
@@ -411,6 +429,7 @@ export class Agent {
         // Results go back in the order the model asked, whether a call ran or was declined.
         const results = calls.map((c) => declined.get(c.id) ?? ran.find((r) => r.id === c.id)!);
         this.pushResults(results, Date.now() - toolsStarted);
+        acted = true;
         // A model that makes the same calls and gets the same results is going nowhere. It is told once, then stopped,
         // so a run without a turn limit cannot spend without end.
         const step = JSON.stringify([calls.map((c) => [c.name, c.input]), results.map((r) => [r.isError, r.output])]);
