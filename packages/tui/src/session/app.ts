@@ -284,7 +284,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const isCommand = asked.kind === "command";
     const note = asked.kind === "note";
     const outside = asked.kind === "outside" ? String(call.input.name ?? "") : undefined;
-    const prefix = asked.remember;
+    const prefix = asked.rememberAll?.map((p) => `"${p}"`).join(" and ");
     const diff = diffLines(call.name, call.input);
     const why = mode === "ask" && asked.canStopAsking ? `${asked.why} Shift+Tab changes that.` : asked.why;
     const question = new Panel(yellow(bold("Your OK is needed")), yellow, () => [
@@ -302,7 +302,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     working("Waiting for your answer");
     const answer = await pick("", [
       { value: "yes", label: "Yes, go ahead", description: "y" },
-      ...(prefix ? [{ value: "remember", label: `Yes, and always allow "${prefix}" from now on`, description: "a" }] : []),
+      ...(prefix ? [{ value: "remember", label: `Yes, and always allow ${prefix} from now on`, description: "a" }] : []),
       ...(!asked.canStopAsking ? [] : [{ value: "always", label: `Yes, and stop asking about ${isCommand ? "commands" : outside !== undefined ? "this tool" : `${call.name}s`} this session`, description: "s" }]),
       { value: "no", label: "No, skip it", description: "n" },
       { value: "note", label: "No, and tell it what to do instead", description: "e" },
@@ -311,8 +311,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     cards.find((c) => !c.done && c.name === call.name)?.restart();
     if (answer === "yes") return true;
     if (answer === "remember" && prefix) {
-      host.setAllowed([...new Set([...host.allowed(), prefix])]);
-      say(dim(`"${prefix}" is always allowed now. /permissions lists what you have allowed.`));
+      host.setAllowed([...new Set([...host.allowed(), ...asked.rememberAll!])]);
+      say(dim(`${prefix} ${asked.rememberAll!.length > 1 ? "are" : "is"} always allowed now. /permissions lists what you have allowed.`));
       return true;
     }
     if (answer === "always") {

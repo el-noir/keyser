@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { commandPrefix, isAllowed, modeChoices, needsApproval, nextMode } from "../src/session/approvals.ts";
+import { commandParts, commandPrefix, isAllowed, modeChoices, needsApproval, nextMode, prefixesToAllow, questionFor, type AskContext } from "../src/session/approvals.ts";
 import { Footer, shortPath } from "../src/components/footer.ts";
 import { welcome } from "../src/components/welcome.ts";
 import { recap, runTui, usageLine } from "../src/session/app.ts";
@@ -775,4 +775,50 @@ test("in private mode with nothing holding commands off the network, every comma
   expect(t.drawn()).toContain("sent      127.0.0.1:11434 (4)");
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
+});
+
+test("a line that chains commands is allowed when every command on it is", () => {
+  const allowed = ["cd", "npm test", "git status"];
+  expect(isAllowed("cd app && npm test", allowed)).toBe(true);
+  expect(isAllowed("cd app; npm test -- --watch=false;", allowed)).toBe(true);
+  expect(isAllowed("git status | npm test", allowed)).toBe(true);
+  expect(isAllowed("cd app && npm install", allowed)).toBe(false);
+  expect(isAllowed("cd app && rm -rf .", allowed)).toBe(false);
+  // Punctuation inside quotes is text, not a second command.
+  expect(isAllowed(`git commit -m "fix; tidy & more (really)"`, ["git commit"])).toBe(true);
+  expect(commandParts(`echo 'a && b' && ls`)).toEqual([`echo 'a && b'`, "ls"]);
+});
+
+test("nothing rides along on an allowed command, in bash or in PowerShell", () => {
+  const sneaky = [
+    "ls (Remove-Item -Recurse .)", "ls { rm x }", "ls & rm x", "ls &", "ls > out.txt", "ls < in.txt", "ls;; rm x", "ls && && rm x", "&& ls", "ls |",
+    `ls "$(rm x)"`, "ls `rm x`", `ls "\`rm x\`"`, String.raw`echo \" ; rm x ; \"`, String.raw`ls "C:\dir\" ; rm x ; "`, `ls "unclosed`, "ls\r\nrm x",
+  ];
+  for (const line of sneaky) expect([line, isAllowed(line, ["ls", "echo"])]).toEqual([line, false]);
+});
+
+test("one yes can allow each command of a short chain, and only plain ones", () => {
+  expect(prefixesToAllow("git status --short", [])).toEqual(["git status"]);
+  expect(prefixesToAllow("cd app && npm test && npm run build", ["cd"])).toEqual(["npm test", "npm run"]);
+  expect(prefixesToAllow("npm test && npm test -- x", [])).toEqual(["npm test"]);
+  expect(prefixesToAllow("a && b && c && d", [])).toBeUndefined();
+  expect(prefixesToAllow("ls > x", [])).toBeUndefined();
+  expect(prefixesToAllow(`"my program" run`, [])).toBeUndefined();
+  expect(prefixesToAllow("ls", ["ls"])).toBeUndefined();
+});
+
+test("with asking off, a yes for the chat still counts after the agent has read from the web", () => {
+  const ctx = (over: Partial<AskContext> = {}): AskContext => ({ mode: "full-auto", sandboxed: false, webSeen: true, privateUnheld: false, allowed: [], allowedSites: [], always: new Set(), ...over });
+  const command = { name: "bash", input: { command: "cd app && npm test" } };
+  const first = questionFor(command, ctx());
+  expect(first).toMatchObject({ kind: "command", key: "bash", canStopAsking: true, remember: "cd, npm test", rememberAll: ["cd", "npm test"] });
+  expect(questionFor(command, ctx({ always: new Set(["bash"]) }))).toBeUndefined();
+  expect(questionFor(command, ctx({ allowed: ["cd", "npm test"] }))).toBeUndefined();
+  // Before any web content, asking off means no question at all.
+  expect(questionFor(command, ctx({ webSeen: false }))).toBeUndefined();
+  // A note after web content is read every time, and so is a command in private mode with no sandbox.
+  const note = { name: "remember", input: { note: "x" } };
+  expect(questionFor(note, ctx({ always: new Set(["remember"]) }))).toMatchObject({ kind: "note", canStopAsking: false });
+  expect(questionFor(command, ctx({ privateUnheld: true, always: new Set(["bash"]), allowed: ["cd", "npm test"] }))).toMatchObject({ canStopAsking: false });
+  expect(questionFor(command, ctx({ privateUnheld: true }))?.remember).toBeUndefined();
 });

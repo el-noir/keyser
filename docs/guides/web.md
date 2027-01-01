@@ -45,7 +45,8 @@ Text on a web page can be written to trick an agent into doing something. `keyse
   and refuses a public page that redirects to your own machine.
 - A page is cut to the usual output limit, and the full text goes to a file the model can search.
 - Where commands are not sandboxed, which includes Windows, a command that follows web content waits for your OK
-  even in `full-auto` mode. Commands you always allow still run.
+  even in `full-auto` mode. Commands you always allow still run, and a yes for all commands stops the question for
+  the rest of that session.
 
 None of this makes a web page trustworthy. Read what the agent proposes to run after it has been on the web.
 
