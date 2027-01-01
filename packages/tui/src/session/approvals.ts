@@ -17,12 +17,11 @@ const FILE_TOOLS = new Set(["write", "edit"]);
  * `commandsSandboxed` is true when commands really run confined: no network, writes only inside the project.
  */
 export function needsApproval(mode: ApprovalMode, tool: string, commandsSandboxed: boolean, webSeen = false): boolean {
-  // Text from the web can carry instructions aimed at the agent. Where nothing confines commands, one that follows
-  // web content waits for the user even with asking turned off.
   // A note outlives the session. One written after web content could carry that content's instructions into every
   // later session, so it waits for the user whatever the mode. Otherwise it is like an edit: asked about only in ask mode.
   if (tool === "remember") return mode === "ask" || webSeen;
-  if (mode === "full-auto") return tool === "bash" && !commandsSandboxed && webSeen;
+  // "Never ask" means never: the user was told what that leaves unprotected when they chose it.
+  if (mode === "full-auto") return false;
   if (mode === "ask") return true;
   if (FILE_TOOLS.has(tool)) return false;
   // An outside tool acts beyond the project and beyond the sandbox, so only "never ask" lets it through.
@@ -187,9 +186,6 @@ export function questionFor(call: { name: string; input: Record<string, unknown>
   const unheld = isCommand && ctx.privateUnheld;
   // A note written after web content waits for the user every time, whatever was said before.
   const everyTime = unheld || (note && ctx.webSeen);
-  // With asking off and no sandbox, the first command after web content still waits. A yes for the chat, or for the
-  // command from now on, is kept like any other, so the user is not asked again about what they already allowed.
-  const afterWeb = everyTime || (ctx.mode === "full-auto" && ctx.webSeen);
   // Outside tools are remembered one by one: a yes to reading issues is not a yes to closing them.
   const outside = call.name === "tool_call" ? String(call.input.name ?? "") : undefined;
   const key = outside === undefined ? call.name : `tool_call:${outside}`;
@@ -200,10 +196,8 @@ export function questionFor(call: { name: string; input: Record<string, unknown>
   const prefixes = !unheld && isCommand ? prefixesToAllow(command, ctx.allowed) : undefined;
   const why = unheld
     ? "Private mode: this system has no sandbox that keeps commands off the network, so a command could send your code anywhere. Read it before you agree."
-    : afterWeb && note
+    : everyTime
     ? "The agent has read from the web in this conversation. A note is read into every later session, so check that it says nothing the web page wanted said."
-    : afterWeb
-    ? "The agent has read from the web in this conversation, and this system has no sandbox, so commands wait for you even with asking off. Say yes for all commands and this chat will not ask again."
     : ctx.mode === "ask" ? "You are in ask mode, so every change waits for you." : outside !== undefined ? "Outside tools act beyond this folder and its sandbox, so each one waits for you." : "This system has no sandbox to hold commands in, so each one waits for you.";
   return {
     kind: isCommand ? "command" : note ? "note" : outside !== undefined ? "outside" : "change",

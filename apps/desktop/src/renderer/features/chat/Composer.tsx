@@ -129,7 +129,7 @@ function Choices({ chat }: { chat: Chat }) {
   const setMode = (mode: AskMode) => {
     const act = () => void attempt(ask(chat, "setMode", { mode }));
     if (mode !== "full-auto" || state.sandboxed) return act();
-    useApp.setState({ confirm: { title: "Let Keyser run anything without asking?", detail: "Nothing on this computer holds commands inside the project folder, so a wrong one can change or delete anything you can. File changes in the project can be undone. The rest cannot.", buttons: [{ label: "Never ask", act }, { label: "Keep asking" }] } });
+    useApp.setState({ confirm: { title: "Let Keyser run anything without asking?", detail: "Nothing on this computer holds commands inside the project folder, so a wrong one can change or delete anything you can. That includes a command a web page talks the agent into. File changes in the project can be undone. The rest cannot.", buttons: [{ label: "Never ask", act }, { label: "Keep asking" }] } });
   };
   const caret = <CaretDown size={10} className="dim" />;
   return (

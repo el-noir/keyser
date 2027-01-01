@@ -44,9 +44,9 @@ Text on a web page can be written to trick an agent into doing something. `keyse
 - `web_fetch` refuses addresses inside a private network, such as your router or a cloud machine's metadata address,
   and refuses a public page that redirects to your own machine.
 - A page is cut to the usual output limit, and the full text goes to a file the model can search.
-- Where commands are not sandboxed, which includes Windows, a command that follows web content waits for your OK
-  even in `full-auto` mode. Commands you always allow still run, and a yes for all commands stops the question for
-  the rest of that session.
+- In `full-auto` mode nothing is asked, also after web content. Where commands are not sandboxed, which includes
+  Windows, that means a page with hidden instructions could get a command run unseen, so keep `auto-edit` there
+  when the agent reads pages you do not trust.
 
 None of this makes a web page trustworthy. Read what the agent proposes to run after it has been on the web.
 

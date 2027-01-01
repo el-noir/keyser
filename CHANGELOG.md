@@ -5,8 +5,8 @@
 - Fewer repeated questions before commands. A line that chains commands, such as `cd app && npm test`, can now be
   allowed from now on, and runs without a question once each command on it is allowed. Before, such a line asked
   every time.
-- With asking turned off on a system with no sandbox, a command after the agent has read from the web still waits
-  once, but "yes for all commands" now holds for the rest of the chat. Before, every later command asked again.
+- With asking turned off, nothing is asked. Before, on a system with no sandbox, every command after the agent had
+  read from the web asked again. The warning shown when you turn asking off now says what that leaves open.
 - The desktop app keeps the "when to ask" choice for the chats you open afterwards, and for the terminal.
 - An allowed command no longer lets PowerShell brackets or braces carry a second command along.
 

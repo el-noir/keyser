@@ -190,7 +190,7 @@ test("/model opens a list with every usable model, narrows as you type, and swit
   expect(await done).toBe(0);
 });
 
-test("web pages ask per site, and commands ask again after web content where nothing confines them", async () => {
+test("web pages ask per site, and with asking off nothing is asked, also after web content", async () => {
   const { isLocalSite, needsApproval, siteAllowed, siteOf } = await import("../src/session/approvals.ts");
   expect(siteOf("https://Docs.Python.org/3/")).toBe("docs.python.org");
   expect(siteOf("bun.sh/docs")).toBe("bun.sh");
@@ -200,9 +200,10 @@ test("web pages ask per site, and commands ask again after web content where not
   expect(isLocalSite("localhost")).toBe(true);
   expect(isLocalSite("127.0.0.1")).toBe(true);
   expect(isLocalSite("example.com")).toBe(false);
-  // Never ask, no sandbox: free until something from the web has been read.
+  // Never ask, no sandbox: free, also once something from the web has been read. Only a note still waits then.
   expect(needsApproval("full-auto", "bash", false, false)).toBe(false);
-  expect(needsApproval("full-auto", "bash", false, true)).toBe(true);
+  expect(needsApproval("full-auto", "bash", false, true)).toBe(false);
+  expect(needsApproval("full-auto", "remember", false, true)).toBe(true);
   expect(needsApproval("full-auto", "bash", true, true)).toBe(false);
   expect(needsApproval("full-auto", "edit", false, true)).toBe(false);
 });
@@ -225,7 +226,7 @@ test("reading a page from a new site asks once, and 'always allow' saves the sit
   // The same site again, and this machine's own pages, go through without a question.
   expect(await approve(call)).toBe(true);
   expect(await approve({ id: "2", name: "web_fetch", input: { url: "http://localhost:3000/" } })).toBe(true);
-  // Never ask, no sandbox: a command waits once something from the web is in the conversation.
+  // Never ask means never, also once something from the web is in the conversation.
   t.type("\x1b[Z");
   await settle();
   // Turning asking off here is confirmed first.
@@ -234,11 +235,7 @@ test("reading a page from a new site asks once, and 'always allow' saves the sit
   await settle();
   expect(await approve({ id: "3", name: "bash", input: { command: "ls" } })).toBe(true);
   host.session.webSeen = true;
-  const guarded = approve({ id: "4", name: "bash", input: { command: "ls" } });
-  await settle();
-  expect(t.drawn()).toContain("read from the web in this conversation");
-  t.type("n");
-  expect(await guarded).toBe("");
+  expect(await approve({ id: "4", name: "bash", input: { command: "ls" } })).toBe(true);
   for (const ch of "/quit\r") t.type(ch);
   expect(await done).toBe(0);
 });
@@ -807,15 +804,15 @@ test("one yes can allow each command of a short chain, and only plain ones", () 
   expect(prefixesToAllow("ls", ["ls"])).toBeUndefined();
 });
 
-test("with asking off, a yes for the chat still counts after the agent has read from the web", () => {
+test("with asking off no command is asked about after web content, and what is asked every time still is", () => {
   const ctx = (over: Partial<AskContext> = {}): AskContext => ({ mode: "full-auto", sandboxed: false, webSeen: true, privateUnheld: false, allowed: [], allowedSites: [], always: new Set(), ...over });
   const command = { name: "bash", input: { command: "cd app && npm test" } };
-  const first = questionFor(command, ctx());
-  expect(first).toMatchObject({ kind: "command", key: "bash", canStopAsking: true, remember: "cd, npm test", rememberAll: ["cd", "npm test"] });
-  expect(questionFor(command, ctx({ always: new Set(["bash"]) }))).toBeUndefined();
-  expect(questionFor(command, ctx({ allowed: ["cd", "npm test"] }))).toBeUndefined();
-  // Before any web content, asking off means no question at all.
-  expect(questionFor(command, ctx({ webSeen: false }))).toBeUndefined();
+  expect(questionFor(command, ctx())).toBeUndefined();
+  expect(needsApproval("full-auto", "bash", false, true)).toBe(false);
+  // Where commands do wait, one yes can cover each command on the line, and a yes for the chat holds after web content.
+  expect(questionFor(command, ctx({ mode: "auto-edit" }))).toMatchObject({ kind: "command", key: "bash", canStopAsking: true, remember: "cd, npm test", rememberAll: ["cd", "npm test"] });
+  expect(questionFor(command, ctx({ mode: "auto-edit", always: new Set(["bash"]) }))).toBeUndefined();
+  expect(questionFor(command, ctx({ mode: "auto-edit", allowed: ["cd", "npm test"] }))).toBeUndefined();
   // A note after web content is read every time, and so is a command in private mode with no sandbox.
   const note = { name: "remember", input: { note: "x" } };
   expect(questionFor(note, ctx({ always: new Set(["remember"]) }))).toMatchObject({ kind: "note", canStopAsking: false });
