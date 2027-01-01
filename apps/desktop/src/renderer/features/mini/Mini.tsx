@@ -134,7 +134,8 @@ export function Mini() {
     <main className={`mini ${phase} k-${state.kind}`} aria-label="What Keyser is doing now">
       <header>
         <Mark state={phase === "working" ? (state.lines.length || state.subject ? "doing" : "thinking") : phase === "done" ? "done" : "still"} size={18} />
-        <span className="doing">
+        {/* Turned to another chat, the words slide in anew, so the change is seen and not only read. */}
+        <span className="doing swap" key={state.chat}>
           {phase === "working" ? <Shine text={state.headline} /> : <span className="plain">{phase === "asking" && state.ask?.quick ? state.ask.title : state.headline}</span>}
           {phase === "working" && state.subject && <b className="cut">{state.subject}</b>}
         </span>
@@ -152,7 +153,7 @@ export function Mini() {
             </div>
           </div>
         ) : state.lines.length > 0 ? (
-          <div className="lines mono" key={state.steps}>
+          <div className="lines mono" key={`${state.chat}:${state.steps}`}>
             {state.lines.map((line, i) => <div key={i} className={line.sign === "+" ? "add" : line.sign === "-" ? "del" : line.sign === "$" ? "ran" : ""} style={{ animationDelay: `${i * 70}ms` }}><span>{line.sign === " " ? "" : line.sign}</span>{line.text}</div>)}
           </div>
         ) : phase === "working" ? (
@@ -162,7 +163,7 @@ export function Mini() {
         )}
       </div>
       <footer>
-        <span className="cut">{state.project}{state.title ? ` · ${state.title}` : ""}</span>
+        <span className="cut swap" key={state.chat}>{state.project}{state.title ? ` · ${state.title}` : ""}</span>
         <span className="space" />
         {!!state.others && (state.next
           ? <button className="others" title="Show the next one" onClick={() => void window.keyser.call("miniNext")}>+{state.others} more at work</button>

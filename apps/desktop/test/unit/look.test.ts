@@ -72,6 +72,8 @@ test("the small window is told about the chat that most needs a look", () => {
   expect(miniOf(over, 1500)).toMatchObject({ subject: "add the tax" });
   expect(miniOf(over, 1500).changed).toBeUndefined();
   expect(opening("## Result\n- [the guide](https://example.com) says so")).toBe("Result");
+  expect(opening("```ts\nconst a = 1;\n```")).toBe("const a = 1;");
+  expect(opening("- see [the guide](https://example.com)")).toBe("see the guide");
   expect(miniOf(over, 60_000).phase).toBe("idle");
   // Work under way comes before work that is over, whichever chat is in front.
   expect(pickMini([over, editing], "b", 1500)?.chat.key).toBe("a");
