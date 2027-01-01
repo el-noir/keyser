@@ -19,6 +19,10 @@
 - The computer does not go to sleep while the desktop app is working.
 - Work that was cut off, as when the computer is shut down, is offered again the next time you open the project.
 - An update asked for in the middle of work can wait until the work is done.
+- Keyser from your phone. In the desktop app, **Phone** shows a code to scan. The phone then shows every open chat,
+  what the agent is doing, and its questions, which you can answer there. You can also send a message and stop the
+  work. It works on your own Wi-Fi with nothing in between, is off until you turn it on, needs your yes on the
+  computer for each new phone, and seals everything it sends. See [the guide](docs/guides/phone.md).
 - `keyser serve hub` runs conversations for apps and keeps them going while no screen is attached. More than one
   screen can watch and steer the same conversation.
 - Fewer repeated questions before commands. A line that chains commands, such as `cd app && npm test`, can now be

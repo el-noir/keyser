@@ -1,5 +1,6 @@
 // What the window may ask the main process for, and what it is told. The preload script exposes exactly this.
 import type { AccountEvent, AccountMethods, ChatEvent, ChatMethods, CommandState } from "@protocol/messages.ts";
+import type { PhoneAction, PhoneState } from "@protocol/phone.ts";
 
 export type Theme = "system" | "dark" | "light";
 
@@ -93,6 +94,9 @@ export interface Methods {
   /** The person carried on with cut-off work, or let it go, so it is not offered again. */
   settleCutOff: { params: { session: string }; result: null };
 
+  /** Phones as a second screen: turn them on or off, make the code a new phone scans, let one in, remove one. */
+  phone: { params: PhoneAction; result: PhoneState };
+
   chatOpen: { params: { session?: string }; result: string };
   chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };
   chatClose: { params: { chat: string }; result: null };
@@ -134,6 +138,8 @@ export interface Events {
   dark: { dark: boolean };
   /** The person asked to see this conversation, from a notification or the icon by the clock. */
   show: { chat: string };
+  /** Something about phones changed: one asks to be let in, connected or left. */
+  phone: { state: PhoneState };
   /** A chat's agent wants its page in the Browser panel put up or brought forward, or has lost the page it had. */
   agentPage: { chat: string; show: boolean };
   /** A page in the browser pane asked for a new window. */

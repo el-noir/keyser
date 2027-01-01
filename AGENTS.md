@@ -10,6 +10,8 @@ These are instructions for coding agents, keyser included. People should read [C
 - `packages/web`, `packages/browser`, `packages/lsp`, `packages/mcp`, `packages/security`: one subsystem each.
 - `packages/tui`: the full-screen session (`session/`, `components/`, `setup/`, `style/`).
 - `packages/cli`: the `keyser` command. The only package that wires the others together.
+- `packages/phone`: the page a phone loads to watch and steer the desktop app (`page/`, Preact, its own tsconfig) and
+  the lock on its link (`src/seal.ts`), which the hub shares. The door itself is `packages/cli/src/serve/phone.ts`.
 - `packages/protocol`: the types and line format between an app and `keyser serve`. Depends on nothing, not even Bun.
 - `apps/desktop`: the desktop app (Electron, React). A package of its own with its own `bun.lock`, not in the workspace.
   It drives the agent only through `keyser serve`. Its rules and layout are in `apps/desktop/README.md`.

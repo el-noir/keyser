@@ -36,6 +36,7 @@
 .rail button[aria-pressed="true"]::before { transform: scaleY(1); }
 .rail button svg { transition: transform var(--calm) var(--spring); }
 .rail button:hover svg { transform: translateY(-1px) scale(1.06); }
+.rail .badge.on { min-width: 8px; width: 8px; height: 8px; padding: 0; top: 6px; left: 38px; background: var(--added); }
 .rail .badge { position: absolute; top: 3px; left: 34px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--changed); color: var(--bar); font: 600 10px/15px var(--ui); text-align: center; }
 
 .columns-seam, .pane-seam { background: transparent; position: relative; z-index: 2; }

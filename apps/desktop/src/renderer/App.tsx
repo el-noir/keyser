@@ -5,6 +5,7 @@ import { ChatView } from "./features/chat/ChatView.tsx";
 import { saveFile } from "./features/editor/models.ts";
 import { FileTree } from "./features/files/FileTree.tsx";
 import { HistoryList } from "./features/history/HistoryList.tsx";
+import { PhoneWindow } from "./features/phone/PhoneWindow.tsx";
 import { Settings } from "./features/settings/Settings.tsx";
 import { EngineTrouble, Onboarding } from "./features/setup/Onboarding.tsx";
 import { Setup } from "./features/setup/Setup.tsx";
@@ -22,7 +23,7 @@ import "./features/shell/shell.css";
 const seam = <Separator className="columns-seam" style={{ width: 6 }} />;
 
 export function App() {
-  const { boot, project, dock, settings, setup, finder, onboarding, account, accountTrouble } = useApp();
+  const { boot, project, dock, settings, setup, finder, onboarding, account, accountTrouble, phone } = useApp();
   const layout = usePanes((s) => s.layout);
   useShortcuts();
   if (!boot) return null;
@@ -44,6 +45,7 @@ export function App() {
         </div>
       ) : <StartScreen />}
       {finder && project && !onboarding && <Finder />}
+      {phone && project && !onboarding && <PhoneWindow />}
       <Overlays />
     </div>
   );
