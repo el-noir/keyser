@@ -121,6 +121,7 @@ const handlers: Handlers = {
   terminalOpen: ({ cols, rows }, from) => project(from).terminals.open(cols, rows),
   terminalWrite: ({ id, data }, from) => done(from.project?.terminals.write(id, data)),
   terminalSize: ({ id, cols, rows }, from) => done(from.project?.terminals.resize(id, cols, rows)),
+  terminalSeen: ({ id, letters }, from) => done(from.project?.terminals.seen(id, letters)),
   terminalClose: ({ id }, from) => done(from.project?.terminals.close(id)),
 };
 

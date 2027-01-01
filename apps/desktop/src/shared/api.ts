@@ -175,6 +175,8 @@ export interface Methods {
   terminalOpen: { params: { cols: number; rows: number }; result: { id: string; shell: string; windowsBuild?: number } };
   terminalWrite: { params: { id: string; data: string }; result: null };
   terminalSize: { params: { id: string; cols: number; rows: number }; result: null };
+  /** So much of what a terminal printed has been drawn. A program that prints faster than that is made to wait. */
+  terminalSeen: { params: { id: string; letters: number }; result: null };
   terminalClose: { params: { id: string }; result: null };
 }
 
