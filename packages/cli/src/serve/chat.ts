@@ -29,7 +29,7 @@ const TITLES: Record<AskView["kind"], string> = {
 
 /** How long work that is being stopped may take to wind down when the app closes this conversation. */
 const CLOSE_MS = 2500;
-/** A save that takes no longer than this is done after every step. One that takes longer waits its turn. */
+/** Saves that take no longer than this are done after every step. Slower ones are put off, so that the work does not wait for them. */
 const QUICK_MS = 50;
 
 /** What is on its way while the model is still writing a step that changes something. */
@@ -73,6 +73,7 @@ function start(session: Session, version: string): Promise<number> {
   let task = "";
   let saved = 0;
   let took = 0;
+  let tookBefore = 0;
   let unsaved = false;
   let due: ReturnType<typeof setTimeout> | undefined;
   const save: (text: string, working?: boolean) => void = host.save;
@@ -134,7 +135,9 @@ function start(session: Session, version: string): Promise<number> {
     clearTimeout(due);
     due = undefined;
     if (!task) return;
-    const rest = saved + (took > QUICK_MS ? took * 20 : 0) - Date.now();
+    // One slow save is a busy computer, and the first of a program often is. Two in a row are a long conversation.
+    const slow = Math.min(took, tookBefore);
+    const rest = saved + (slow > QUICK_MS ? slow * 20 : 0) - Date.now();
     // Not left out, only put off: what happens next may be a long time coming, or the end of the program.
     if (rest > 0) return void (due = setTimeout(keep, rest));
     const from = Date.now();
@@ -149,7 +152,7 @@ function start(session: Session, version: string): Promise<number> {
       unsaved = true;
     }
     saved = Date.now();
-    took = saved - from;
+    [tookBefore, took] = [took, saved - from];
   };
 
   /** Puts a question on the screen and waits. Undefined when the work was stopped instead. */

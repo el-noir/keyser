@@ -52,8 +52,7 @@ export function toAnthropicMessages(messages: Message[]): WireMessage[] {
 }
 
 const STOP: Record<string, StopReason> = {
-  end_turn: "end",
-  stop_sequence: "end",
+  end_turn: "end", stop_sequence: "end",
   tool_use: "tool_use",
   max_tokens: "max_tokens",
   pause_turn: "pause",
@@ -240,11 +239,12 @@ export class AnthropicProvider implements Provider {
     // The SDK's own words when it was given no key and found none in its other sources.
     if (err instanceof Error && err.message.includes("Could not resolve authentication method")) return new ProviderError("No Anthropic API key was found. Save one with `keyser login anthropic`, or set ANTHROPIC_API_KEY.", { status: 401 });
     if (!(err instanceof Anthropic.APIError) || err.status === undefined) return err;
+    const { host } = new URL(this.client.baseURL);
     if (err.status === 401) {
       // Another program that shares the sign-in may have renewed it, and then the next request carries the new token.
       if (this.opts.token && (await this.opts.token().catch(() => this.sent)) !== this.sent) return trouble("busy", "Anthropic no longer takes this sign-in's old token", { status: 401, why: "The sign-in was renewed meanwhile." });
-      return new ProviderError(this.isOAuth ? "Anthropic rejected the sign-in. Sign in again." : "Anthropic rejected the API key. Save a working one with `keyser login anthropic`, or set ANTHROPIC_API_KEY.", { status: 401 });
+      return new ProviderError(this.isOAuth ? "Anthropic rejected the sign-in. Sign in again." : this.opts.baseUrl ? `${host} rejected the API key. Save a working one with \`keyser login\` and the provider's name.` : "Anthropic rejected the API key. Save a working one with `keyser login anthropic`, or set ANTHROPIC_API_KEY.", { status: 401 });
     }
-    return refusal(`HTTP ${err.status} from ${new URL(this.client.baseURL).host}: ${err.message}`, { status: err.status, text: JSON.stringify(err.error) ?? err.message, headers: err.headers as Headers });
+    return refusal(`HTTP ${err.status} from ${host}: ${err.message}`, { status: err.status, text: JSON.stringify(err.error) ?? err.message, headers: err.headers as Headers });
   }
 }

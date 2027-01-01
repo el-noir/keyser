@@ -5,6 +5,9 @@
 - The newest Claude models (Opus and Sonnet from 5.5, Fable) say between their steps what they found and what comes next.
   Keyser did not ask for these notes, so long work was silent. Now it shows them.
 - The replay page shows where an answer was lost and asked for again.
+- On a busy computer the desktop app could lose the last steps of a chat when its engine was killed, because one slow
+  save put off the next ones. Only long conversations are saved less often now.
+- A provider with an address of its own that refuses your key is named in the message, and not taken for Anthropic.
 - A model on your own computer that writes its tool calls into the answer as text, as Qwen 2.5 Coder often does through
   Ollama, now gets them carried out. Before, the call was shown and nothing happened.
 - A saved conversation goes on after an update of Keyser, a change of its settings or another sign-in. Anthropic's newest
