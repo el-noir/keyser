@@ -1,6 +1,6 @@
 // What the agent did, one line per step, in the order it happened.
 import { BookmarkSimple, Browsers, CaretRight, Code, FilePlus, FileText, GitFork, Globe, Lightning, ListChecks, MagnifyingGlass, PencilSimple, Question, TerminalWindow, Wrench, X, type Icon } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Step } from "@protocol/messages.ts";
 import { Counts, DiffLines } from "@/components/DiffLines.tsx";
 import { count, printed } from "@/lib/words.ts";
@@ -8,6 +8,7 @@ import { inProject } from "@/state/live.ts";
 import { usePanes } from "@/state/panes.ts";
 import { kindOf, rows, type StepRow } from "@/state/transcript.ts";
 import { CopyButton } from "./CopyButton.tsx";
+import "./far.css";
 
 export { inProject } from "@/state/live.ts";
 
@@ -19,11 +20,18 @@ const ICONS: Record<string, Icon> = {
 };
 /** Lines of what a command printed that are shown before the person asks for all of them. */
 const OUTPUT = 12;
+/** Lines that are kept together, so that the browser can leave out those far from the screen all at once. */
+const TOGETHER = 50;
 
 /** `live` while the work is going on. What a step printed is shown when asked for: the live view has it meanwhile. */
-export const Steps = ({ steps, live }: { steps: Step[]; live?: boolean }) => <div className="steps">{useMemo(() => rows(steps), [steps]).map((row) => <Row key={row.steps[0]!.n} row={row} live={live} />)}</div>;
+export function Steps({ steps, live }: { steps: Step[]; live?: boolean }) {
+  const all = useMemo(() => rows(steps), [steps]);
+  const some = (from: number) => all.slice(from, from + TOGETHER).map((row) => <Row key={row.steps[0]!.n} row={row} live={live} />);
+  return <div className="steps">{Array.from({ length: Math.ceil(all.length / TOGETHER) }, (_, i) => <div key={i} className={(i + 2) * TOGETHER < all.length ? "far" : undefined}>{some(i * TOGETHER)}</div>)}</div>;
+}
 
-function Row({ row: { verb, steps }, live }: { row: StepRow; live?: boolean }) {
+/** Drawn again only when one of its own steps changed: long work has thousands of these, and something in it changes all the time. */
+const Row = memo(function Row({ row: { verb, steps }, live }: { row: StepRow; live?: boolean }) {
   const step = steps[0]!;
   const failed = step.state === "failed";
   const more = steps.length === 1 && Boolean(step.diff?.length || step.output?.trim());
@@ -54,7 +62,7 @@ function Row({ row: { verb, steps }, live }: { row: StepRow; live?: boolean }) {
       {open && <More step={step} />}
     </div>
   );
-}
+}, (a, b) => a.live === b.live && a.row.steps.length === b.row.steps.length && a.row.steps.every((s, i) => s === b.row.steps[i]));
 
 function More({ step }: { step: Step }) {
   const [all, setAll] = useState(false);

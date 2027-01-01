@@ -68,7 +68,8 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
       </div>
     </>
   );
-});
+  // The chat is a new one with every word that arrives. Only the newest message has a use for that.
+}, (a, b) => a.turn === b.turn && a.last === b.last && a.since === b.since && a.activity === b.activity && (a.chat === b.chat || (!b.last && a.chat.engine === b.chat.engine)));
 
 /** What the person wrote. */
 export function Said({ text, added }: { text: string; added?: boolean }) {
@@ -98,7 +99,7 @@ function Clock({ since }: { since: number }) {
 
 const TONES = { quiet: Info, warning: Warning, error: WarningCircle };
 
-function BlockView({ block, quiet, live }: { block: Block; quiet?: boolean; live?: boolean }) {
+const BlockView = memo(function BlockView({ block, quiet, live }: { block: Block; quiet?: boolean; live?: boolean }) {
   switch (block.kind) {
     case "text": return <Markdown text={block.text} quiet={quiet} live={live} />;
     case "steps": return <Steps steps={block.steps} live={live} />;
@@ -108,7 +109,7 @@ function BlockView({ block, quiet, live }: { block: Block; quiet?: boolean; live
       return <div className={`note ${block.tone}`}><Mark size={14} /><span>{block.text}</span></div>;
     }
   }
-}
+});
 
 function Result({ turn, steps, chat, last }: { turn: Turn; steps: Step[]; chat: Chat; last: boolean }) {
   const [undone, setUndone] = useState<{ title: string; lines: string[] } | null>(null);

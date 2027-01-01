@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test test/unit",
     "test:app": "playwright test",
+    "soak": "node scripts/soak.ts",
     "check": "bun run typecheck && bun run test && bun run build",
     "engine": "bun scripts/build-engine.ts",
     "dist": "bun run build && bun run engine && electron-builder --publish never"
