@@ -6,12 +6,12 @@ import type { AccountEvent, AccountMethods } from "@protocol/messages.ts";
 import type { Events } from "@shared/api.ts";
 import { isQuitting, stay, where } from "./background.ts";
 import { Engine } from "./engine.ts";
-import { log } from "./log.ts";
 import { hush, watchWindow } from "./mini.ts";
 import { AGENT_PARTITION } from "./pages.ts";
 import { Project } from "./project.ts";
 import { HOME, isHome } from "./page.ts";
 import * as store from "./store.ts";
+import { log } from "./log.ts";
 
 /** Height of the bar that holds the chat tabs. The system draws its own buttons over the end of it. */
 const BAR = 42;

@@ -11,7 +11,6 @@ import { usePanes } from "./panes.ts";
 import { restore, watchLayout } from "./layout.ts";
 import { easeInto, spread } from "./look.ts";
 import { watchMini } from "./mini.ts";
-import { together } from "./arrive.ts";
 
 export type Dock = "files" | "history" | null;
 
@@ -244,8 +243,7 @@ export async function start() {
   easeInto(boot.accelerated);
   window.keyser.on("dark", ({ dark }) => show(dark));
   watchMini();
-  const arrive = together((chat, event) => useChats.getState().receive(chat, event));
-  window.keyser.on("chat", ({ chat, event }) => arrive(chat, event));
+  window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
   window.keyser.on("show", ({ chat }) => {
     const found = Object.values(useChats.getState().chats).find((c) => c.engine === chat);
     if (!found) return;

@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { AskAnswer, ChatEvent, ChatMethods, Params, PastChat, Result } from "@protocol/messages.ts";
 import { errorText } from "@/lib/words.ts";
 import { account, attempt, say, settleCutOff, useApp } from "./app.ts";
+import { together } from "./arrive.ts";
 import { useFiles } from "./files.ts";
 import { followWork, forgetLive } from "./live.ts";
 import { apply, emptyTalk, type Talk } from "./transcript.ts";
@@ -103,7 +104,7 @@ export const useChats = create<ChatsState>((set, get) => {
       set({ active: key });
       void wake(key);
     },
-    receive: (engine, event) => {
+    receive: together((engine, event) => {
       const chat = Object.values(get().chats).find((c) => c.engine === engine);
       if (!chat) return void (waking && early.set(engine, [...(early.get(engine) ?? []), event]));
       change(chat.key, (c) => {
@@ -120,7 +121,7 @@ export const useChats = create<ChatsState>((set, get) => {
       followWork(event, chat.key === get().active);
       if (event.type === "idle") void get().loadPast();
       if (event.type === "idle" || (event.type === "step" && CHANGES.has(event.step.tool))) useFiles.getState().refresh();
-    },
+    }),
     draft: (key, draft) => change(key, (c) => ({ ...c, draft })),
     loadPast: async () => {
       const folder = useApp.getState().project?.root;
