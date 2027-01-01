@@ -11,6 +11,7 @@ import { receiptRows, type Receipt } from "../proof/receipt.ts";
 import { UsageError } from "../io/usage.ts";
 import { titleOf } from "../session/store.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
+import { plainly } from "./damaged.ts";
 import { earlier, keepEarlier, keepWriting, shareEarlier, takeWriting } from "./beside.ts";
 import { fewerPictures } from "@agent-harness/protocol/hub.ts";
 import { appPage } from "./page.ts";
@@ -429,7 +430,7 @@ export async function serveChat(args: string[], version: string): Promise<number
   } catch (e) {
     // The app is listening for lines, so the reason goes to it and not only to the log.
     // The terminal names the id that was typed. In an app nobody typed one.
-    const message = e instanceof UsageError && args.includes("--session") && /^No saved session/.test(e.message) ? "This conversation is no longer saved on this computer." : e instanceof Error ? e.message : String(e);
+    const message = e instanceof UsageError && args.includes("--session") && /^No saved session/.test(e.message) ? "This conversation is no longer saved on this computer." : plainly(e instanceof Error ? e.message : String(e));
     process.stdout.write(JSON.stringify({ event: { type: "failed", message } satisfies ChatEvent }) + "\n");
     return 1;
   }

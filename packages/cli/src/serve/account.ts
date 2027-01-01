@@ -6,10 +6,11 @@ import { keyRejected, providerStatus } from "../commands/accounts.ts";
 import { savedSettingRows } from "../commands/chat.ts";
 import { KEY_PAGES, TWINS, explain } from "../commands/onboard.ts";
 import { LOCAL, NAMES, localServerUp, testModel } from "../commands/setup.ts";
-import { SETTING_KEYS, loadSettings, saveUserSetting, type SettingKey } from "../config/settings.ts";
+import { SETTING_KEYS, loadSettings, saveUserSetting, userSettingsFile, type SettingKey } from "../config/settings.ts";
 import { checkModelName, effortsFor, listFailure, listModels } from "../providers/models.ts";
 import { loadSession as loadClaudeSession } from "@agent-harness/core/auth/claude.ts";
 import { listSessions } from "../session/store.ts";
+import { damaged, keysFile, putAside, trouble } from "./damaged.ts";
 import { commandState, installCommand, removeCommand } from "../commands/update.ts";
 import { updateState } from "../update/release.ts";
 import { CLAUDE_ABOUT, SignIns } from "./signin.ts";
@@ -53,11 +54,15 @@ export async function serveAccount(version: string): Promise<number> {
   let send: (event: AccountEvent) => void = () => {};
   const signIns = new SignIns((url) => send({ type: "browser", url }));
   const wire: Wire<AccountEvent> = serve<AccountMethods, AccountEvent>({
-    state: async () => ({ version, model: loadSettings(process.cwd()).values.model, providers: await providerRows() }),
+    state: async () => {
+      const wrong = trouble();
+      return { version, model: damaged(userSettingsFile()) ? undefined : loadSettings(process.cwd()).values.model, providers: await providerRows(), ...(wrong ? { trouble: wrong } : {}) };
+    },
     saveKey: async ({ provider: id, key }) => {
       const entry = provider(id);
       if (!entry.keyEnv) throw new Error(`${id} needs no key.`);
       if (!key.trim()) throw new Error("Paste the key first.");
+      putAside(keysFile());
       const before = resolveCredentials(id, entry);
       saveKey(id, key.trim());
       const rejected = await keyRejected(id, entry);
@@ -96,6 +101,7 @@ export async function serveAccount(version: string): Promise<number> {
           throw new Error(`${what} ${fix}`);
         }
       }
+      putAside(userSettingsFile());
       saveUserSetting("model", model);
       const effort = loadSettings(process.cwd()).values.effort;
       if (effort && !effortsFor(model).levels.includes(effort)) saveUserSetting("effort", undefined);

@@ -71,7 +71,8 @@ export interface PastChat {
 }
 
 export interface AccountMethods {
-  state: { params: undefined; result: { version: string; model: string | undefined; providers: ProviderRow[] } };
+  /** `trouble` says what is wrong with the saved settings or keys, when something is. */
+  state: { params: undefined; result: { version: string; model: string | undefined; providers: ProviderRow[]; trouble?: string } };
   /** Checks the key with the provider and saves it. Fails with the provider's own words when it is refused. */
   saveKey: { params: { provider: string; key: string }; result: null };
   removeKey: { params: { provider: string }; result: null };

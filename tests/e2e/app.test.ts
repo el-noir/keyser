@@ -157,6 +157,28 @@ test("a conversation that cannot open says why", async () => {
   expect(await a.close()).toBe(1);
 }, SLOW);
 
+test("settings and keys that are damaged are put aside, and choosing a model starts new ones", async () => {
+  const [config, keys] = [join(d.home, "config.json"), join(d.home, "auth.json")];
+  writeFileSync(config, '{"model": "lab/sm');
+  writeFileSync(keys, "{");
+  const chat = app(d, ["chat", "--cwd", folder]);
+  expect((await chat.next("failed")).message).toBe("Your settings file is damaged and cannot be read. Choose a model to start a new one.");
+
+  const a = app(d, ["account"]);
+  const state = await a.call<{ model?: string; providers: ProviderRow[]; trouble?: string }>("state");
+  expect(state.model).toBeUndefined();
+  expect(state.providers.length).toBeGreaterThan(3);
+  expect(state.trouble).toContain("keys was damaged");
+  expect(state.trouble).toContain("Choose a model to start a new one");
+  // Nothing is dropped before the person has chosen: the damaged settings may have kept commands in the sandbox.
+  expect(readFileSync(config, "utf8")).toBe('{"model": "lab/sm');
+  await a.call("useModel", { model: "lab/small" });
+  expect(await a.call<{ model?: string }>("state")).toMatchObject({ model: "lab/small" });
+  expect(readFileSync(`${config}.damaged`, "utf8")).toBe('{"model": "lab/sm');
+  expect(readFileSync(`${keys}.damaged`, "utf8")).toBe("{");
+  await a.close();
+}, SLOW);
+
 test("closing the app in the middle of work keeps the conversation", async () => {
   d.file("a.txt", "one\n");
   const a = app(d, args());

@@ -87,6 +87,7 @@ export async function refreshAccount() {
     const state = await account("state");
     const { setup, onboarding } = useApp.getState();
     set({ account: state, accountTrouble: "", onboarding: onboarding || (!state.model && !setup) });
+    if (state.trouble) say(state.trouble);
   } catch (e) {
     set({ accountTrouble: errorText(e) });
     // With a project open there is a window to say it in. Without one, the trouble is the whole screen.
