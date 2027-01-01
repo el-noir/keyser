@@ -95,11 +95,14 @@ export function updateNotice(current: string, env: Env = process.env): string | 
   return note.latest && later(note.latest, current) ? `Keyser ${note.latest} is out (you have ${current}). Update with: keyser update` : undefined;
 }
 
+/** Enough for a slow line, and an end for one that hangs. */
+const DOWNLOAD_MS = 30 * 60_000;
+
 /** Downloads one file of a release and checks it against the release's SHA256SUMS. Nothing is returned unless it matches. */
 export async function fetchReleaseFile(version: string, name: string, env: Env = process.env): Promise<Buffer> {
   const base = filesUrl(version, env);
   const get = async (file: string) => {
-    const res = await fetch(`${base}/${file}`, { headers: { "user-agent": "keyser" }, redirect: "follow" });
+    const res = await fetch(`${base}/${file}`, { headers: { "user-agent": "keyser" }, redirect: "follow", signal: AbortSignal.timeout(DOWNLOAD_MS) });
     if (!res.ok) throw new Error(`Could not download ${file}: the server answered ${res.status}.`);
     return Buffer.from(await res.arrayBuffer());
   };
