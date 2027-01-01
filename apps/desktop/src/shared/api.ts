@@ -72,6 +72,9 @@ export interface Entry {
   folder: boolean;
 }
 
+/** Most things of one folder that the tree shows. A list that is one longer says that there are more. */
+export const LISTED = 2000;
+
 export type FileContent =
   | { kind: "text"; text: string; stamp: number }
   | { kind: "picture"; url: string }
@@ -150,6 +153,7 @@ export interface Methods {
   /** Says which web page in the Browser panel is the one this chat's agent works in, by the id of its contents. */
   pageReady: { params: { chat: string; contents: number }; result: null };
 
+  /** What is in a folder, never more than one over LISTED. */
   list: { params: { folder: string }; result: Entry[] };
   /** Every file worth offering by name: what git knows about, or a walk that skips the usual build folders. */
   allFiles: { params: undefined; result: string[] };

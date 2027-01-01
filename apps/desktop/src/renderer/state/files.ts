@@ -1,6 +1,7 @@
 // The project's files as the window knows them: the open folders, what changed in git, and edits not saved yet.
 import { create } from "zustand";
-import type { Entry, GitMark, GitState } from "@shared/api.ts";
+import { LISTED, type Entry, type GitMark, type GitState } from "@shared/api.ts";
+import { oneAtATime } from "@/lib/turns.ts";
 import { errorText } from "@/lib/words.ts";
 import { attempt, say } from "./app.ts";
 
@@ -32,34 +33,44 @@ export const useFiles = create<FilesState>((set, get) => {
   /** The .git folder is watched too, so a commit made in a terminal shows at once. */
   const watch = () => void window.keyser.call("watch", { folders: ["", ".git", ...Object.keys(get().open)] }).catch(() => {});
 
-  const readGit = async () => {
+  const readGit = oneAtATime(async () => {
     const git = await window.keyser.call("gitState").catch(() => NONE);
     set({ git, marks: Object.fromEntries(git.files.map((f) => [f.path, f.mark])) });
+  });
+
+  const list = async (folder: string) => {
+    try {
+      const entries = await window.keyser.call("list", { folder });
+      if (entries.length > LISTED && !get().folders[folder]) say(`${folder || "This project"} holds more than ${LISTED.toLocaleString("en")} files. The first ones are shown here, and Find a file looks through more of them.`);
+      set((s) => ({ folders: { ...s.folders, [folder]: entries.slice(0, LISTED) } }));
+    } catch (e) {
+      // Of the project itself there is none above, and every chat in it is stuck until it is back.
+      if (!folder) return say(errorText(e));
+      // The folder is gone. The one above it lists what is left.
+      set((s) => {
+        const { [folder]: _, ...folders } = s.folders;
+        const { [folder]: __, ...open } = s.open;
+        return { folders, open };
+      });
+    }
   };
+  /** Each folder in its own turn: one that is written to all the time is not listed over and over at once. */
+  const lists = new Map<string, (given: undefined) => Promise<void>>();
 
   return {
     folders: {}, open: {}, selected: "", git: NONE, marks: {}, unsaved: {}, tick: 0,
     reset: () => {
       clearTimeout(pending);
+      lists.clear();
       set({ folders: {}, open: {}, selected: "", git: NONE, marks: {}, unsaved: {}, tick: 0 });
       void get().load("");
-      void readGit();
+      void readGit(undefined);
       watch();
     },
-    load: async (folder) => {
-      try {
-        const entries = await window.keyser.call("list", { folder });
-        set((s) => ({ folders: { ...s.folders, [folder]: entries } }));
-      } catch (e) {
-        // Of the project itself there is none above, and every chat in it is stuck until it is back.
-        if (!folder) return say(errorText(e));
-        // The folder is gone. The one above it lists what is left.
-        set((s) => {
-          const { [folder]: _, ...folders } = s.folders;
-          const { [folder]: __, ...open } = s.open;
-          return { folders, open };
-        });
-      }
+    load: (folder) => {
+      const go = lists.get(folder) ?? oneAtATime(() => list(folder));
+      lists.set(folder, go);
+      return go(undefined);
     },
     toggle: (folder, open = !get().open[folder]) => {
       set((s) => {
@@ -86,7 +97,7 @@ export const useFiles = create<FilesState>((set, get) => {
       clearTimeout(pending);
       pending = setTimeout(() => {
         set((s) => ({ tick: s.tick + 1 }));
-        void readGit();
+        void readGit(undefined);
       }, 150);
     },
     setUnsaved: (path, unsaved) => {

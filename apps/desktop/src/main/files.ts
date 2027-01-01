@@ -1,8 +1,8 @@
 // The project's files: listing, reading, saving, and noticing changes made elsewhere.
 import { watch, type FSWatcher } from "node:fs";
-import { access, mkdir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, opendir, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
-import type { Entry, FileContent } from "@shared/api.ts";
+import { LISTED, type Entry, type FileContent } from "@shared/api.ts";
 import { git } from "./git.ts";
 import { inside, named } from "./paths.ts";
 
@@ -19,8 +19,10 @@ const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base"
 
 export async function list(root: string, folder: string): Promise<Entry[]> {
   const full = await inside(root, folder);
-  const found = await readdir(full, { withFileTypes: true });
-  const entries = await Promise.all(found.filter((e) => !HIDDEN.has(e.name)).map(async (e): Promise<Entry> => {
+  let found = (await readdir(full, { withFileTypes: true })).filter((e) => !HIDDEN.has(e.name));
+  // Putting hundreds of thousands of names in order as people do takes seconds, and every window waits for it.
+  if (found.length > LISTED) found = found.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || (a.name < b.name ? -1 : 1)).slice(0, LISTED + 1);
+  const entries = await Promise.all(found.map(async (e): Promise<Entry> => {
     const path = join(full, e.name);
     const isFolder = e.isSymbolicLink() ? await stat(path).then((s) => s.isDirectory(), () => false) : e.isDirectory();
     return { name: e.name, path: named(root, path), folder: isFolder };
@@ -35,11 +37,16 @@ export async function allFiles(root: string): Promise<string[]> {
   const folders = [root];
   while (folders.length && names.length < MAX_NAMES) {
     const folder = folders.shift()!;
-    for (const e of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
-      if (HIDDEN.has(e.name)) continue;
-      if (e.isDirectory()) {
-        if (!HEAVY.has(e.name)) folders.push(join(folder, e.name));
-      } else if (e.isFile()) names.push(named(root, join(folder, e.name)));
+    try {
+      // Read piece by piece: one folder alone can hold more than will ever be used.
+      for await (const e of await opendir(folder, { bufferSize: 1000 })) {
+        if (HIDDEN.has(e.name)) continue;
+        if (e.isDirectory()) {
+          if (!HEAVY.has(e.name)) folders.push(join(folder, e.name));
+        } else if (e.isFile() && names.push(named(root, join(folder, e.name))) >= MAX_NAMES) break;
+      }
+    } catch {
+      // A folder that may not be read, or is gone by now.
     }
   }
   return names;
