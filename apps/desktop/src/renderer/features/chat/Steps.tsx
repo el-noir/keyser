@@ -32,7 +32,7 @@ function Row({ row: { verb, steps }, live }: { row: StepRow; live?: boolean }) {
   const Mark = failed ? X : ICONS[step.tool] ?? Wrench;
   const command = step.tool === "bash";
   return (
-    <div className={`step-item${open ? " open" : ""}`}>
+    <div className={`step-item${open ? " open" : ""}`} data-step={step.n}>
       <div className={`step ${step.state} k-${kindOf(step.tool)}${more ? " more" : ""}`} title={failed ? "This did not work" : undefined} onClick={() => more && setOpen(!open)}>
         <span className="mark">{step.state === "running" ? <span className="spinner" role="img" aria-label="Running" /> : <Mark size={13} weight={failed ? "bold" : "regular"} />}</span>
         <button className="verb" disabled={!more} aria-expanded={more ? open : undefined} onClick={(e) => {

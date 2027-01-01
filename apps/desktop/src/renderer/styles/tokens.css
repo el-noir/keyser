@@ -1,6 +1,5 @@
 /* Surfaces are near-black panels that float on a darker window. One accent says where Keyser is and what it is doing;
    each kind of step has a colour of its own, and the rest of the colour comes from code, file icons and git. */
-@property --turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 :root {
   --canvas: #08080a; --chat: #121215; --bar: #0d0d10; --editor: #0f0f12; --terminal: #0b0b0d; --raised: #1b1b20; --selected: #2a2a32; --hover: #ffffff0b; --pressed: #ffffff16;
   --seam: #08080a; --line: #25252c; --line-strong: #3b3b45; --ring: #ffffff12;

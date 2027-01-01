@@ -27,6 +27,8 @@ export interface MiniState {
   kind: string;
   /** When the work began, for the clock. */
   since: number | null;
+  /** For work that is done: until when that is still news. After it the window shows nothing is running, or goes. */
+  until?: number;
   steps: number;
   /** The last lines of the change being written, or of what a command printed. */
   lines: { sign: "+" | "-" | " " | "$"; text: string }[];
@@ -53,6 +55,8 @@ export interface Boot {
   project: ProjectInfo | null;
   recent: ProjectInfo[];
   onClose: OnClose;
+  /** False when this computer draws the window without a graphics card, where every moving thing costs processor time. */
+  accelerated: boolean;
   /** Work that was going on when the app last stopped without warning, such as when the computer was shut down. */
   cutOff: Unfinished[];
 }

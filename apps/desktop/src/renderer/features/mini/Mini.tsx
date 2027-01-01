@@ -33,7 +33,7 @@ export function Mini() {
   const { phase } = state;
   const front = () => void window.keyser.call("miniFront");
   return (
-    <main className={`mini ambient ${phase} k-${state.kind}`} aria-label="What Keyser is doing now">
+    <main className={`mini ${phase} k-${state.kind}`} aria-label="What Keyser is doing now">
       <header>
         <Mark state={phase === "working" ? (state.lines.length || state.subject ? "doing" : "thinking") : phase === "done" ? "done" : "still"} size={18} />
         <span className="doing">

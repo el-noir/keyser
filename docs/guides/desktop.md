@@ -50,7 +50,9 @@ While Keyser works, the chat shows it as it happens:
 - Under the steps a live view says what Keyser is doing this moment. A change is written out line by line, and a
   command shows what it printed when it ends.
 - A strip under "Working" shows where the time went. The grey pieces are the model thinking, the coloured ones are
-  steps. Point at a piece to see which step it was and how long it took.
+  steps. Point at a piece to see which step it was and how long it took; the step lights up in the list.
+- When the work is over, **Replay** beside the strip plays it again: the live view comes back and walks through the
+  steps one by one, with each change written out as it was. It only shows what happened. Nothing is run again.
 - With **Following** on, the file Keyser is reading or editing is marked in the files list, and a file it changes
   opens beside the chat with the change marked. Click **Following** on the live view to turn that off.
 - A small window can show the same thing above your other apps. It comes up by itself while Keyser works and its
@@ -60,6 +62,8 @@ While Keyser works, the chat shows it as it happens:
 
 **Settings > Look** has the accent colour, how much moves in the window (full, calm or off), and the same Follow
 switch. These are kept on this computer.
+On a computer that draws windows without a graphics card, movement starts at calm, because movement that never ends
+costs processor time there. You can still choose full.
 
 ## The first start
 

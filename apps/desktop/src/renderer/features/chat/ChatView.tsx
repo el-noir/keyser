@@ -76,7 +76,7 @@ function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
   const session = talk.state?.id ?? chat.session;
   const cut = useApp((s) => s.cutOff.some((c) => c.session === session)) && talk.status === "ready" && talk.since === null;
   return (
-    <main className={`chat ambient${wide ? " wide" : ""}${talk.since !== null ? " working" : ""}${justDone ? " just-done" : ""}`} aria-label="Chat">
+    <main className={`chat${wide ? " wide" : ""}${talk.since !== null ? " working" : ""}${justDone ? " just-done" : ""}`} aria-label="Chat">
       {talk.status === "failed" ? <Failed chat={chat} /> : chat.early ? <div className="talk"><div><Said text={chat.early} /><div className="turn"><div className="fold working"><span className="spinner" aria-hidden /><span>Starting</span></div></div></div></div> : !talk.turns.length ? <Fresh chat={chat} /> : (
         <div ref={scroll} className="talk" onWheel={look} onPointerUp={look} onKeyUp={look} onScroll={(e) => {
           // Reaching the end follows again. Leaving it counts only when the person did it, not when the text grew.

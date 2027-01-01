@@ -19,7 +19,7 @@ const FIT = 3;
 type Phase = MiniState["phase"];
 
 /** What one chat has to show. `now` decides whether work that ended is still news. */
-export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines"> {
+export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until"> {
   const { talk } = chat;
   const turn = talk.turns.at(-1);
   const steps = turn?.blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])) ?? [];
@@ -37,7 +37,7 @@ export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "head
       : [];
     return { phase: "working", headline, subject: running && !talk.activity ? (path ? nameOf(path) : step.what) : "", kind: step && !answering ? kindOf(step.tool) : "think", since: talk.since, steps: steps.length, lines };
   }
-  if (turn?.ended !== undefined && now - turn.ended < LINGER) return { phase: "done", headline: turn.seconds !== undefined ? `Done in ${duration(turn.seconds)}` : "Done", subject: turn.asked, kind: "done", since: null, steps: steps.length, lines: [] };
+  if (turn?.ended !== undefined && now - turn.ended < LINGER) return { phase: "done", headline: turn.seconds !== undefined ? `Done in ${duration(turn.seconds)}` : "Done", subject: turn.asked, kind: "done", since: null, steps: steps.length, lines: [], until: turn.ended + LINGER };
   return { phase: "idle", headline: "Ready", subject: "", kind: "think", since: null, steps: 0, lines: [] };
 }
 
@@ -49,35 +49,36 @@ export function pickMini(chats: Chat[], active: string, now: number) {
 }
 
 let sent = "";
-let timer: ReturnType<typeof setTimeout> | undefined;
-/** Looks again once finished work has stopped being news. Apart from `timer`, so it never holds back what is new. */
-let later: ReturnType<typeof setTimeout> | undefined;
+let queued = false;
 
 function tell() {
-  timer = undefined;
-  clearTimeout(later);
-  later = undefined;
+  queued = false;
   const app = useApp.getState();
   const { chats, order, active } = useChats.getState();
   const look = useLook.getState();
-  const now = Date.now();
-  const found = app.project ? pickMini(order.flatMap((key) => (chats[key] ? [chats[key]] : [])), active, now) : undefined;
+  const found = app.project ? pickMini(order.flatMap((key) => (chats[key] ? [chats[key]] : [])), active, Date.now()) : undefined;
   const state: MiniState = {
     chat: found?.chat.engine ?? "", title: found?.chat.title ?? "", project: app.project?.name ?? "",
     ...(found?.view ?? { phase: "idle" as const, headline: "Ready", subject: "", kind: "think", since: null, steps: 0, lines: [] }),
     dark: app.dark, accent: look.accent, motion: look.motion, pinned: look.pinned && !!app.project, away: look.mini,
   };
-  // Work that has just ended stops being news a little later, with nothing else happening to say so.
-  if (state.phase === "done") later = setTimeout(tell, LINGER);
   const text = JSON.stringify(state);
   if (text === sent) return;
   sent = text;
   void window.keyser.call("mini", { state }).catch(() => {});
 }
 
-/** Keeps the small window told. Many changes in a row are told once. */
+/**
+ * Keeps the small window told. Many changes in a row are told once, at the end of the piece of work that made them.
+ * No timer is used: a window that is out of sight gets its timers late, and that is exactly when this matters. For the
+ * same reason the main process, not this page, notices when finished work stops being news.
+ */
 export function watchMini() {
-  const soon = () => void (timer ??= setTimeout(tell, 90));
+  const soon = () => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(tell);
+  };
   useChats.subscribe(soon);
   useLook.subscribe(soon);
   useApp.subscribe((now, was) => {

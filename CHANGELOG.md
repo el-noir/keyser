@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+- In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
+  one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
+  piece of the time strip lights the step it stands for.
 - The desktop app has a small window that stays above other apps and shows what Keyser is doing: the step under way,
   the lines being written, a question that waits for you. It comes up by itself while Keyser works and its own window
   is closed, made small or behind another app, and goes when you come back. The button on the live view opens it by
   hand. Settings > Look turns it off.
+- On a computer that draws windows without a graphics card, the desktop app starts with movement set to Calm, because
+  movement that never ends costs processor time there. Settings > Look changes it. Calm and Off now stop every loop.
 - More of the desktop app moves: panels arrive one after another, a light runs up the chat when the work ends, and a
   new accent or theme spreads out from where you picked it.
 - The desktop app has a new look. The chat, the panes and the files each float on a panel of their own, and one

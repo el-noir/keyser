@@ -34,6 +34,7 @@ const handlers: Handlers = {
     project: from.project ? store.describe(from.project.root) : null,
     recent: store.recent(),
     onClose: store.load().onClose,
+    accelerated: String((app.getGPUFeatureStatus() as unknown as Record<string, string>).gpu_compositing ?? "").startsWith("enabled"),
     cutOff: store.load().cutOff,
   }),
   setTheme: ({ theme }) => {

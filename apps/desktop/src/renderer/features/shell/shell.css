@@ -15,7 +15,7 @@
 .chat-tab:hover .icon-button, .chat-tab[aria-selected="true"] .icon-button, .chat-tab:focus-within .icon-button { visibility: visible; }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 /* A chat at work has a small ring that turns, in the accent. */
-.dot.working { width: 11px; height: 11px; margin: 0 -2px; background: conic-gradient(from 0deg, transparent 20%, var(--accent)); -webkit-mask: radial-gradient(circle, transparent 3.2px, #000 3.7px); mask: radial-gradient(circle, transparent 3.2px, #000 3.7px); animation: spin 0.9s linear infinite; }
+.dot.working { width: 11px; height: 11px; margin: 0 -2px; background: conic-gradient(from 0deg, transparent 20%, var(--accent)); -webkit-mask: radial-gradient(circle, transparent 3.2px, #000 3.7px); mask: radial-gradient(circle, transparent 3.2px, #000 3.7px); animation: spin 0.9s linear infinite; will-change: transform; }
 .dot.waiting { background: var(--changed); box-shadow: 0 0 0 3px color-mix(in srgb, var(--changed) 22%, transparent); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.35; } }
 .title-bar > .icon-button { align-self: center; margin: 0 8px; }
@@ -112,3 +112,6 @@
 /* A change of colour or theme spreads out from where it was picked. The script gives the circle its place and size. */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-new(root) { z-index: 2; }
+/* A tab that opens, in the title bar or in a pane, grows into its place. */
+@keyframes tab-in { from { opacity: 0; transform: scale(0.86); max-width: 40px; } }
+.chat-tab, .pane-tab { animation: tab-in 0.3s var(--spring) both; transform-origin: left center; }

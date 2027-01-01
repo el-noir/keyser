@@ -19,22 +19,24 @@ const DOING: Record<string, string> = {
 const FIT = 7;
 
 /** `step` is the newest step of the work, or nothing once the answer is being written after it. */
-export function Stage({ step, activity, answering }: { step: Step | undefined; activity: string; answering: boolean }) {
+export function Stage({ step, activity, answering, replay = false }: { step: Step | undefined; activity: string; answering: boolean; /** Shows a step of work that is over, as it was. */ replay?: boolean }) {
   const follow = useLook((s) => s.follow);
   const pinned = useLook((s) => s.pinned);
-  const running = step?.state === "running";
+  const running = step !== undefined && (replay || step.state === "running");
   const path = step?.path && inProject(step.path);
   // Something said about the moment itself, such as waiting for the person, comes before the name of the step.
   const headline = activity || (running ? DOING[step.tool] ?? step.verb : answering ? "Writing the answer" : "Thinking");
   const subject = running && !activity ? (path ? nameOf(path) : step.what) : "";
   return (
-    <section className={`now-stage k-${step ? kindOf(step.tool) : "think"}${running ? " running" : ""}`} aria-label="What Keyser is doing now">
+    <section className={`now-stage k-${step ? kindOf(step.tool) : "think"}${running ? " running" : ""}${replay ? " replay" : ""}`} aria-label={replay ? "What Keyser did, played again" : "What Keyser is doing now"}>
       <header>
         <Mark state={running ? "doing" : "thinking"} size={17} />
         <span className="doing"><span className="shine ambient">{headline}</span>{subject && <b className={path ? "cut" : "cut mono"}>{subject}</b>}</span>
         <span className="space" />
+        {!replay && <>
         <button className="follow pin" aria-pressed={pinned} aria-label="Small window" data-tip={pinned ? "Close the small window" : "Show this in a small window that stays above other apps"} onClick={() => setLook({ pinned: !pinned })}><PictureInPicture size={14} weight={pinned ? "fill" : "regular"} /></button>
         <button className="follow" aria-pressed={follow} data-tip={follow ? "Files Keyser changes open beside the chat. Click to stop that." : "Open the files Keyser changes beside the chat, as it works"} onClick={() => setLook({ follow: !follow })}><Eye size={14} weight={follow ? "fill" : "regular"} />{follow ? "Following" : "Follow"}</button>
+        </>}
       </header>
       {step && !answering && <View key={step.n} step={step} path={path || undefined} />}
       <i className="sweep ambient" aria-hidden />

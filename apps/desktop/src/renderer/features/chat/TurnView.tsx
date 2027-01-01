@@ -31,11 +31,26 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
   const [open, setOpen] = useState<boolean>();
   const shown = open ?? (working || (last && steps.length <= 8));
   const sum = summary(steps);
+  // Work that is over can be played again: each step in turn is shown as it was, in the live view.
+  const [replay, setReplay] = useState<number | null>(null);
+  const playing = replay === null || working ? undefined : steps[replay];
+  const turnBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!playing) return;
+    const row = turnBox.current?.querySelector(`[data-step="${playing.n}"]`);
+    row?.classList.add("pointed");
+    row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const timer = setTimeout(() => setReplay((at) => (at === null || at + 1 >= steps.length ? null : at + 1)), playing.diff?.length ? 1900 : 1300);
+    return () => {
+      clearTimeout(timer);
+      row?.classList.remove("pointed");
+    };
+  }, [playing?.n]);
   const pictures = useMemo(() => picturesOf(steps), [turn.blocks]);
   return (
     <>
       {turn.asked && <Said text={turn.asked} />}
-      <div className="turn">
+      <div className="turn" ref={turnBox}>
         {(work.length > 0 || working) && (
           <button className={`fold${working ? " working" : ""}`} aria-expanded={shown} onClick={() => setOpen(!shown)}>
             <CaretRight size={11} className="caret" />
@@ -43,7 +58,8 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
             {sum && (working || turn.seconds !== undefined) && <span className="sum cut">{sum}</span>}
           </button>
         )}
-        <Tape turn={turn} live={working} />
+        <Tape turn={turn} live={working} replaying={playing?.n} onReplay={!working && steps.length > 1 ? () => setReplay(replay === null ? 0 : null) : undefined} />
+        {playing && <Stage key="replay" step={playing} activity="" answering={false} replay />}
         {shown && work.length > 0 && <div className="work-list">{work.map((b, i) => <BlockView key={i} block={b} quiet live={working && (b.kind !== "text" || (i === work.length - 1 && !answer.length))} />)}</div>}
         <Pictures pictures={pictures} />
         {answer.map((b, i) => <BlockView key={i} block={b} live={working && i === answer.length - 1} />)}

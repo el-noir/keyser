@@ -92,3 +92,25 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   await page.getByRole("group", { name: "Run this command?" }).getByRole("button", { name: /Run it/ }).click();
   await expect(page.getByText("Made it.")).toBeVisible();
 });
+
+test("finished work can be played again step by step, and the time strip points at its steps", async ({ desk }) => {
+  desk.file("src/cart.ts", "export const total = (price: number) => price;\n");
+  desk.commit();
+  desk.model.will({ wait: 300, tool: { name: "read", input: { path: "src/cart.ts" } } }, { wait: 300, tool: { name: "edit", input: { path: "src/cart.ts", old: "=> price;", new: "=> price * 1.2;" } } }, { wait: 300, say: "Added the tax." });
+  const { page } = await desk.start();
+  const chat = page.getByRole("main", { name: "Chat" });
+  await say(page, "add the tax");
+  await expect(chat.getByText("Added the tax.")).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  // Pointing at a step's piece of the strip lights that step in the list.
+  await chat.locator(".tape .strip i.k-edit").hover();
+  await expect(chat.locator(".step-item.pointed")).toContainText("Edit");
+  await chat.getByRole("button", { name: "Replay" }).click();
+  const again = chat.getByRole("region", { name: "What Keyser did, played again" });
+  await expect(again).toContainText("Reading");
+  await expect(again.locator(".code-line.plus")).toContainText("price * 1.2");
+  // It ends by itself after the last step, and nothing was run a second time.
+  await expect(again).toHaveCount(0);
+  await expect(chat.getByRole("button", { name: "Replay" })).toBeVisible();
+  expect(desk.read("src/cart.ts")).toContain("price * 1.2;");
+});

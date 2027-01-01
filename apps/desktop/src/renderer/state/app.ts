@@ -9,7 +9,7 @@ import { send, useChats } from "./chats.ts";
 import { useFiles } from "./files.ts";
 import { usePanes } from "./panes.ts";
 import { restore, watchLayout } from "./layout.ts";
-import { spread } from "./look.ts";
+import { easeInto, spread } from "./look.ts";
 import { watchMini } from "./mini.ts";
 
 export type Dock = "files" | "history" | null;
@@ -238,6 +238,7 @@ export async function start() {
   show(boot.dark);
   set({ boot, theme: boot.theme, recent: boot.recent, onClose: boot.onClose });
   document.documentElement.dataset.platform = boot.platform;
+  easeInto(boot.accelerated);
   window.keyser.on("dark", ({ dark }) => show(dark));
   watchMini();
   window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));

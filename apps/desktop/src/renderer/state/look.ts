@@ -55,10 +55,27 @@ if (typeof addEventListener !== "undefined") addEventListener("pointerdown", (e:
 export function spread(change: () => void) {
   const root = document.documentElement;
   const still = root.dataset.motion !== "full" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (still || typeof document.startViewTransition !== "function") return change();
+  // A window that is not on screen draws nothing, and a change that waits to be drawn would hold up everything else
+  // in it. So out of sight the change is simply made.
+  if (still || document.visibilityState !== "visible" || typeof document.startViewTransition !== "function") return change();
   const { x, y } = pointer;
   const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  void document.startViewTransition(change).ready.then(() => {
+  let made = false;
+  const once = () => {
+    if (made) return;
+    made = true;
+    change();
+  };
+  const moving = document.startViewTransition(once);
+  // The window can go out of sight while the change spreads. Then it is finished at once.
+  const hidden = () => {
+    if (document.visibilityState === "visible") return;
+    moving.skipTransition();
+    once();
+  };
+  document.addEventListener("visibilitychange", hidden);
+  void moving.finished.catch(() => {}).then(() => document.removeEventListener("visibilitychange", hidden));
+  void moving.ready.then(() => {
     root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${reach}px at ${x}px ${y}px)`] }, { duration: 560, easing: "cubic-bezier(0.3, 0, 0.2, 1)", pseudoElement: "::view-transition-new(root)" });
   }).catch(() => {});
 }
@@ -74,3 +91,12 @@ export function setLook(change: Partial<Look>) {
 }
 
 if (typeof document !== "undefined") show(useLook.getState());
+
+/**
+ * Where the window is drawn without a graphics card, movement that never ends costs processor time for as long as it
+ * runs. There the app starts calm, until the person chooses for themselves.
+ */
+export function easeInto(accelerated: boolean) {
+  const chosen = /"motion"/.test(localStorage.getItem(KEY) ?? "");
+  if (!accelerated && !chosen) setLook({ motion: "calm" });
+}

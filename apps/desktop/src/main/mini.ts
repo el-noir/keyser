@@ -67,11 +67,17 @@ export function miniState(w: AppWindow, state: MiniState) {
   settle();
 }
 
-const wanted = ({ state, away, dismissed }: Watched) => !!state && (state.pinned || (state.away && away && !dismissed && state.phase !== "idle"));
+/** What to show now: finished work is news for a while, and after that nothing is running. */
+const current = (state: MiniState): MiniState =>
+  state.phase === "done" && state.until !== undefined && Date.now() >= state.until ? { ...state, phase: "idle", headline: "Ready", subject: "", kind: "think", lines: [], steps: 0 } : state;
+
+const wanted = ({ state, away, dismissed }: Watched) => !!state && (state.pinned || (state.away && away && !dismissed && current(state).phase !== "idle"));
+
+let expiry: ReturnType<typeof setTimeout> | undefined;
 
 function settle() {
   // The window whose work most needs a look: a question first, then work under way.
-  const rank = (s: MiniState) => (s.phase === "asking" ? 0 : s.phase === "working" ? 1 : s.phase === "done" ? 2 : 3);
+  const rank = (s: MiniState) => ({ asking: 0, working: 1, done: 2, idle: 3 })[current(s).phase];
   const [next] = [...watched].filter(([w, mine]) => !w.window.isDestroyed() && wanted(mine)).sort((a, b) => rank(a[1].state!) - rank(b[1].state!));
   if (!next) {
     owner = undefined;
@@ -82,7 +88,10 @@ function settle() {
     return;
   }
   owner = next[0];
-  const state = next[1].state!;
+  const state = current(next[1].state!);
+  // Looks again when finished work stops being news.
+  clearTimeout(expiry);
+  if (state.phase === "done" && state.until !== undefined) expiry = setTimeout(settle, Math.max(0, state.until - Date.now()) + 20);
   if (!mini || mini.isDestroyed()) raise(state);
   else if (loaded) mini.webContents.send("event", "mini", { state });
 }
@@ -121,7 +130,7 @@ function raise(first: MiniState) {
     if (made.isDestroyed()) return;
     loaded = true;
     const now = owner && watched.get(owner)?.state;
-    made.webContents.send("event", "mini", { state: now ?? first });
+    made.webContents.send("event", "mini", { state: current(now ?? first) });
     // It must not take the keys away from whatever the person is typing in.
     made.showInactive();
   });

@@ -9,7 +9,7 @@ import "./start.css";
 export function StartScreen() {
   const { recent, account } = useApp();
   return (
-    <main className="start ambient">
+    <main className="start">
       <div onKeyDown={arrows}>
         <span className="hero-badge"><Logo size={28} /></span>
         <h1>Open a project</h1>
