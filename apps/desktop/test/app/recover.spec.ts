@@ -150,7 +150,8 @@ test("a folder that is open already comes to the front instead of opening twice"
   // Started once more on the same folder, the way a second copy of the app hands over what it was given.
   await app.evaluate(({ app: a }, folder) => void a.emit("second-instance", {}, [process.argv[0]!, ".", folder], folder), desk.root);
   await page.waitForTimeout(500);
-  expect(app.windows()).toHaveLength(2);
+  // Small windows that only tell of the work are not counted.
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop()).length)).toBe(2);
   await other.close();
   await say(page, "another thing");
   await expect(page.getByText("Second answer.")).toBeVisible();

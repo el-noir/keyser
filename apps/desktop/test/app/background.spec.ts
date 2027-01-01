@@ -203,7 +203,8 @@ test("work cut off by a computer that goes off is offered again", async ({ desk 
   const { page } = started;
   const chat = page.getByRole("main", { name: "Chat" });
   await expect(chat.getByText("This work was cut off")).toBeVisible();
-  await expect(page.getByRole("tab")).toHaveCount(1);
+  // One chat. Files that were open beside it may be there again too.
+  await expect(page.getByRole("tablist", { name: "Chats" }).getByRole("tab")).toHaveCount(1);
   await expect(chat.locator(".step", { hasText: "notes.txt" })).toBeVisible();
   await shot(page, "cut-off.png");
   await chat.getByRole("button", { name: "Carry on" }).click();
