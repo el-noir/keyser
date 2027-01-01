@@ -57,8 +57,8 @@ test("a phone is let in, watches the work, answers the question and sees the end
   await p.call("answer", { chat, id: ask.id, answer: { choice: "yes" } });
   await p.until("the end of the work", () => p.chat().some((e) => e.type === "idle"));
   expect(readFileSync(join(folder, "made.txt"), "utf8").trim()).toBe("made");
-  // The desktop side saw the same, and knows a phone is connected.
-  expect(events.some((e) => e.type === "chat" && e.event.type === "idle")).toBe(true);
+  // The desktop side sees the same, over its own line, so not at the same moment. It also knows a phone is connected.
+  await until("the end of the work on the desktop side", () => events.some((e) => e.type === "chat" && e.event.type === "idle"));
   expect((await hub.call<PhoneState>("phone", { do: "state" })).devices).toMatchObject([{ name: "Chrome on Android", online: true }]);
 
   expect(await hub.close()).toBe(0);
