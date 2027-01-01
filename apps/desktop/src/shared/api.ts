@@ -42,6 +42,8 @@ export interface MiniState {
   front?: { chat: string; title: string };
   /** How many other chats of the window are working or asking. */
   others?: number;
+  /** For work that is over: how many files it changed, and by how many lines. */
+  changed?: { files: number; added: number; removed: number };
   /** Whether another chat is as pressing as this one, so that the small window can be turned to it. */
   next?: boolean;
   pinned: boolean;

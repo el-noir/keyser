@@ -3,7 +3,7 @@ import { nextLength } from "../../src/renderer/features/chat/smooth.ts";
 import { readLook } from "../../src/renderer/state/look.ts";
 import type { ChatEvent } from "../../../../packages/protocol/src/messages.ts";
 import type { Chat } from "../../src/renderer/state/chats.ts";
-import { miniOf, nextMini, pickMini, quick } from "../../src/renderer/state/mini.ts";
+import { miniOf, nextMini, opening, pickMini, quick } from "../../src/renderer/state/mini.ts";
 import { apply, emptyTalk, kindOf, tape, type Talk } from "../../src/renderer/state/transcript.ts";
 
 const step = (n: number, tool: string, state: "running" | "ok" = "running") => ({ n, tool, verb: tool, what: "x", state });
@@ -66,6 +66,12 @@ test("the small window is told about the chat that most needs a look", () => {
   // Work that ended a moment ago is still news. Later it is not.
   const over = chat("b", [...asked, { type: "idle", status: "" }]);
   expect(miniOf(over, 1500).phase).toBe("done");
+  // What came of the work is said: the answer's opening words without their marks, and how much was changed.
+  const fixed = chat("e", [...asked, { type: "item", item: { kind: "step", step: { n: 1, tool: "edit", verb: "Edit", what: "src/cart.ts", path: "src/cart.ts", state: "ok", diff: [{ sign: "-", text: "old" }, { sign: "+", text: "new" }, { sign: "+", text: "more" }] } } }, { type: "item", item: { kind: "text", text: "\n**Fixed.** The total uses `quantity` now.\n\nMore below." } }, { type: "idle", status: "" }]);
+  expect(miniOf(fixed, 1500)).toMatchObject({ phase: "done", subject: "Fixed. The total uses quantity now.", changed: { files: 1, added: 2, removed: 1 } });
+  expect(miniOf(over, 1500)).toMatchObject({ subject: "add the tax" });
+  expect(miniOf(over, 1500).changed).toBeUndefined();
+  expect(opening("## Result\n- [the guide](https://example.com) says so")).toBe("Result");
   expect(miniOf(over, 60_000).phase).toBe("idle");
   // Work under way comes before work that is over, whichever chat is in front.
   expect(pickMini([over, editing], "b", 1500)?.chat.key).toBe("a");

@@ -145,7 +145,12 @@ export function Mini() {
       </header>
       <div className="body">
         {phase === "asking" ? <Asking state={state} front={front} /> : phase === "done" ? (
-          <div className="finished"><i className="tick"><Check size={15} weight="bold" /></i><p className="what">{state.subject}</p></div>
+          <div className="finished"><i className="tick"><Check size={15} weight="bold" /></i>
+            <div>
+              <p className="what">{state.subject}</p>
+              {state.changed && <p className="sum">{state.changed.files === 1 ? "1 file changed" : `${state.changed.files} files changed`}<b className="add mono">+{state.changed.added}</b><b className="del mono">−{state.changed.removed}</b></p>}
+            </div>
+          </div>
         ) : state.lines.length > 0 ? (
           <div className="lines mono" key={state.steps}>
             {state.lines.map((line, i) => <div key={i} className={line.sign === "+" ? "add" : line.sign === "-" ? "del" : line.sign === "$" ? "ran" : ""} style={{ animationDelay: `${i * 70}ms` }}><span>{line.sign === " " ? "" : line.sign}</span>{line.text}</div>)}
