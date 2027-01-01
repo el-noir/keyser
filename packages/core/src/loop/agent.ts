@@ -5,7 +5,7 @@ import { COMPACT_REQUEST, COMPACT_SYSTEM, compactedMessage, isOverflow, renderTr
 import { FAIL_FIRST_NOTE, type CompletionGate, type GateVerdict } from "../proof/gate.ts";
 import { costOf, type Profile } from "../model/profile.ts";
 import type { Sandbox } from "../sandbox/sandbox.ts";
-import { executeCalls, type Tool } from "../tools/index.ts";
+import { executeCalls, tidyCalls, type Tool } from "../tools/index.ts";
 import { nullTrace, summarize, type RunStatus, type Summary, type Trace } from "../trace.ts";
 import { addUsage, zeroUsage, type Activity, type Message, type ModelResponse, type Provider, type ToolCall, type ToolResult, type Usage } from "../types.ts";
 
@@ -364,6 +364,7 @@ export class Agent {
         const nothing = !response.message.text.trim() && !response.message.toolCalls.length;
         if (!nothing || response.stop === "pause") this.messages.push(response.message);
         if (response.message.text) lastText = response.message.text;
+        tidyCalls(response.message.toolCalls, opts.tools);
         trace.event("model", {
           turn: this.turns,
           ms: Date.now() - callStarted,
@@ -457,7 +458,8 @@ export class Agent {
           trace.event("stuck", { kind: "stopped", repeats });
           return end("error", `Stopped because the agent repeated the same step ${repeats} times with the same result (${calls.map((c) => c.name).join(", ")}). Nothing more was spent on it. Tell it what to try instead, or type "continue".`);
         }
-        if (opts.gate) for (const c of calls) opts.gate.observe(c, results.find((r) => r.id === c.id)!);
+        // A command that was stopped has not failed, and the model should not be sent back to it later.
+        if (opts.gate) for (const [i, c] of calls.entries()) if (!opts.signal?.aborted || !results[i]!.isError) opts.gate.observe(c, results[i]!);
       }
     } catch (err) {
       if (opts.signal?.aborted) return end("aborted");

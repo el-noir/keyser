@@ -74,6 +74,17 @@ describe("openai wire", () => {
     for (const broken of ['{"a": "b', '{"a": 1,, }', "[1]", "7"]) expect(parseArgs(broken)).toEqual({ __invalid_json: broken });
     expect(argsToSend("")).toBe("{}");
   });
+
+  test("a model that forgot to write its backslashes twice means a backslash, and is asked again where that is not sure", () => {
+    for (const [sent, meant] of [
+      [String.raw`{"pattern":"\bfoo\d+\b"}`, { pattern: String.raw`\bfoo\d+\b` }],
+      [String.raw`{"path":"C:\dir\new\users\test.txt"}`, { path: String.raw`C:\dir\new\users\test.txt` }],
+      [String.raw`{"command":"grep -P '\bfoo\d' a"}`, { command: String.raw`grep -P '\bfoo\d' a` }],
+      [String.raw`{"command":"echo \$HOME\nls"}`, { command: "echo \\$HOME\nls" }],
+      [String.raw`{"path":"a.js","content":"const re = /\d+/;\nfoo();\n"}`, { path: "a.js", content: "const re = /\\d+/;\nfoo();\n" }],
+    ] as const) expect(parseArgs(sent)).toEqual(meant);
+    for (const unsure of [String.raw`{"command":"del build\new\*.log"}`, String.raw`{"path":"a.ini","content":"dir=C:\data\new"}`]) expect(parseArgs(unsure)).toEqual({ __invalid_json: unsure });
+  });
 });
 
 describe("google wire", () => {

@@ -4,7 +4,7 @@ import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { shellTool } from "../../src/tools/bash.ts";
 import { detectShell, shellArgv } from "../../src/sandbox/shell.ts";
-import { ALL_TOOLS, executeCalls, tidyInput, toolsFor, validateInput, type Tool, type ToolContext } from "../../src/tools/index.ts";
+import { ALL_TOOLS, executeCalls, tidyCalls, toolsFor, validateInput, type Tool, type ToolContext } from "../../src/tools/index.ts";
 import { capOutput, Output } from "../../src/tools/output.ts";
 import { scan } from "../../src/tools/search.ts";
 import { profile, tmp } from "../helpers.ts";
@@ -106,11 +106,38 @@ describe("edit, when only the spacing of `old` is wrong", () => {
     expect((await edit("x {\n\tone()\n\ttwo()\n}\n", "  one()\n", "")).text).toBe("x {\n\ttwo()\n}\n");
   });
 
+  test("two spaces written for four, and a first line that was copied from its first letter on", async () => {
+    expect((await edit("def f(a):\n    if a:  \n        one()\n", "def f(a):\n  if a:", "def f(a):\n  if a:\n    zero()")).text).toBe("def f(a):\n    if a:\n        zero()\n        one()\n");
+    expect((await edit("def f(a):\n    if a:  \n        one()\n    end()\n", "if a:\n        one()", "if a:\n        one()\n    two()")).text).toBe("def f(a):\n    if a:\n        one()\n    two()\n    end()\n");
+    expect((await edit("func f() {\n\tif a {\n\t\tone()\n\t}\n}\n", "if a {\n        one()\n    }", "if a {\n        one()\n    }\n    two()")).text).toBe("func f() {\n\tif a {\n\t\tone()\n\t}\n\ttwo()\n}\n");
+  });
+
+  test("the mark a file starts with stays when its first line is changed", async () => {
+    expect((await edit("\uFEFFusing A; \r\nusing B;\r\n", "using A;\nusing B;", "using C;\nusing B;")).text).toBe("\uFEFFusing C;\r\nusing B;\r\n");
+  });
+
+  test("it is refused where the right depth can only be guessed", async () => {
+    for (const [text, old, next] of [
+      // Two spaces too few, or two for every four?
+      ["    if a:\n        one()\n", "  if a: ", "  if a:\n    zero()"],
+      // The depth of the second line was copied and that of the first was not, so a line with none could be either.
+      ["    if a:  \n        one()\n", "if a:\n        one()", "if a:\n        one()\nelse:\n        two()"],
+      // A tab and two spaces are not a level of anything.
+      ["\t  go();\n\t  stop();\n", "  go();\n  stop();", "  go();\n    now();\n  stop();"],
+    ] as const) {
+      const r = await edit(text, old, next);
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe(text);
+    }
+  });
+
   test("it is refused where it could mean two places, where the structure is another one, and where the words differ", async () => {
     for (const [text, old] of [
       ["\tgo();\n\tstop();\n  go();\n  stop();\n", "    go();\n    stop();"],
       ["if a:\n    b()\nc()\n", "if a:\n    b()\n    c()"],
       ["\tgo(1);\n", "  go(2);"],
+      // The second place counts also when its lines stand at other depths.
+      ["if (x) {\n    stop();\n}\n  if (x) {\n  stop();\n  }\n", "  if (x) {\n      stop();\n  }"],
     ] as const) {
       const r = await edit(text, old, "z");
       expect(r.isError).toBe(true);
@@ -130,6 +157,17 @@ describe("files that are not plain UTF-8", () => {
     expect(no.output).toContain("cannot hold some of the letters");
     expect((await call("write", { path: "old.txt", content: "caf\u00e9\n" })).isError).toBe(false);
     expect(readFileSync(join(cwd, "old.txt"))).toEqual(Buffer.from("caf\u00e9\n", "latin1"));
+  });
+
+  test("a UTF-8 file with a stray byte in it reads as UTF-8, takes any letter, and keeps the stray byte", async () => {
+    const { cwd, call } = setup();
+    const stray = Buffer.from([0xff, 10]);
+    writeFileSync(join(cwd, "n.txt"), Buffer.concat([Buffer.from("na\u00efve \u4f60\nx\n"), stray]));
+    expect((await call("read", { path: "n.txt" })).output).toBe("na\u00efve \u4f60\nx\n\uFFFD");
+    expect((await call("edit", { path: "n.txt", old: "\u4f60\nx", new: "\u4f60\ncaf\u00e9 \u597d" })).isError).toBe(false);
+    expect(readFileSync(join(cwd, "n.txt"))).toEqual(Buffer.concat([Buffer.from("na\u00efve \u4f60\ncaf\u00e9 \u597d\n"), stray]));
+    await call("write", { path: "n.txt", content: "caf\u00e9 \u597d" });
+    expect(readFileSync(join(cwd, "n.txt"), "utf8")).toBe("caf\u00e9 \u597d");
   });
 
   test("the two-byte files of Windows PowerShell can be read and changed, and stay what they are", async () => {
@@ -166,6 +204,20 @@ describe("what is in a file is not lost", () => {
     // Its own writes and edits are not someone else's.
     expect((await call("edit", { path: "f.txt", old: "both", new: "all" })).isError).toBe(false);
     expect((await call("write", { path: "f.txt", content: "again\n" })).isError).toBe(false);
+
+    // An edit does not show the model what else is new in the file, whether it worked or not.
+    for (const old of ["gone", "yours"]) {
+      writeFileSync(join(cwd, "f.txt"), "yours\nand more\n");
+      expect((await call("edit", { path: "f.txt", old, new: "ours" })).isError).toBe(old === "gone");
+      expect((await call("write", { path: "f.txt", content: "mine\n" })).output).toContain("has changed since you last read it");
+      expect((await call("write", { path: "f.txt", content: "mine\n" })).isError).toBe(false);
+    }
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a file that may be written and not read is left alone, in plain words", async () => {
+    const { cwd, call } = setup();
+    writeFileSync(join(cwd, "log"), "x\n", { mode: 0o200 });
+    expect((await call("write", { path: "log", content: "y\n" })).output).toBe("log may not be written (EACCES).");
   });
 
   test("a full disk leaves a file as it was, and no empty one behind", async () => {
@@ -367,10 +419,17 @@ describe("registry", () => {
   });
 
   test("a number, a yes or no and a text in the wrong kind of quotes are taken as what they plainly are", () => {
-    const schema = ALL_TOOLS.read!.spec.schema;
-    expect(tidyInput(schema, { path: 5, offset: "3", limit: " 20 " })).toEqual({ path: "5", offset: 3, limit: 20 });
-    expect(tidyInput(ALL_TOOLS.edit!.spec.schema, { all: "True", old: "3" })).toEqual({ all: true, old: "3" });
-    expect(tidyInput(schema, { offset: "three", limit: "1.5", other: "1" })).toEqual({ offset: "three", limit: "1.5", other: "1" });
+    const tidied = (name: string, input: Record<string, unknown>) => {
+      const call = { id: "1", name, input };
+      tidyCalls([call], Object.values(ALL_TOOLS));
+      return call.input;
+    };
+    expect(tidied("read", { path: 5, offset: "3", limit: " 20 " })).toEqual({ path: "5", offset: 3, limit: 20 });
+    expect(tidied("edit", { all: "True", old: "3" })).toEqual({ all: true, old: "3" });
+    expect(tidied("read", { offset: "three", limit: "1.5", other: "1" })).toEqual({ offset: "three", limit: "1.5", other: "1" });
+    // As numbers these are no longer what was written: 1.10 is 1.1, and the long one ends in other digits.
+    expect(tidied("write", { path: 1.1, content: 12345678901234567890 })).toEqual({ path: 1.1, content: 12345678901234567890 });
+    expect(tidied("teleport", { a: 1 })).toEqual({ a: 1 });
   });
 
   test("unknown tools and crashes become error results", async () => {

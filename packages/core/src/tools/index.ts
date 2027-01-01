@@ -32,14 +32,22 @@ export function toolsFor(profile: Profile, registry: Record<string, Tool | undef
   });
 }
 
-/** What was plainly meant: "60" where a number belongs, "true" where a yes or no does, 5 where text does. Smaller models mix these up, and sending the call back costs a whole round. */
-export function tidyInput(schema: JsonSchema, input: Record<string, unknown>): Record<string, unknown> {
+/** What was plainly meant: "60" where a number belongs, "true" where a yes or no does, 5 where text does. Smaller models mix these up, and sending the call back costs a whole round. 1.10 is not among them: as a number it has lost its last digit. */
+function tidyInput(schema: JsonSchema, input: Record<string, unknown>): Record<string, unknown> {
   const tidy = (type: string | undefined, value: unknown) =>
     type === "integer" && typeof value === "string" && /^\s*-?\d+(\.0+)?\s*$/.test(value) ? Number(value)
     : type === "boolean" && typeof value === "string" && /^(true|false)$/i.test(value.trim()) ? value.trim().toLowerCase() === "true"
-    : type === "string" && (typeof value === "number" || typeof value === "boolean") ? String(value)
+    : type === "string" && (Number.isSafeInteger(value) || typeof value === "boolean") ? String(value)
     : value;
   return Object.fromEntries(Object.entries(input).map(([key, value]) => [key, tidy(schema.properties[key]?.type, value)]));
+}
+
+/** Done before anyone else looks at the calls, so that what is asked about, recorded and shown is what runs. */
+export function tidyCalls(calls: ToolCall[], tools: Tool[]): void {
+  for (const call of calls) {
+    const tool = tools.find((t) => t.spec.name === call.name);
+    if (tool) call.input = tidyInput(tool.spec.schema, call.input);
+  }
 }
 
 export function validateInput(schema: JsonSchema, input: Record<string, unknown>): string | undefined {
@@ -72,11 +80,10 @@ async function runOne(call: ToolCall, tools: Map<string, Tool>, ctx: ToolContext
   const tool = tools.get(call.name);
   if (!tool) return { ...base, output: `Unknown tool "${call.name}". Available: ${[...tools.keys()].join(", ")}.`, isError: true };
   if (ctx.signal?.aborted) return { ...base, output: NOT_RUN, isError: true };
-  const input = tidyInput(tool.spec.schema, call.input);
-  const invalid = validateInput(tool.spec.schema, input);
+  const invalid = validateInput(tool.spec.schema, call.input);
   if (invalid) return { ...base, output: invalid, isError: true };
   try {
-    const ran = await tool.run(input, ctx);
+    const ran = await tool.run(call.input, ctx);
     const out = typeof ran === "string" ? { text: ran } : ran;
     const images = out.images?.length ? out.images : undefined;
     // A model that cannot see is told so, instead of being sent a picture its provider would reject.
