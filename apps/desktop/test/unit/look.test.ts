@@ -3,7 +3,7 @@ import { nextLength } from "../../src/renderer/features/chat/smooth.ts";
 import { readLook } from "../../src/renderer/state/look.ts";
 import type { ChatEvent } from "../../../../packages/protocol/src/messages.ts";
 import type { Chat } from "../../src/renderer/state/chats.ts";
-import { miniOf, pickMini, quick } from "../../src/renderer/state/mini.ts";
+import { miniOf, nextMini, pickMini, quick } from "../../src/renderer/state/mini.ts";
 import { apply, emptyTalk, kindOf, tape, type Talk } from "../../src/renderer/state/transcript.ts";
 
 const step = (n: number, tool: string, state: "running" | "ok" = "running") => ({ n, tool, verb: tool, what: "x", state });
@@ -75,6 +75,16 @@ test("the small window is told about the chat that most needs a look", () => {
   expect(miniOf(question("command"), 2000)).toMatchObject({ phase: "asking", ask: { id: 7, body: "rm -rf build", quick: true } });
   expect(miniOf(question("change"), 2000).ask?.quick).toBe(false);
   expect(pickMini([editing, question("command")], "a", 2000)?.chat.key).toBe("command");
+  // Turned to another chat at work, the small window stays on it. A question still comes first, and once
+  // nothing is at work the choice no longer counts.
+  const reading = chat("c", [...asked, { type: "item", item: { kind: "step", step: step(1, "read") } }]);
+  expect(pickMini([editing, reading], "a", 2000)?.chat.key).toBe("a");
+  expect(nextMini([editing, reading, over], "a", 2000)).toBe("c");
+  expect(nextMini([editing, reading, over], "c", 2000)).toBe("a");
+  expect(nextMini([editing, over], "a", 2000)).toBe("a");
+  expect(pickMini([editing, reading], "a", 2000, "c")?.chat.key).toBe("c");
+  expect(pickMini([editing, reading, question("command")], "a", 2000, "c")?.chat.key).toBe("command");
+  expect(pickMini([over, chat("d", [])], "d", 60_000, "b")?.chat.key).toBe("d");
 });
 
 test("a yes can be given from the small window only where the words say all there is to judge", () => {

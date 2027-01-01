@@ -27,6 +27,9 @@
 - In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
   one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
   piece of the time strip lights the step it stands for.
+- In the small window, the count of other chats at work is a button. It turns the window to the next chat at work,
+  and round again, so each can be looked at without going back to Keyser. A question still comes before everything.
+- The light that runs over "Working" in the desktop app is drawn without painting the page again for it.
 - The phone page no longer sits on "Connecting" after it is opened again. A computer that answered before the page
   had finished its first drawing was not noticed, so the page stayed as it was with the connection made.
 - With several chats at work, the small window says how many more there are beside the one it shows, and a question

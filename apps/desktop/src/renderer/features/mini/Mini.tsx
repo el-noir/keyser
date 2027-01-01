@@ -3,6 +3,7 @@ import { ArrowSquareOut, ArrowUp, Check, X } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MiniState } from "@shared/api.ts";
 import { Mark } from "@/components/Mark.tsx";
+import { Shine } from "@/components/Shine.tsx";
 import "@/features/chat/chat.css";
 import "./mini.css";
 
@@ -134,7 +135,7 @@ export function Mini() {
       <header>
         <Mark state={phase === "working" ? (state.lines.length || state.subject ? "doing" : "thinking") : phase === "done" ? "done" : "still"} size={18} />
         <span className="doing">
-          <span className={phase === "working" ? "shine ambient" : "plain"}>{phase === "asking" && state.ask?.quick ? state.ask.title : state.headline}</span>
+          {phase === "working" ? <Shine text={state.headline} /> : <span className="plain">{phase === "asking" && state.ask?.quick ? state.ask.title : state.headline}</span>}
           {phase === "working" && state.subject && <b className="cut">{state.subject}</b>}
         </span>
         <span className="space" />
@@ -158,7 +159,9 @@ export function Mini() {
       <footer>
         <span className="cut">{state.project}{state.title ? ` · ${state.title}` : ""}</span>
         <span className="space" />
-        {!!state.others && <span className="others">+{state.others} more at work</span>}
+        {!!state.others && (state.next
+          ? <button className="others" title="Show the next one" onClick={() => void window.keyser.call("miniNext")}>+{state.others} more at work</button>
+          : <span className="others">+{state.others} more at work</span>)}
         {state.steps > 0 && <span>{state.steps === 1 ? "1 step" : `${state.steps} steps`}</span>}
       </footer>
       <i className="sweep ambient" aria-hidden />

@@ -55,13 +55,29 @@ export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "head
 
 const RANK: Record<Phase, number> = { asking: 0, working: 1, done: 2, idle: 3 };
 
-/** The chat to show: a question before work under way, and the chat in front when nothing tells them apart. */
-export function pickMini(chats: Chat[], active: string, now: number) {
-  return chats.map((chat) => ({ chat, view: miniOf(chat, now) })).sort((a, b) => RANK[a.view.phase] - RANK[b.view.phase] || Number(b.chat.key === active) - Number(a.chat.key === active))[0];
+/**
+ * The chat to show: a question before work under way. Among chats that are equally pressing it is the one the person
+ * turned the small window to, and otherwise the chat in front.
+ */
+export function pickMini(chats: Chat[], active: string, now: number, chosen = "") {
+  const first = (key: string, a: Chat, b: Chat) => Number(b.key === key) - Number(a.key === key);
+  return chats.map((chat) => ({ chat, view: miniOf(chat, now) })).sort((a, b) => RANK[a.view.phase] - RANK[b.view.phase] || (chosen && RANK[a.view.phase] < RANK.done ? first(chosen, a.chat, b.chat) : 0) || first(active, a.chat, b.chat))[0];
+}
+
+/** The chat after the one on show, among those as pressing as it is. The same chat when there is no other. */
+export function nextMini(chats: Chat[], shown: string, now: number) {
+  const at = chats.find((c) => c.key === shown);
+  if (!at) return shown;
+  const phase = miniOf(at, now).phase;
+  const alike = chats.filter((c) => miniOf(c, now).phase === phase);
+  return alike[(alike.indexOf(at) + 1) % alike.length]!.key;
 }
 
 let sent = "";
 let queued = false;
+/** The chat the person turned the small window to, and the one it shows now. */
+let chosen = "";
+let shown = "";
 
 function tell() {
   queued = false;
@@ -70,12 +86,18 @@ function tell() {
   const look = useLook.getState();
   const now = Date.now();
   const busy = app.project ? order.filter((key) => chats[key] && ["asking", "working"].includes(miniOf(chats[key]!, now).phase)) : [];
-  const found = app.project ? pickMini(order.flatMap((key) => (chats[key] ? [chats[key]] : [])), active, Date.now()) : undefined;
+  const open = order.flatMap((key) => (chats[key] ? [chats[key]] : []));
+  // The choice holds while the chosen chat is at work. After that the chat in front is the one to show again.
+  if (chosen && !busy.includes(chosen)) chosen = "";
+  const found = app.project ? pickMini(open, active, now, chosen) : undefined;
+  shown = found?.chat.key ?? "";
+  const pressing = found && (found.view.phase === "asking" || found.view.phase === "working");
   const state: MiniState = {
     chat: found?.chat.engine ?? "", title: found?.chat.title ?? "", project: app.project?.name ?? "",
     ...(found?.view ?? { phase: "idle" as const, headline: "Ready", subject: "", kind: "think", since: null, steps: 0, lines: [] }),
     ...(app.project && chats[active] ? { front: { chat: chats[active].engine ?? "", title: chats[active].title } } : {}),
     others: busy.filter((key) => key !== found?.chat.key).length,
+    next: !!pressing && nextMini(open, shown, now) !== shown,
     dark: app.dark, accent: look.accent, motion: look.motion, pinned: look.pinned && !!app.project, away: look.mini,
   };
   const text = JSON.stringify(state);
@@ -95,12 +117,21 @@ export function watchMini() {
     queued = true;
     queueMicrotask(tell);
   };
-  useChats.subscribe(soon);
+  useChats.subscribe((now, was) => {
+    // Going to another chat in the main window is a choice too, and the later one.
+    if (now.active !== was.active) chosen = "";
+    soon();
+  });
   useLook.subscribe(soon);
   useApp.subscribe((now, was) => {
     if (now.project !== was.project || now.dark !== was.dark) soon();
   });
   window.keyser.on("miniClosed", () => setLook({ pinned: false }));
+  window.keyser.on("miniNext", () => {
+    const { chats, order } = useChats.getState();
+    chosen = nextMini(order.flatMap((key) => (chats[key] ? [chats[key]] : [])), shown, Date.now());
+    soon();
+  });
   window.keyser.on("miniSay", ({ chat, text }) => {
     // For the chat the small window named, and only when it is free: with a question open the words would be taken as
     // its answer. A chat that is still opening keeps them until it is ready.

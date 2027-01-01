@@ -55,3 +55,6 @@
 .mini .say button:not(:disabled):active { transform: scale(0.94); }
 .mini .say p { flex-basis: 100%; }
 .mini footer .others { color: var(--accent); font-weight: 550; }
+.mini footer button.others { -webkit-app-region: no-drag; padding: 1px 7px; margin: -1px 0 -1px -7px; border-radius: 999px; font: inherit; font-weight: 550; transition: background var(--quick) var(--ease); }
+.mini footer button.others:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.mini footer button.others:active { transform: scale(0.97); }

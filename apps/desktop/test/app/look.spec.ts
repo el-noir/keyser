@@ -177,6 +177,14 @@ test("the small window says how many other chats are at work", async ({ desk }) 
   await expect(view).toContainText("make gamma");
   await expect(view).toContainText("+2 more at work");
   if (process.env.KEYSER_SHOTS) { await small.waitForTimeout(900); await small.screenshot({ path: `${process.env.KEYSER_SHOTS}/others.png` }); }
+  // The count is a button: it turns the small window to the next chat at work, and round again.
+  const more = view.getByRole("button", { name: "+2 more at work" });
+  await more.click();
+  await expect(view).toContainText("make alpha");
+  await more.click();
+  await expect(view).toContainText("make beta");
+  await more.click();
+  await expect(view).toContainText("make gamma");
   // Stopped one by one, they are counted down.
   await page.getByRole("tab", { name: /make alpha/ }).click();
   await chat.getByRole("button", { name: "Stop" }).click();

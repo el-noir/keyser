@@ -11,7 +11,8 @@
 @keyframes chat-in { from { opacity: 0; transform: translateY(5px); } }
 @keyframes chat-turn { to { transform: rotate(360deg); } }
 @keyframes chat-blink { 50% { opacity: 0; } }
-@keyframes chat-shine { to { background-position: -200% 0; } }
+@keyframes chat-shine { to { transform: translateX(70%); } }
+@keyframes chat-shine-back { to { transform: translateX(-70%); } }
 .said-row, .turn > * { animation: chat-in 0.32s var(--ease) both; }
 .said-row { animation-name: said-in; animation-timing-function: var(--spring); transform-origin: bottom right; }
 @keyframes said-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
@@ -70,7 +71,10 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .output { font: 12.4px/19px var(--code); letter-spacing: 0; color: var(--text-2); padding: 8px 12px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .output.failed { box-shadow: inset 2px 0 var(--removed); }
 .now-doing { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 13px; }
-.shine { background: linear-gradient(90deg, var(--text-2) 35%, var(--text) 50%, var(--text-2) 65%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chat-shine 2.2s linear infinite; }
+.shine { position: relative; overflow: clip; color: var(--text-2); }
+.shine .glint { position: absolute; inset: 0; pointer-events: none; transform: translateX(-70%); -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 50%, transparent 70%); mask-image: linear-gradient(90deg, transparent 30%, #000 50%, transparent 70%); animation: chat-shine 2.2s linear infinite; }
+.shine .glint > span { position: absolute; inset: 0; transform: translateX(70%); animation: chat-shine-back 2.2s linear infinite; }
+.shine .glint > span::before { content: attr(data-text); color: var(--text); white-space: nowrap; }
 
 /* The answer */
 .prose { user-select: text; overflow-wrap: anywhere; min-width: 0; }
