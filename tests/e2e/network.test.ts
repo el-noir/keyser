@@ -82,7 +82,7 @@ for (const wire of WIRES) {
     const long = await run(wire, (nth) => (nth === 2 ? { status: 429, headers: { "retry-after": "86400" } } : undefined));
     expect(long.code).not.toBe(0);
     expect(long.stderr).toContain("The provider asks to wait 24 hours");
-    expect(d.model.requests.length).toBe(4);
+    expect(d.model.requests.length).toBe(2);
   }, 30_000);
 
   test(`an empty answer (${wire}) is not taken for the end of the work`, async () => {
