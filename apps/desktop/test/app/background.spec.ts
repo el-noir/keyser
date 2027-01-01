@@ -108,7 +108,9 @@ test("the agent carries on with the window closed, says when it is done, and eve
 test("a question asked while the window is closed waits, and a click on its notification leads to it", async ({ desk }) => {
   desk.file("readme.md", "# shop\n");
   desk.settings({ model: "lab/small", gate: "off", sandbox: "off", approvals: "ask" });
-  desk.model.when("first job", { tool: { name: "bash", input: { command: "echo hi > made.txt" } }, wait: 1500 }, { say: "Made it." });
+  // The question must come after the window is closed, however slow the machine: one asked while the person looks at
+  // the window is not announced.
+  desk.model.when("first job", { tool: { name: "bash", input: { command: "echo hi > made.txt" } }, wait: 6000 }, { say: "Made it." });
   desk.model.when("second job", { say: "Nothing to do here." });
   const { app, page } = await open(desk);
   const sys = await system(app, 0);
