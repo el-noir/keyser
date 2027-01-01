@@ -52,8 +52,8 @@ server and how many tools it brought, or why it could not start.
   Add only servers you trust.
 - Every call to an outside tool asks for your OK unless you chose "never ask". "Stop asking this session"
   covers that one tool only.
-- What a tool returns is treated like a web page: it is marked as outside content, and where there is no
-  sandbox, commands ask again after it even with asking off.
+- What a tool returns is treated like a web page: it is marked as outside content. With asking off, commands
+  that follow it are not asked about.
 - `keyser run` asks nothing, so there an outside tool runs as soon as the model calls it.
 - Remote servers are reached with the headers you give. Browser sign-in (OAuth) for remote servers is not
   built yet.
