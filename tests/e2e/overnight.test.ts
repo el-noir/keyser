@@ -2,6 +2,7 @@
 // dropping the connection, a task that hangs, the program being killed half-way, and a budget running out.
 // Waits that are minutes in real use are milliseconds here (KEYSER_OVERNIGHT_UNIT_MS).
 import { afterEach, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import profile from "../../profiles/models/openai-compatible.json" with { type: "json" };
@@ -190,3 +191,32 @@ test.skipIf(process.platform === "win32")("closing the terminal does not end the
   expect(state().tasks.map((t) => t.outcome)).toEqual(["pending", "pending"]);
   expect(existsSync(join(d.project, "half.txt"))).toBe(false);
 }, 120_000);
+
+test.skipIf(process.platform === "win32")("stopping ends what a killed list had started, and never another program that was given its number", async () => {
+  await start();
+  d.file("tasks.md", item("ONE takes long", [{ name: "write", input: { path: "half.txt", content: "half\n" } }, SLEEP, "Done."]));
+  const first = d.spawn(["overnight", "tasks.md", ...RUN_COMMANDS], FAST);
+  for (let i = 0; i < 600 && !existsSync(join(d.project, "half.txt")); i++) await Bun.sleep(50);
+  const again = await d.keyser(["overnight", "--new", "-t", "two"], undefined, FAST);
+  expect(again.stderr).toContain("already working in this folder");
+  first.kill("SIGKILL");
+  await first.exited;
+  const child = state().tasks[0]!.pid!;
+  expect(() => process.kill(child, 0)).not.toThrow();
+  expect((await d.keyser(["overnight", "status"])).stdout).toContain("It was cut off. What it has changed so far is in the folder");
+  const stop = await d.keyser(["overnight", "stop"]);
+  expect(stop.stderr).toContain("Stopped. What the task had changed so far is still in the folder");
+  await expect(async () => { for (;;) { process.kill(child, 0); await Bun.sleep(20); } }).toThrow();
+
+  // The number now belongs to something else.
+  const other = spawn("sleep", ["60"], { stdio: "ignore" });
+  const file = join(nights(d.project, d.home)[0]!.dir, "state.json");
+  const night = state();
+  writeFileSync(file, JSON.stringify({ ...night, pid: other.pid, tasks: night.tasks.map((t) => ({ ...t, pid: other.pid })) }));
+  expect((await d.keyser(["overnight", "stop"])).stderr).toContain("No overnight run is going on");
+  expect(other.exitCode ?? other.signalCode).toBeNull();
+  // A night of a folder whose path comes to the same name is not this folder's.
+  writeFileSync(file, JSON.stringify({ ...night, cwd: `${d.project}-other` }));
+  expect(nights(d.project, d.home)).toHaveLength(0);
+  other.kill();
+}, 60_000);

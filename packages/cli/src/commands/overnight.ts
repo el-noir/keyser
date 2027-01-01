@@ -2,8 +2,8 @@
 // started from a recording of the folder, so a task that fails, hangs or runs out of money is put back and leaves
 // nothing behind. Everything is written to a state file after every step: a run that was cut off by a restart is
 // picked up where it stopped by running the command again.
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
@@ -140,20 +140,38 @@ export function nights(cwd: string, home = homeDir()): { dir: string; night: Nig
   if (!existsSync(root)) return [];
   return readdirSync(root).sort().reverse().flatMap((name) => {
     try {
-      return [{ dir: join(root, name), night: JSON.parse(readFileSync(stateFile(join(root, name)), "utf8")) as Night }];
+      const night = JSON.parse(readFileSync(stateFile(join(root, name)), "utf8")) as Night;
+      // Two folders, such as my-app and my/app, can come to the same name here.
+      return real(night.cwd) === real(cwd) ? [{ dir: join(root, name), night }] : [];
     } catch {
       return [];
     }
   });
 }
 
-const alive = (pid: number | undefined) => {
+/**
+ * True when the program with this number runs and is the one that was started. Numbers are given out again after a crash
+ * or a restart, and another program must not be taken for this one, let alone ended. `word` is part of its command line.
+ */
+function alive(pid: number | undefined, word: string): boolean {
   if (!pid || pid === process.pid) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  if (process.platform === "win32") return true;
+  const r = spawnSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 5000 });
+  return r.error ? true : r.stdout.includes(word);
+}
+const listAlive = (night: Night) => !night.ended && alive(night.pid, "overnight");
+const tryAlive = (task: NightTask) => alive(task.pid, task.traceDir ?? "--trace-dir");
+/** The same folder, however its name was written. */
+const real = (path: string) => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
   }
 };
 
@@ -194,7 +212,8 @@ export function reportMarkdown(night: Night, dir: string): string {
       out.push(receipt ? receipt.trimEnd() : "Finished without changing any files.", "");
     } else {
       out.push(`**${t.outcome}**${t.why ? `: ${t.why}` : ""}`, "");
-      if (t.tries) out.push("Its changes were put back, so the folder holds nothing from this task.", "");
+      if (t.outcome === "running") out.push(listAlive(night) ? "It is being worked on, and what it has changed so far is in the folder." : "It was cut off. What it has changed so far is in the folder, and is put back when you run `keyser overnight` here again.", "");
+      else if (t.tries) out.push("Its changes were put back, so the folder holds nothing from this task.", "");
     }
     if (t.refused) out.push(`${t.refused} step${t.refused === 1 ? " was" : "s were"} not taken, because your permission setting asks before ${t.refused === 1 ? "it" : "them"} and nobody was there to answer.`, "");
     if (t.traceDir) out.push(`Play it back: \`keyser replay ${t.traceDir}\``, "");
@@ -248,16 +267,23 @@ export async function overnight(args: string[]): Promise<number> {
   }
 
   if (positionals[0] === "stop") {
-    const going = previous.find((p) => !p.night.ended && alive(p.night.pid));
+    // If only the list's own process died, the try it had started is still at work.
+    const tryOf = ({ night }: { night: Night }) => (night.ended ? undefined : night.tasks.find((t) => t.outcome === "running" && tryAlive(t)));
+    const going = previous.find((p) => listAlive(p.night) || tryOf(p));
     if (!going) throw new UsageError("No overnight run is going on in this folder.");
-    const pid = going.night.pid!;
-    process.kill(pid, "SIGTERM");
-    for (let i = 0; i < 100 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
-    // On Windows a program is ended without being asked, and the try it had started goes on.
-    const task = going.night.tasks.find((t) => t.outcome === "running");
-    if (process.platform === "win32" && task && alive(task.pid)) killTree(task.pid!);
-    say(alive(pid) ? `The run has not stopped yet (process ${pid}).` : "Stopped. Run `keyser overnight` here to carry on with the rest.");
-    return alive(pid) ? 1 : 0;
+    const { pid } = going.night;
+    const list = () => listAlive(going.night);
+    if (list()) process.kill(pid!, "SIGTERM");
+    for (let i = 0; i < 50 && list(); i++) await new Promise((r) => setTimeout(r, 200));
+    if (list()) {
+      say(`The run has not stopped yet (process ${pid}).`);
+      return 1;
+    }
+    // Ended without being asked, as happens on Windows, the list could neither end its try nor put anything back.
+    const left = tryOf(going);
+    if (left) killTree(left.pid!);
+    say(`Stopped. ${left ? "What the task had changed so far is still in the folder, and is put back when you run" : "Run"} \`keyser overnight\` here${left ? " again." : " to carry on with the rest."}`);
+    return 0;
   }
 
   const dollars = (flag: "budget" | "task-budget") => {
@@ -269,6 +295,8 @@ export async function overnight(args: string[]): Promise<number> {
     if (!existsSync(file)) throw new UsageError(`${file} is not a file. Give a task file, or tasks with -t "..."`);
     return parseTasks(readFileSync(file, "utf8"));
   })];
+  const working = previous.find((p) => listAlive(p.night));
+  if (working) throw new UsageError(`An overnight run is already working in this folder (process ${working.night.pid}). \`keyser overnight stop\` stops it.`);
   const unfinished = values.new ? undefined : previous.find((p) => !p.night.ended);
 
   let dir: string;
@@ -278,7 +306,6 @@ export async function overnight(args: string[]): Promise<number> {
     ({ dir, night } = unfinished);
     say(`Carrying on with the run started ${night.started}: ${night.tasks.filter((t) => t.outcome === "done").length} of ${night.tasks.length} tasks were finished.`);
   } else {
-    if (unfinished && alive(unfinished.night.pid)) throw new UsageError(`An overnight run is already working in this folder (process ${unfinished.night.pid}).`);
     const settings = loadSettings(cwd).values;
     const flag = (name: "model" | "check" | "max-turns" | "effort" | "sandbox" | "approvals" | "profile" | "base-url") => (values[name] === undefined ? [] : [`--${name}`, values[name]!]);
     const options: NightOptions = {
@@ -300,7 +327,6 @@ export async function overnight(args: string[]): Promise<number> {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     night = { id, cwd, started: new Date().toISOString(), options, tasks: given.map((t, i) => ({ n: i + 1, ...t, outcome: "pending", tries: 0, costUsd: 0, priced: true, seconds: 0, changes: [] })) };
   }
-  if (alive(night.pid)) throw new UsageError(`This overnight run is already being worked on (process ${night.pid}).`);
   const { options } = night;
 
   const store = SnapshotStore.open(join(dir, "snapshots"), cwd);
@@ -317,7 +343,7 @@ export async function overnight(args: string[]): Promise<number> {
   for (const task of night.tasks) {
     if (task.outcome !== "running") continue;
     // If only the list's own process died, the try it started may still be going: it is stopped before anything is put back.
-    if (alive(task.pid)) {
+    if (tryAlive(task)) {
       killTree(task.pid!);
       await new Promise((r) => setTimeout(r, 1500));
     }

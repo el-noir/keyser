@@ -84,7 +84,7 @@ test("work that was cut off comes back with every step, an answer for every call
   // A provider refuses a conversation with a call that has no result.
   expect(back.messages[5]).toMatchObject({ role: "tool", results: [{ id: "c2", isError: true }] });
   // Typed, never delivered: it is said again rather than lost. What had arrived is not said twice.
-  expect(back.messages.slice(6)).toEqual([user("and hurry")]);
+  expect(back.messages.slice(6)).toEqual([{ ...user("and hurry"), typed: "and hurry", during: true }]);
 
   // Carrying on saves the whole with the steps in it, and from there on adds to it again.
   d.talk.messages = [...back.messages, user("carry on")];
