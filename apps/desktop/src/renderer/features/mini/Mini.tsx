@@ -1,5 +1,5 @@
 // The small window's whole page: what Keyser is doing, in a space the size of a card, above whatever else is open.
-import { ArrowSquareOut, ArrowUp, Check, X } from "@phosphor-icons/react";
+import { ArrowSquareOut, ArrowUp, Check, SealCheck, X } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MiniState } from "@shared/api.ts";
 import { Mark } from "@/components/Mark.tsx";
@@ -149,7 +149,12 @@ export function Mini() {
           <div className="finished"><i className="tick"><Check size={15} weight="bold" /></i>
             <div>
               <p className="what">{state.subject}</p>
-              {state.changed && <p className="sum">{state.changed.files === 1 ? "1 file changed" : `${state.changed.files} files changed`}<b className="add mono">+{state.changed.added}</b><b className="del mono">−{state.changed.removed}</b></p>}
+              {(state.changed || state.proved) && (
+                <p className="sum">
+                  {state.proved && <span className="proved"><SealCheck size={13} weight="fill" />Proved</span>}
+                  {state.changed && <>{state.changed.files === 1 ? "1 file changed" : `${state.changed.files} files changed`}<b className="add mono">+{state.changed.added}</b><b className="del mono">−{state.changed.removed}</b></>}
+                </p>
+              )}
             </div>
           </div>
         ) : state.lines.length > 0 ? (

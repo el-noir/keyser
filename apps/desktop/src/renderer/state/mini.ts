@@ -34,7 +34,7 @@ export const opening = (answer: string) =>
   (answer.split("\n").find((line) => /[\p{L}\p{N}]/u.test(line) && !/^\s*(```|~~~|\|)/.test(line)) ?? "").replace(/^\s*(#+|[-*>]|\d+\.)\s+/, "").replace(/(\*\*|__|`)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim().slice(0, 200);
 
 /** What one chat has to show. `now` decides whether work that ended is still news. */
-export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until" | "ask" | "changed"> {
+export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until" | "ask" | "changed" | "proved"> {
   const { talk } = chat;
   const turn = talk.turns.at(-1);
   const steps = turn?.blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])) ?? [];
@@ -59,7 +59,7 @@ export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "head
     const edits = steps.filter((s) => s.path && s.diff?.length);
     const sign = (of: string) => edits.reduce((n, s) => n + s.diff!.filter((row) => row.sign === of).length, 0);
     const changed = edits.length ? { changed: { files: new Set(edits.map((s) => s.path)).size, added: sign("+"), removed: sign("-") } } : {};
-    return { phase: "done", headline: turn.seconds !== undefined ? `Done in ${duration(turn.seconds)}` : "Done", subject: (last?.kind === "text" && opening(last.text)) || turn.asked, kind: "done", since: null, steps: steps.length, lines: [], until: turn.ended + LINGER, ...changed };
+    return { phase: "done", headline: turn.seconds !== undefined ? `Done in ${duration(turn.seconds)}` : "Done", subject: (last?.kind === "text" && opening(last.text)) || turn.asked, kind: "done", since: null, steps: steps.length, lines: [], until: turn.ended + LINGER, ...changed, ...(turn.receipt && turn.receipt.result !== "unverified" ? { proved: true } : {}) };
   }
   return { phase: "idle", headline: "Ready", subject: "", kind: "think", since: null, steps: 0, lines: [] };
 }
