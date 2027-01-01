@@ -39,8 +39,8 @@ export async function oneAtATime<T>(file: string, work: () => Promise<T>): Promi
     } catch (e) {
       // Moved away first and looked at again: another program may have taken the dead one over in between.
       if (age(lock) > DEAD_MS) moveAway(lock, `${lock}.${mine}`, (old) => age(old) > DEAD_MS);
-      else if (Date.now() > until) throw new Error(`Could not refresh the sign-in: ${lock} cannot be made (${(e as NodeJS.ErrnoException).code}).`);
-      else await new Promise((r) => setTimeout(r, 100));
+      if (Date.now() > until) throw new Error(`Could not refresh the sign-in: ${lock} cannot be made (${(e as NodeJS.ErrnoException).code}).`);
+      await new Promise((r) => setTimeout(r, 100));
     }
   }
   try {

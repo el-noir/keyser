@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { accessToken, loadSession, login, logout, planUsageGranted } from "../../src/auth/chatgpt.ts";
 import { oneAtATime } from "../../src/auth/once.ts";
@@ -220,6 +220,17 @@ describe("sign in with ChatGPT", () => {
     await Promise.all([one(), one(), one(), one()]);
     expect(most).toBe(1);
     expect(existsSync(`${file}.lock`)).toBe(false);
+  });
+
+  test.skipIf(process.platform === "win32")("a dead lock that cannot be moved away does not stop everything else", async () => {
+    // So long a name that there is none for the lock to be moved to.
+    const file = join(tmp(), "s".repeat(240));
+    writeFileSync(`${file}.lock`, "");
+    utimesSync(`${file}.lock`, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    const waiting = oneAtATime(file, async () => "in");
+    await Bun.sleep(150);
+    rmSync(`${file}.lock`);
+    expect(await waiting).toBe("in");
   });
 
   test("a dead session asks for a new sign-in; a temporary failure keeps the tokens", async () => {

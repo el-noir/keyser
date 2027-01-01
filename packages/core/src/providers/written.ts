@@ -9,7 +9,7 @@ const TAG = String.raw`<\/?tool(?:_call)?s?>|<\/?function_calls?>|\[\/?TOOL_CALL
 /** What may stand around calls: tags, a fence, the marks at the end of a turn. */
 const AROUND = new RegExp(String.raw`(?:\s|,|;|${TAG}|<\|(?:im_end|eot_id|eom_id|end)\|>|<\/s>|` + "```(?:json|tool_call|tool_code)?)*", "y");
 /** The end of a text that has not all arrived, where it may be the first half of a call. */
-const HALF = /(?:(?:<[|\w]*>?|\[\w*\]?|`{1,3}\w*)\s*|(?:^|\n)\s*)(?:\[\s*)?(?:\{\s*(?:"\w*(?:"\s*(?::\s*(?:"\w*)?)?)?)?|<function=\w*)?$/;
+const HALF = /(?:(?:<[|\w]*>?|\[\w*\]?|`{1,3}\w*)\s*|(?:^|\n)\s*)(?:\[\s*)?(?:\{[\s\w":,{]*|<function=\w*)?$/;
 
 const skip = (text: string, at: number): number => ((AROUND.lastIndex = at), AROUND.test(text) ? AROUND.lastIndex : at);
 
@@ -28,7 +28,8 @@ export class Written {
   private begin: RegExp;
   private names: Set<string>;
 
-  constructor(names: string[]) {
+  /** `quoted` says whether a call stands word for word in what the model was given to read. Then it only repeats it. */
+  constructor(names: string[], private quoted: (call: string) => boolean = () => false) {
     this.names = new Set(names);
     const one = `(?:${names.join("|")})`;
     this.begin = new RegExp(String.raw`(?:(?:${TAG}|` + "```\\w*" + String.raw`)\s*|(?:^|\n)[ \t]*)(?:\[\s*)?(?:\{\s*(?:(?:"type"\s*:\s*"function"\s*,\s*)?"function"\s*:\s*\{\s*)?"name"\s*:\s*"${one}"|<function=${one}>)`, "g");
@@ -64,7 +65,10 @@ export class Written {
    * where all of it is calls: one with words after it is an example, and one inside a longer quote is somebody else's.
    */
   calls(text: string): { text: string; calls: Call[] } | undefined {
+    let past = 0;
     for (const found of text.matchAll(new RegExp(this.begin, "g"))) {
+      // Every call of a row that ends in other words ends in them as well.
+      if (found.index < past) continue;
       const before = text.slice(0, found.index);
       const calls: Call[] = [];
       for (let at = (before.split("```").length % 2) ? skip(text, found.index) : -1; at >= 0; ) {
@@ -72,7 +76,8 @@ export class Written {
         const end = text[at] === "{" || text[at] === "[" ? endOf(text, at) : -1;
         const next = end < 0 ? this.tagged(text.slice(at)) : { calls: this.inData(text.slice(at, end)), length: end - at };
         calls.push(...(next.calls ?? []));
-        at = next.calls ? skip(text, at + next.length) : -1;
+        past = at;
+        at = next.calls && !this.quoted(text.slice(at, at + next.length)) ? skip(text, at + next.length) : -1;
       }
     }
     return undefined;

@@ -14,7 +14,7 @@
 - Tool servers and language servers no longer stay behind when Keyser ends. Pressing stop while one starts ends the wait,
   and the tool is then not run.
 - A language server that says nothing holds up one edit for a few seconds, no longer each of them for a minute. It also
-  hears what commands changed in files it has open.
+  hears what commands changed in files it has open, and an error that a command mended is no longer shown.
 - A sign-in server that does not answer no longer holds up the work for good, and two programs that renew the same
   sign-in at once no longer get in each other's way.
 - In the desktop app a terminal starts at the size it keeps, so the first lines of its output are not drawn over.

@@ -77,13 +77,11 @@ export function buildAnthropicBody(model: string, profile: Profile, req: ModelRe
     // Caches the whole prefix up to the newest block. The prefix never changes, so every later call reads it.
     cache_control: { type: "ephemeral" },
   };
-  const notes = a.notes?.some((pattern) => globMatch(pattern, model));
+  const notes = a.adaptiveThinking && a.notes?.some((pattern) => globMatch(pattern, model));
   if (a.adaptiveThinking) body.thinking = { type: "adaptive", ...(notes ? { display: "updates" } : {}) };
   if (profile.effort) body.output_config = { effort: profile.effort };
-  if (a.fallbacks) {
-    body.betas = [FALLBACK_BETA, ...(notes ? [NOTES_BETA] : [])];
-    body.fallbacks = a.fallbacks === "default" ? "default" : a.fallbacks.map((m) => ({ model: m }));
-  }
+  if (a.fallbacks) body.fallbacks = a.fallbacks === "default" ? "default" : a.fallbacks.map((m) => ({ model: m }));
+  if (a.fallbacks || notes) body.betas = [...(a.fallbacks ? [FALLBACK_BETA] : []), ...(notes ? [NOTES_BETA] : [])];
   return body;
 }
 
@@ -115,19 +113,21 @@ class Assembly {
   /** The arguments of each tool call as they were sent. They are read when the call is complete, and half a call never passes for a whole one. */
   private json = new Map<Block, string>();
 
-  /** What the model has said so far, the block it spoke in last, and where that began. */
+  /** What the model has said so far, the block it spoke in last, and both as they were before that block. */
   private said = "";
-  private told: { block?: Block; from: number } = { from: 0 };
+  private told: Block | undefined;
+  private before: [string, Block | undefined] = ["", undefined];
 
   constructor(private notes: boolean, private onText?: (text: string) => void) {}
 
   /** A note between two steps comes as a thought, and is a paragraph of its own. */
   private say(block: Block, words = ""): void {
     if (!words || (block.type === "thinking" && !this.notes)) return;
-    const apart = this.said && block !== this.told.block && (block.type === "thinking" || this.told.block?.type === "thinking");
-    if (block !== this.told.block) this.told = { block, from: this.said.length };
-    this.said += apart ? `\n\n${words}` : words;
-    this.onText?.(apart ? `\n\n${words}` : words);
+    const fresh = block !== this.told;
+    if (fresh && this.said && [block, this.told].some((b) => b?.type === "thinking")) words = `\n\n${words}`;
+    if (fresh) [this.before, this.told] = [[this.said, this.told], block];
+    this.said += words;
+    this.onText?.(words);
   }
 
   take(ev: StreamEvent): void {
@@ -155,7 +155,7 @@ class Assembly {
       else if (d.type === "citations_delta") block.citations = [...((block.citations as unknown[] | undefined) ?? []), d.citation];
     } else if (ev.type === "content_block_stop" && ev.incomplete && block) {
       this.content.splice(ev.index!, 1);
-      if (this.told.block === block) this.said = this.said.slice(0, this.told.from);
+      if (this.told === block) [this.said, this.told] = this.before;
     }
   }
 
@@ -168,10 +168,12 @@ class Assembly {
     const stop = STOP[this.stop!];
     if (!stop) throw new ProviderError(`The model stopped with "${this.stop}"`);
     for (const [block, json] of this.json) block.input = parseArgs(json);
-    // An empty piece of text is refused when it is sent back.
-    const content = this.content.filter((b) => b && !(b.type === "text" && !String(b.text ?? "").trim()));
+    // An empty piece of text is refused when it is sent back, and so is a thought that was cut off before its signature.
+    const content = this.content.filter((b) => b && !(b.type === "text" && !String(b.text ?? "").trim()) && !(b.type === "thinking" && !b.signature && stop === "max_tokens"));
+    // A note says what comes next. With nothing after it, it is no answer.
+    const text = content.some((b) => b.type === "text" || b.type === "tool_use") ? this.said : "";
     const toolCalls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: String(b.name), input: (b.input ?? {}) as Record<string, unknown> }));
-    return { message: { role: "assistant", text: this.said, toolCalls, raw: { wire: "anthropic", content } }, stop, model: this.model ?? asked, usage: this.usage(), ...(this.category ? { detail: `refusal category: ${this.category}` } : {}) };
+    return { message: { role: "assistant", text, toolCalls, raw: { wire: "anthropic", content } }, stop, model: this.model ?? asked, usage: this.usage(), ...(this.category ? { detail: `refusal category: ${this.category}` } : {}) };
   }
 }
 

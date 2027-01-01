@@ -136,6 +136,15 @@ describe("a server that misbehaves", () => {
     expect(result).toMatchObject({ images: [], text: "[a picture (image/svg+xml) that the model cannot look at]" });
   }, 20_000);
 
+  test.skipIf(process.platform === "win32")("takes along what it had started when it dies", async () => {
+    const { hub, started } = trouble({ HELPER: "1" });
+    await expect(hub.call("tracker__crash", {})).rejects.toThrow("exited with code 3");
+    const helper = started()[1]!;
+    const alive = () => { try { return process.kill(helper, 0); } catch { return false; } };
+    for (let i = 0; i < 40 && alive(); i++) await Bun.sleep(50);
+    expect(alive()).toBe(false);
+  }, 20_000);
+
   test.skipIf(process.platform === "win32")("does not outlive the program that started it, also when it does not listen", async () => {
     const { hub, started } = trouble({ TROUBLE: "deaf" });
     const script = `import { Guard } from ${JSON.stringify(join(import.meta.dir, "../../tools/src/guard.ts"))}; import { McpHub } from ${JSON.stringify(join(import.meta.dir, "../src/hub.ts"))};
@@ -157,18 +166,22 @@ describe("a server that misbehaves", () => {
       async fetch(req) {
         const { id, method, params } = (await req.json()) as { id?: number; method: string; params?: { name?: string } };
         if (method === "initialize") return Response.json({ jsonrpc: "2.0", id, result: { protocolVersion: "2025-11-25" } }, { headers: { "mcp-session-id": `s${++sessions}` } });
-        if (req.headers.get("mcp-session-id") !== `s${sessions}`) return new Response("Session not found", { status: 404 });
-        if (id === undefined) return new Response(null, { status: 202 });
+        if (req.headers.get("mcp-session-id") !== `s${sessions}`) return sessions > 3 ? new Response("Bad Request: No valid session ID provided", { status: 400 }) : new Response("Session not found", { status: 404 });
+        // One that was started anew leaves a message that needs no answer without one.
+        if (id === undefined) return sessions > 2 ? new Promise<Response>(() => {}) : new Response(null, { status: 202 });
         if (method === "tools/list") return Response.json({ jsonrpc: "2.0", id, result: { tools: [{ name: "ping" }, { name: "drop" }] } });
         calls++;
         if (params?.name === "drop") return new Response(": hello\n\n", { headers: { "content-type": "text/event-stream" } });
         return Response.json({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: `pong ${calls}` }] } });
       },
     });
-    const hub = hubFor({ far: { url: `http://127.0.0.1:${http.port}/mcp` } });
+    const hub = new McpHub({ far: { url: `http://127.0.0.1:${http.port}/mcp` } }, { timeoutMs: 1000 });
+    hubs.push(hub);
     expect((await hub.call("far__ping", {})).text).toBe("pong 1");
     sessions++;
     expect((await hub.call("far__ping", {})).text).toBe("pong 2");
+    sessions++;
+    expect((await hub.call("far__ping", {})).text).toBe("pong 3");
     const began = performance.now();
     await expect(hub.call("far__drop", {})).rejects.toThrow("closed the connection before it answered");
     expect(performance.now() - began).toBeLessThan(2000);

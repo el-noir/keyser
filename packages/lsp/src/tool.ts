@@ -139,7 +139,9 @@ export function withProblems(tool: Tool, hub: LspHub, waitMs = 6000): Tool {
       try {
         const server = await hub.open(path);
         if (!server || "missing" in server) return result;
-        rows = formatProblems((await untilStopped(server.client.check(path, server.languageId, waitMs), ctx.signal)) ?? [], 1);
+        // One that has said nothing so far gets a shorter moment, and its whole time again once it has reported.
+        const wait = server.client.mute ? waitMs / 6 : waitMs;
+        rows = formatProblems((await untilStopped(server.client.check(path, server.languageId, wait), ctx.signal)) ?? [], 1);
       } catch {
         return result;
       }

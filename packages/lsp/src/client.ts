@@ -1,10 +1,10 @@
 // A small Language Server Protocol client: enough to open a file, hear what is wrong with it, and ask where a
 // name is defined or used. It talks to the language servers already installed on the machine; none is downloaded.
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { delimiter, dirname, extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { spawnPlan, type Watch } from "@agent-harness/mcp/client.ts";
+import { spawnPlan, startHelper, type Watch } from "@agent-harness/mcp/client.ts";
 
 export interface ServerSpec {
   /** A short name for messages, such as "TypeScript". */
@@ -115,10 +115,14 @@ const plain = (d: RawDiagnostic): Diagnostic => ({ line: d.range.start.line + 1,
 /** Windows servers may spell the drive letter in the other case, so reports are matched to files without regard to case there. */
 const keyOf = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 
-/** What tells a changed file from the one it was, without reading it. Empty for one that is gone. */
+/** What tells a changed file from the one it was, without reading it. Empty for one that is gone, or is no file any more. */
 const stampOf = (path: string) => {
-  const info = statSync(path, { throwIfNoEntry: false });
-  return info ? `${info.mtimeMs} ${info.size} ${info.ino}` : "";
+  try {
+    const info = statSync(path);
+    return info.isFile() ? `${info.mtimeMs} ${info.size} ${info.ino}` : "";
+  } catch {
+    return "";
+  }
 };
 
 const toPath = (uri: string) => {
@@ -132,6 +136,7 @@ const toPath = (uri: string) => {
 /** One running language server for one project. */
 export class LspClient {
   private child: ChildProcess;
+  private end: () => void;
   private buffer = Buffer.alloc(0);
   private nextId = 1;
   private pending = new Map<number, { resolve: (value: unknown) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }>();
@@ -146,16 +151,16 @@ export class LspClient {
   answered = false;
   /** An edit has waited for the first answer in vain. The next ones do not wait again. */
   private late = false;
+  /** A whole wait went by and the server has not reported on any file so far. It may never, or still be loading the project. */
+  mute = false;
+  private reported = false;
   /** True when the server answers "what is wrong with this file" on request, instead of reporting in its own time. */
   private pulls = false;
 
   constructor(argv: string[], private root: string, env: Env = process.env, wrap?: (argv: string[]) => string[], watch?: Watch) {
     // Inside a sandbox the wrapper is the program; it is a real executable, so it starts as it is.
     const plan = wrap ? { file: wrap(argv)[0]!, args: wrap(argv).slice(1), shell: false } : spawnPlan(argv[0]!, argv.slice(1));
-    this.child = spawn(plan.file, plan.args, { cwd: root, env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"], shell: plan.shell, windowsHide: true, detached: process.platform !== "win32" });
-    const { pid } = this.child;
-    if (pid) watch?.add(pid, true);
-    this.child.on("exit", () => pid && watch?.drop(pid));
+    ({ child: this.child, end: this.end } = startHelper(plan, { cwd: root, env: env as NodeJS.ProcessEnv }, watch));
     this.child.stdout!.on("data", (chunk: Buffer) => this.read(chunk));
     this.child.stderr!.setEncoding("utf8").on("data", (chunk: string) => { this.errors = (this.errors + chunk).slice(-1500); });
     this.child.stdin!.on("error", () => {});
@@ -241,6 +246,8 @@ export class LspClient {
     if (message.method === "textDocument/publishDiagnostics") {
       const params = message.params as { uri: string; diagnostics: RawDiagnostic[] };
       const path = keyOf(toPath(params.uri));
+      this.reported = true;
+      this.mute = false;
       this.diagnostics.set(path, params.diagnostics.map(plain));
       for (const wake of this.waiters.get(path) ?? []) wake();
       return;
@@ -270,34 +277,42 @@ export class LspClient {
     if (!this.dead) this.write({ method, params });
   }
 
-  /** Tells the server the file's current text. Returns false when it already had exactly that. */
-  private async sync(path: string, languageId: string): Promise<boolean> {
+  /** Tells the server the file's current text, and says what was news to it: this file, only others, or nothing. */
+  private async sync(path: string, languageId: string): Promise<"this" | "others" | "nothing"> {
     await this.ready;
     // For an open file the server goes by what it was told, so it is told what commands did to the others as well.
-    for (const other of this.open.keys()) if (other !== path) this.update(other);
-    if (this.open.has(path)) return this.update(path);
+    let others = false;
+    for (const other of this.open.keys()) if (other !== path) others = this.update(other) || others;
+    if (this.open.has(path)) return this.update(path) ? "this" : others ? "others" : "nothing";
     const stamp = stampOf(path);
     const text = readFileSync(path, "utf8");
     this.open.set(path, { version: 1, text, stamp });
     this.notify("textDocument/didOpen", { textDocument: { uri: pathToFileURL(path).href, languageId, version: 1, text } });
-    return true;
+    return "this";
   }
 
   /** Sends an open file's text again if it is another one now, and closes a file that is gone. */
   private update(path: string): boolean {
     const known = this.open.get(path)!;
-    const stamp = stampOf(path);
+    let stamp = stampOf(path);
     if (known.stamp === stamp) return false;
     const uri = pathToFileURL(path).href;
+    let text = "";
+    try {
+      if (stamp) text = readFileSync(path, "utf8");
+    } catch {
+      stamp = ""; // One that may not be read any more is as good as gone.
+    }
     if (!stamp) {
       this.open.delete(path);
       this.diagnostics.delete(keyOf(path));
       this.notify("textDocument/didClose", { textDocument: { uri } });
       return true;
     }
-    const text = readFileSync(path, "utf8");
     known.stamp = stamp;
     if (known.text === text) return false;
+    // What was wrong with the text before says nothing about this one.
+    this.diagnostics.delete(keyOf(path));
     known.version++;
     known.text = text;
     this.notify("textDocument/didChange", { textDocument: { uri, version: known.version }, contentChanges: [{ text }] });
@@ -321,8 +336,8 @@ export class LspClient {
     set.add(onReport);
     try {
       let timer: ReturnType<typeof setTimeout>;
-      const changed = await Promise.race([this.sync(path, languageId), new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), waitMs)))]).finally(() => clearTimeout(timer));
-      if (changed === undefined) {
+      const news = await Promise.race([this.sync(path, languageId), new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), waitMs)))]).finally(() => clearTimeout(timer));
+      if (news === undefined) {
         this.late = true;
         return undefined;
       }
@@ -331,19 +346,23 @@ export class LspClient {
         if (report?.kind !== "unchanged") this.diagnostics.set(key, (report?.items ?? []).map(plain));
         return this.diagnostics.get(key) ?? [];
       }
-      if (!changed && this.diagnostics.has(key)) return this.diagnostics.get(key);
+      const saved = news === "this" ? undefined : this.diagnostics.get(key);
+      if (saved && news === "nothing") return saved;
       const pause = (ms: number) => new Promise<void>((resolve) => {
         const timer = setTimeout(() => { wakeUp = undefined; resolve(); }, Math.max(0, ms));
         wakeUp = () => { clearTimeout(timer); wakeUp = undefined; resolve(); };
       });
-      while (!reports && !this.dead && Date.now() < deadline) await pause(deadline - Date.now());
-      if (!reports) return undefined;
+      // Another file's change may have mended or broken this one. A server that sees no difference need not say so.
+      const most = saved ? Math.min(deadline, Date.now() + 2 * quietMs) : deadline;
+      while (!reports && !this.dead && Date.now() < most) await pause(most - Date.now());
+      if (!reports && !this.dead && !saved) this.mute = !this.reported;
+      if (!reports) return this.dead ? undefined : saved;
       // Keep listening until nothing new has come for a moment.
       for (let seen = -1; seen !== reports && Date.now() < deadline; ) {
         seen = reports;
         await pause(Math.min(quietMs, deadline - Date.now()));
       }
-      return this.diagnostics.get(key);
+      return this.dead ? undefined : this.diagnostics.get(key);
     } finally {
       set.delete(onReport);
     }
@@ -404,12 +423,7 @@ export class LspClient {
 
   close(): void {
     this.fail("closed");
-    try {
-      if (process.platform !== "win32" && this.child.pid) process.kill(-this.child.pid, "SIGTERM");
-      else this.child.kill();
-    } catch {
-      // Already gone.
-    }
+    this.end();
   }
 }
 

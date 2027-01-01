@@ -281,6 +281,22 @@ describe("anthropic wire", () => {
     expect(server.bodies[1]!.thinking).toEqual({ type: "adaptive" });
   });
 
+  test("a note with nothing after it is no answer, and one that is taken back leaves no trace", async () => {
+    const note = [{ type: "thinking", thinking: "", signature: "" }, { type: "thinking_delta", thinking: "Next I change the file." }];
+    const signed = [...note, { type: "signature_delta", signature: "S" }];
+    const words = (text: string) => [{ type: "text", text: "" }, { type: "text_delta", text }];
+    const taken = stream([signed, words("The cau"), words("The cause is X.")], "end_turn");
+    const ended = taken.findIndex((e) => e.includes("The cau\"")) + 1;
+    server = sseServer([stream([signed], "end_turn"), stream([words("Half."), note], "max_tokens"), taken.map((e, i) => (i === ended ? e.replace('"index":1', '"index":1,"incomplete":true') : i > ended ? e.replace('"index":2', '"index":1') : e))]);
+    const ask = async () => (await new AnthropicProvider("claude-opus-5-6", { ...opus, anthropic: { ...opus.anthropic, fallbacks: false } }, { baseUrl: server!.url, apiKey: "sk-test" }).complete(request([{ role: "user", text: "hi" }]), {})).message;
+    expect((await ask()).text).toBe("");
+    // Asked for with its own header also where nothing else needs one.
+    expect(server.headers[0]!.get("anthropic-beta")).toBe("thinking-display-updates-2026-08-18");
+    expect(server.bodies[0]!.fallbacks).toBeUndefined();
+    expect((await ask()).raw!.content).toEqual([{ type: "text", text: "Half." }]);
+    expect((await ask()).text).toBe("Next I change the file.\n\nThe cause is X.");
+  });
+
   test("a profile without the extras sends a plain request", async () => {
     server = sseServer([stream([[{ type: "text", text: "" }, { type: "text_delta", text: "no" }]], "refusal")]);
     const generic = resolveProfile("claude-something-new", loadBuiltinProfiles())!;

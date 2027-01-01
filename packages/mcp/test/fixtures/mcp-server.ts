@@ -13,6 +13,8 @@ if (process.env.TROUBLE) tools.push(...["crash", "grow", "svg"].map((name) => ({
 if (process.env.TROUBLE === "deaf") process.on("SIGTERM", () => {});
 if (process.env.TROUBLE === "deaf") setInterval(() => {}, 1000);
 if (process.env.STARTS) appendFileSync(process.env.STARTS, `${process.pid}\n`);
+// A program of its own that the server leaves behind, as browsers and databases are.
+if (process.env.STARTS && process.env.HELPER) appendFileSync(process.env.STARTS, `${Bun.spawn(["sleep", "600"], { stdio: ["ignore", "ignore", "ignore"] }).pid}\n`);
 const delay = Number(process.env.SLOW ?? 0);
 let buffer = "";
 process.stdin.setEncoding("utf8").on("data", async (chunk: string) => {

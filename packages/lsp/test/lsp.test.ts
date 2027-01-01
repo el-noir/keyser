@@ -114,6 +114,35 @@ test("what commands did to open files reaches the server before the next questio
   expect(await names()).toBe('Nothing named like "s" was found in the project.');
 }, 20_000);
 
+test("an error that is mended is not shown again, whoever mended it and whatever became of the server", async () => {
+  const p = project({ "a.fk": "fine\n", "b.fk": "BUG\n" });
+  const hub = p.hub({ specs: [fake("--slow")] });
+  const lsp = lspTool(hub);
+  const wrong = (path: string) => text(lsp.run({ action: "diagnostics", path }, p.ctx));
+  expect(await wrong("b.fk")).toBe("line 1: error: BUG is not allowed here");
+  expect(await wrong("a.fk")).toBe("No errors or warnings in this file.");
+  // A command mends b.fk, and the server hears of it with a question about another file.
+  writeFileSync(join(p.dir, "b.fk"), "mended\n");
+  await lsp.run({ action: "symbols", path: "a.fk" }, p.ctx);
+  expect(await wrong("b.fk")).toBe("No errors or warnings in this file.");
+  // A file that became a folder is no reason to say nothing about the others.
+  removeDir(join(p.dir, "b.fk"));
+  mkdirSync(join(p.dir, "b.fk"));
+  writeFileSync(join(p.dir, "a.fk"), "BUG\n");
+  expect(await wrong("a.fk")).toBe("line 1: error: BUG is not allowed here");
+  // The server dies of the text that mends it. What it said of the text before is not passed on.
+  const edit = withProblems(ALL_TOOLS.edit!, hub);
+  expect(await text(edit.run({ path: "a.fk", old: "BUG", new: "CRASH" }, p.ctx))).not.toContain("language server");
+}, 20_000);
+
+test("a server that answers and never reports holds up one edit for its whole time, and the next ones for a moment", async () => {
+  const p = project({ "a.fk": "one\n" });
+  const edit = withProblems(ALL_TOOLS.edit!, p.hub({ specs: [fake("--mute")] }), 3000);
+  const took = async (old: string, now: string) => { const began = performance.now(); await edit.run({ path: "a.fk", old, new: now }, p.ctx); return performance.now() - began; };
+  expect(await took("one", "two")).toBeGreaterThan(2900);
+  expect(await took("two", "three")).toBeLessThan(1500);
+}, 20_000);
+
 test("TypeScript 7 serves from its own tsc; an older tsc is passed over for typescript-language-server", () => {
   const p = project({});
   const ts = SERVERS.find((s) => s.language === "TypeScript")!;

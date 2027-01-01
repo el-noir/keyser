@@ -1,7 +1,7 @@
 // A small Model Context Protocol client: enough to start a server, list its tools and call one. It speaks the two
 // standard transports, a local program over stdin/stdout and a remote server over HTTP. Sign-in flows for remote
 // servers are not here; a remote server is reached with the headers its entry gives.
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { imageMime, MAX_IMAGE_BYTES } from "@agent-harness/core/tools/files.ts";
 import type { ImagePart } from "@agent-harness/core/types.ts";
 
@@ -68,8 +68,48 @@ export function spawnPlan(command: string, args: string[], platform: string = pr
   return { file: quote(found), args: args.map(quote), shell: true };
 }
 
+/** How long what a helper program left behind has to end by itself. */
+const LAST_WORDS_MS = 2000;
+
+/**
+ * Starts a helper program in a group of its own. Many are started by a launcher such as npx, so the whole group counts
+ * and not only its first program: `end` ends all of it, and what is left of it when that program ends by itself goes too.
+ */
+export function startHelper(plan: { file: string; args: string[]; shell: boolean }, options: SpawnOptions, watch?: Watch): { child: ChildProcess; end: () => void } {
+  const windows = process.platform === "win32";
+  const child = spawn(plan.file, plan.args, { ...options, stdio: ["pipe", "pipe", "pipe"], shell: plan.shell, windowsHide: true, detached: !windows });
+  const { pid } = child;
+  let over = !pid;
+  const signal = (name: NodeJS.Signals) => {
+    try {
+      process.kill(-pid!, name);
+      return true;
+    } catch {
+      return false; // Nothing is left of it.
+    }
+  };
+  if (pid) watch?.add(pid, true);
+  child.on("exit", () => {
+    if (over) return;
+    // From here on the number is this group's only for as long as somebody is left in it.
+    over = true;
+    if (windows || !signal("SIGTERM")) return watch?.drop(pid!);
+    setTimeout(() => {
+      signal("SIGKILL");
+      watch?.drop(pid!);
+    }, LAST_WORDS_MS).unref();
+  });
+  const end = () => {
+    if (over) return;
+    if (windows) spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill());
+    else signal("SIGTERM");
+  };
+  return { child, end };
+}
+
 class StdioTransport implements Transport {
   private child: ChildProcess;
+  private end: () => void;
   private buffer = "";
   private errors = "";
   private ended: string | undefined;
@@ -78,11 +118,7 @@ class StdioTransport implements Transport {
     const plan = spawnPlan(expand(server.command, env), (server.args ?? []).map((a) => expand(a, env)));
     const childEnv: Env = { ...env };
     for (const [key, value] of Object.entries(server.env ?? {})) childEnv[key] = expand(value, env);
-    this.child = spawn(plan.file, plan.args, { cwd: server.cwd, env: childEnv as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"], shell: plan.shell, windowsHide: true, detached: process.platform !== "win32" });
-    // Many servers are started by a launcher such as npx, so the whole group counts and not only its first program.
-    const { pid } = this.child;
-    if (pid) watch?.add(pid, true);
-    this.child.on("exit", () => pid && watch?.drop(pid));
+    ({ child: this.child, end: this.end } = startHelper(plan, { cwd: server.cwd, env: childEnv as NodeJS.ProcessEnv }, watch));
     this.child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
       this.buffer += chunk;
       for (let nl = this.buffer.indexOf("\n"); nl >= 0; nl = this.buffer.indexOf("\n")) {
@@ -115,12 +151,7 @@ class StdioTransport implements Transport {
   close(): void {
     this.ended ??= "closed";
     this.child.stdin!.end();
-    try {
-      if (process.platform !== "win32" && this.child.pid) process.kill(-this.child.pid, "SIGTERM");
-      else this.child.kill();
-    } catch {
-      // Already gone.
-    }
+    this.end();
   }
 
   detail(): string {
@@ -155,8 +186,8 @@ class HttpTransport implements Transport {
     if (session) this.sessionId = session;
     if (!response.ok) {
       const body = (await response.text().catch(() => "")).slice(0, 300);
-      // This is how a server says that it was started anew since.
-      if (response.status === 404 && known) throw new SessionLost("the server has ended the session");
+      // This is how a server says that it was started anew since. Many say 400 where the protocol has 404.
+      if (known && (response.status === 404 || (response.status === 400 && /session/i.test(body)))) throw new SessionLost("the server has ended the session");
       const hint = response.status === 401 || response.status === 403 ? " The server wants a sign-in or token: add it under \"headers\" in the server's entry." : "";
       throw new McpError(`the server answered HTTP ${response.status}.${hint}${body ? ` ${body}` : ""}`);
     }
@@ -297,7 +328,8 @@ export class McpClient {
   }
 
   private async notify(method: string, params: Json = {}): Promise<void> {
-    await this.transport?.send({ jsonrpc: "2.0", method, params }, false).catch(() => {});
+    // Nothing hangs on the answer to one, so a server that gives none does not hold up the work.
+    await this.transport?.send({ jsonrpc: "2.0", method, params }, false, AbortSignal.timeout(Math.min(this.options.timeoutMs ?? 5000, 5000))).catch(() => {});
   }
 
   async connect(): Promise<void> {

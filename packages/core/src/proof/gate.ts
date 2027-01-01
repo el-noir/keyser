@@ -193,8 +193,7 @@ export class CompletionGate {
     }
     const how = ran.timedOut ? `timed out after ${timeoutSec}s` : `failed with exit code ${ran.exitCode}`;
     return {
-      pass: false, reason: "check_failed",
-      ran,
+      pass: false, reason: "check_failed", ran,
       message: `You are not finished. The project's check command \`${check}\` ${how}:\n\n${ran.tail}\n\nFix the cause and finish again. Do not weaken the check. If the failure has nothing to do with your change and you cannot fix it, say so plainly in your final reply.`,
     };
   }

@@ -182,7 +182,8 @@ export class OpenAiProvider implements Provider {
     let model = this.model;
     let usage: Usage = zeroUsage();
     const calls: { index?: number; id: string; name: string; args: string }[] = [];
-    const written = isLocal(new URL(this.opts.baseUrl).hostname) && req.tools.length ? new Written(req.tools.map((t) => t.name)) : undefined;
+    const written = isLocal(new URL(this.opts.baseUrl).hostname) && req.tools.length ? new Written(req.tools.map((t) => t.name), (call) => req.messages.some((m) => (m.role === "user" ? m.text.includes(call) : m.role === "tool" && m.results.some((r) => r.output.includes(call))))) : undefined;
+    let found: ReturnType<Written["calls"]>;
     let shown = 0;
     const show = (upTo: number) => {
       if (upTo > shown) opts.onText?.(text.slice(shown, upTo));
@@ -235,11 +236,13 @@ export class OpenAiProvider implements Provider {
         }
         return said || calls.length ? "writing" : undefined;
       },
-    ).finally(() => show(calls.length || !written?.calls(text) ? text.length : shown));
+    ).finally(() => {
+      if (!calls.length && (STOP[finish ?? "stop"] ?? "end") === "end") found = written?.calls(text);
+      show(found?.text.length ?? text.length);
+    });
     // A few servers end with their last word and no reason.
     if (!finish && !(done && (text || calls.length))) throw cutShort();
     let stop = STOP[finish ?? "stop"] ?? "end";
-    const found = !calls.length && stop === "end" ? written?.calls(text) : undefined;
     text = found?.text ?? text;
     calls.push(...(found?.calls ?? []).map((call) => ({ id: "", ...call })));
     // Some servers report "stop" even when the turn carries tool calls.
