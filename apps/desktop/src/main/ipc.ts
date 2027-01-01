@@ -5,7 +5,7 @@ import type { Methods } from "@shared/api.ts";
 import * as files from "./files.ts";
 import * as hub from "./hub.ts";
 import { gitBefore, gitDiff, gitState } from "./git.ts";
-import { miniClose, miniFront, miniOwner, miniState } from "./mini.ts";
+import { miniAnswer, miniClose, miniFront, miniOwner, miniState } from "./mini.ts";
 import { isHome } from "./page.ts";
 import { inside } from "./paths.ts";
 import type { Project } from "./project.ts";
@@ -78,9 +78,10 @@ const handlers: Handlers = {
     return state;
   },
   mini: ({ state }, from) => done(miniState(from, state)),
-  // The two below are asked by the small window, and `from` is then the window it speaks for.
+  // The ones below are asked by the small window, and `from` is then the window it speaks for.
   miniFront: (_, from) => done(miniFront(from)),
   miniClose: (_, from) => done(miniClose(from)),
+  miniAnswer: ({ id, yes }, from) => done(miniAnswer(from, Number(id), yes)),
   chatOpen: ({ session }, from) => project(from).openChat(session),
   chatCall: ({ chat, method, params }, from) => project(from).callChat(chat, method, params),
   chatClose: ({ chat }, from) => done(project(from).closeChat(chat)),
@@ -116,9 +117,10 @@ export function answerWindows() {
   if (store.load().phone) void hub.phone({ do: "state" }).catch(() => {});
   ipcMain.handle("call", async (event: IpcMainInvokeEvent, method: string, params: unknown) => {
     try {
-      // The small window may ask for two things and nothing else.
+      // The small window may ask for these things and nothing else. Only it may give an answer this way.
       const small = miniOwner(event.sender);
-      const from = small && (method === "miniFront" || method === "miniClose") ? small : AppWindow.of(event.sender);
+      const from = small && (method === "miniFront" || method === "miniClose" || method === "miniAnswer") ? small : AppWindow.of(event.sender);
+      if (method === "miniAnswer" && !small) throw new Error("This page may not use the app.");
       if (!from || event.senderFrame !== event.sender.mainFrame || !isHome(event.senderFrame.url)) throw new Error("This page may not use the app.");
       if (!Object.hasOwn(handlers, method)) throw new Error(`There is no "${method}".`);
       return { result: await (handlers as unknown as Record<string, (p: unknown, from: AppWindow) => unknown>)[method]!(params, from) };

@@ -70,4 +70,9 @@ test("the small window is told about the chat that most needs a look", () => {
   // Work under way comes before work that is over, whichever chat is in front.
   expect(pickMini([over, editing], "b", 1500)?.chat.key).toBe("a");
   expect(pickMini([], "", 0)).toBeUndefined();
+  // A question comes before everything. A yes can be given from the small window for a command, not for a change.
+  const question = (kind: "command" | "change") => chat(kind, [...asked, { type: "ask", ask: { id: 7, kind, title: "Run this command?", body: "rm -rf build", plain: [], why: "", canStopAsking: false, options: [] } }]);
+  expect(miniOf(question("command"), 2000)).toMatchObject({ phase: "asking", ask: { id: 7, body: "rm -rf build", quick: true } });
+  expect(miniOf(question("change"), 2000).ask?.quick).toBe(false);
+  expect(pickMini([editing, question("command")], "a", 2000)?.chat.key).toBe("command");
 });

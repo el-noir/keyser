@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { expect, say, test } from "./support/app.ts";
 
 test("the work is shown live, the file being changed is marked and opened, and following can be turned off", async ({ desk }) => {
@@ -86,10 +88,14 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
     main.hide();
   });
   const second = await again;
-  await expect(second.getByText("Keyser needs your yes")).toBeVisible();
-  await second.getByRole("button", { name: "Answer in Keyser" }).click();
+  // The whole command can be read there, so the yes can be given there too, without going back to Keyser.
+  await expect(second.getByText("Run this command?")).toBeVisible();
+  await expect(second.getByText("echo hi > made.txt")).toBeVisible();
+  await second.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect.poll(() => existsSync(join(desk.root, "made.txt"))).toBe(true);
+  await expect(second.getByText(/^Done/)).toBeVisible();
+  await second.getByRole("button", { name: "Open Keyser" }).click();
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!.isVisible())).toBe(true);
-  await page.getByRole("group", { name: "Run this command?" }).getByRole("button", { name: /Run it/ }).click();
   await expect(page.getByText("Made it.")).toBeVisible();
 });
 

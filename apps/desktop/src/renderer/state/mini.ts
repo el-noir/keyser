@@ -3,7 +3,7 @@
 import type { MiniState } from "@shared/api.ts";
 import { duration, nameOf, printed } from "@/lib/words.ts";
 import { useApp } from "./app.ts";
-import { useChats, type Chat } from "./chats.ts";
+import { answer, useChats, type Chat } from "./chats.ts";
 import { inProject } from "./live.ts";
 import { setLook, useLook } from "./look.ts";
 import { kindOf } from "./transcript.ts";
@@ -19,12 +19,13 @@ const FIT = 3;
 type Phase = MiniState["phase"];
 
 /** What one chat has to show. `now` decides whether work that ended is still news. */
-export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until"> {
+export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until" | "ask"> {
   const { talk } = chat;
   const turn = talk.turns.at(-1);
   const steps = turn?.blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])) ?? [];
   const ask = talk.asks[0];
-  if (ask) return { phase: "asking", headline: ask.kind === "question" ? "Keyser has a question" : "Keyser needs your yes", subject: `${ask.title} ${ask.body}`.trim(), kind: "ask", since: talk.since, steps: steps.length, lines: [] };
+  // A yes to a command or a site can be given where all of it can be read. A change to a file needs its lines seen.
+  if (ask) return { phase: "asking", headline: ask.kind === "question" ? "Keyser has a question" : "Keyser needs your yes", subject: `${ask.title} ${ask.body}`.trim(), kind: "ask", since: talk.since, steps: steps.length, lines: [], ask: { id: ask.id, title: ask.title, body: ask.body, quick: ask.kind === "command" || ask.kind === "site" } };
   if (talk.since !== null) {
     const step = steps.at(-1);
     const running = step?.state === "running";
@@ -85,5 +86,10 @@ export function watchMini() {
     if (now.project !== was.project || now.dark !== was.dark) soon();
   });
   window.keyser.on("miniClosed", () => setLook({ pinned: false }));
+  window.keyser.on("miniAnswer", ({ chat, id, yes }) => {
+    // The question may have been answered in the main window meanwhile. Then there is nothing to pass on.
+    const found = Object.values(useChats.getState().chats).find((c) => c.engine === chat);
+    if (found?.talk.asks[0]?.id === id) void answer(found, id, { choice: yes ? "yes" : "no" });
+  });
   soon();
 }

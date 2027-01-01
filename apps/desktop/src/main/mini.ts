@@ -156,3 +156,11 @@ export function miniClose(w: AppWindow) {
   w.tell("miniClosed", {});
   settle();
 }
+
+/** Passes a yes or no given in the small window to the page that has the chat, which knows whether it is still asked. */
+export function miniAnswer(w: AppWindow, id: number, yes: boolean) {
+  const state = watched.get(w)?.state;
+  // Only the question the small window was last told about can be answered from it.
+  if (!state?.ask?.quick || state.ask.id !== id) throw new Error("That question is no longer open.");
+  w.tell("miniAnswer", { chat: state.chat, id, yes: yes === true });
+}
