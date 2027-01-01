@@ -17,10 +17,10 @@ afterEach(() => {
   for (const m of managers.splice(0)) m.stopAll();
   for (const d of dirs.splice(0)) removeDir(d);
 });
-function setup() {
+function setup(maxLog?: number) {
   const dir = mkdtempSync(join(tmpdir(), "keyser-jobs-"));
   dirs.push(dir);
-  const jobs = new JobManager(join(dir, "logs"));
+  const jobs = new JobManager(join(dir, "logs"), undefined, undefined, maxLog);
   managers.push(jobs);
   const ctx = { cwd: dir, sandbox: { kind: "none" }, signal: new AbortController().signal } as unknown as ToolContext;
   return { jobs, ctx, bash: shellTool(defaultShell(), jobs), job: jobTool(jobs) };
@@ -55,6 +55,14 @@ test("a job that ends reports its exit code and the rest of its output", async (
   expect(out).toContain("built");
   expect(out).toContain("[job1: exited with code 3]");
   expect(await text(job.run({ action: "stop", id: "job1" }, ctx))).toContain("had already ended");
+}, 40_000);
+
+test("a job that never stops printing is stopped before it fills the disk, and the agent is told why", async () => {
+  const { bash, job, jobs, ctx } = setup(2_000_000);
+  await bash.run({ command: `bun -e "for (;;) process.stdout.write('Continue? [y/n] '.repeat(1000))"`, background: true }, ctx);
+  for (let i = 0; i < 100 && jobs.running; i++) await Bun.sleep(100);
+  expect(jobs.running).toBe(0);
+  expect(await text(job.run({ action: "list" }, ctx))).toContain("job1  stopped, because it printed more than 2 MB");
 }, 40_000);
 
 test("job explains a wrong id or action, and ending the session stops what is running", async () => {

@@ -10,6 +10,9 @@ import { Guard } from "./guard.ts";
 const WINDOWS = process.platform === "win32";
 const MAX_JOBS = 8;
 const MAX_WAIT_SEC = 120;
+/** A program that asks again and again into nothing prints gigabytes a second. It is stopped before the disk is full. */
+const MAX_LOG = 1_000_000_000;
+const LOOK_MS = 250;
 
 interface Job {
   id: string;
@@ -21,6 +24,8 @@ interface Job {
   startedAt: number;
   exit?: { code: number | null; signal: string | null };
   stopped?: boolean;
+  /** Stopped from here because it would not stop printing. */
+  flooded?: boolean;
   /** Its first program ended and left others running, as `server &` does. */
   left?: boolean;
 }
@@ -39,9 +44,23 @@ function groupLives(pid: number | undefined): boolean {
 export class JobManager implements JobStarter {
   private jobs = new Map<string, Job>();
   private n = 0;
+  private watch: ReturnType<typeof setInterval> | undefined;
 
-  /** `dir` is where the log files go. `cap` is the most characters of output one read returns. */
-  constructor(private dir: string, private cap = 12_000, private guard = new Guard()) {}
+  /** `dir` is where the log files go. `cap` is the most characters of output one read returns, `maxLog` the most bytes one job may print. */
+  constructor(private dir: string, private cap = 12_000, private guard = new Guard(), private maxLog = MAX_LOG) {}
+
+  /** Looks at how much the jobs have printed, for as long as any is running. */
+  private look(): void {
+    const going = [...this.jobs.values()].filter((j) => !j.exit || this.leftovers(j));
+    for (const job of going) {
+      if (job.flooded || this.size(job) <= this.maxLog) continue;
+      job.flooded = true;
+      this.kill(job);
+    }
+    if (going.length) return;
+    clearInterval(this.watch);
+    this.watch = undefined;
+  }
 
   start(command: string, opts: Parameters<JobStarter["start"]>[1]): string {
     const running = [...this.jobs.values()].filter((j) => !j.exit);
@@ -68,6 +87,8 @@ export class JobManager implements JobStarter {
     });
     child.on("error", (err) => { job.exit ??= { code: -1, signal: err.message }; });
     this.jobs.set(id, job);
+    this.watch ??= setInterval(() => this.look(), LOOK_MS);
+    this.watch.unref();
     return `Started in the background as ${id}. It keeps running after this call. Read its output with job (id="${id}", action="output"; add wait_sec to wait for it to print or finish), and stop it with action="stop".`;
   }
 
@@ -80,6 +101,7 @@ export class JobManager implements JobStarter {
   private status(job: Job): string {
     if (!job.exit) return `running for ${Math.round((Date.now() - job.startedAt) / 1000)}s`;
     if (job.stopped) return "stopped";
+    if (job.flooded) return `stopped, because it printed more than ${Math.round(this.maxLog / 1e6)} MB. If it should run on, start it again with its output cut down or sent to /dev/null`;
     return (job.exit.code === null ? `killed by ${job.exit.signal}` : `exited with code ${job.exit.code}`) + (this.leftovers(job) ? ", and left programs running that stop with the job" : "");
   }
 
