@@ -31,7 +31,7 @@ export const quick = (ask: { kind: string; body: string; plain: string[] }) =>
 
 /** The first line of an answer as plain words, without the marks that shape it on the page. */
 export const opening = (answer: string) =>
-  (answer.split("\n").find((line) => /[\p{L}\p{N}]/u.test(line)) ?? "").replace(/^\s*(#+|[-*>]|\d+\.)\s+/, "").replace(/(\*\*|__|`)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim().slice(0, 200);
+  (answer.split("\n").find((line) => /[\p{L}\p{N}]/u.test(line) && !/^\s*(```|~~~|\|)/.test(line)) ?? "").replace(/^\s*(#+|[-*>]|\d+\.)\s+/, "").replace(/(\*\*|__|`)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim().slice(0, 200);
 
 /** What one chat has to show. `now` decides whether work that ended is still news. */
 export function miniOf(chat: Chat, now: number): Pick<MiniState, "phase" | "headline" | "subject" | "kind" | "since" | "steps" | "lines" | "until" | "ask" | "changed"> {

@@ -40,6 +40,8 @@
 .mini .sum .add { color: var(--added); }
 .mini .sum .del { color: var(--removed); margin-left: -3px; }
 .mini .tick { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: color-mix(in srgb, var(--k-edit) 22%, transparent); color: var(--k-edit); animation: stamp 0.55s var(--spring); }
+.mini .swap { animation: mini-swap 0.36s var(--ease); }
+@keyframes mini-swap { from { opacity: 0; transform: translateX(9px); } }
 .mini footer { display: flex; gap: 8px; white-space: nowrap; color: var(--text-3, var(--text-2)); font-size: 11px; min-width: 0; }
 .mini .sweep { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; opacity: 0; }
 .mini .sweep::after { animation-play-state: paused; }
