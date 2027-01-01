@@ -61,8 +61,8 @@ test("a program that prints without end is made to wait, and nothing it prints i
   await page.getByRole("button", { name: "Terminal" }).click();
   await page.locator(".xterm-helper-textarea").waitFor({ state: "attached" });
   await page.waitForTimeout(500);
-  // More than the terminal is willing to hold at once.
-  await page.keyboard.type("yes a long line that goes on | head -c 250000000; echo the e''nd\n");
+  // More than the terminal is willing to hold at once. In quotes, because on a Mac `yes` repeats its first word only.
+  await page.keyboard.type("yes 'a long line that goes on' | head -c 250000000; echo the e''nd\n");
   await expect(page.locator(".xterm-rows")).toContainText("the end", { timeout: 60_000 });
   expect(errors).toEqual([]);
   await page.keyboard.type("yes\n");
