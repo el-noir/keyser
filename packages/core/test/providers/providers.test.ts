@@ -245,9 +245,10 @@ describe("anthropic wire", () => {
     const body = server.bodies[0]!;
     expect(body).toMatchObject({
       model: "claude-opus-5-6", max_tokens: 64000, stream: true, system: "SYS", cache_control: { type: "ephemeral" },
-      thinking: { type: "adaptive" }, fallbacks: "default",
+      thinking: { type: "adaptive", display: "updates" }, fallbacks: "default",
     });
     expect(server.headers[0]!.get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
+    expect(server.headers[0]!.get("anthropic-beta")).toContain("thinking-display-updates-2026-08-18");
     expect(body.tools).toEqual(tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema, eager_input_streaming: true })));
 
     history.push(r.message, { role: "tool", results: [{ id: "toolu_1", name: "read", output: "A", isError: false }] }, { role: "user", text: "steer" });
@@ -257,6 +258,27 @@ describe("anthropic wire", () => {
     expect(sent[1]!.content[0]).toMatchObject({ type: "thinking", signature: "SIG" });
     expect(sent[1]!.content.map((b) => b.type)).toEqual(["thinking", "text", "tool_use"]);
     expect(sent[2]!.content).toEqual([{ type: "tool_result", tool_use_id: "toolu_1", content: "A", is_error: false }, { type: "text", text: "steer" }]);
+  });
+
+  test("the notes a model writes between its steps are shown and kept as what it said, and no other thought is", async () => {
+    const thinks = (text: string) => [{ type: "thinking", thinking: "", signature: "" }, ...(text ? [{ type: "thinking_delta", thinking: text.slice(0, 9) }, { type: "thinking_delta", thinking: text.slice(9) }] : []), { type: "signature_delta", signature: "S" }];
+    const call = (id: string) => [{ type: "tool_use", id, name: "read", input: {} }, { type: "input_json_delta", partial_json: '{"path":"a.txt"}' }];
+    const turn = stream([thinks(""), [{ type: "text", text: "" }, { type: "text_delta", text: "I look." }], thinks("The test reads the clock."), call("t1"), thinks("Next, its helper."), call("t2")], "tool_use");
+    server = sseServer([turn, turn]);
+    let heard = "";
+    const ask = async (model: string) => {
+      heard = "";
+      const r = await new AnthropicProvider(model, opus, { baseUrl: server!.url, apiKey: "sk-test" }).complete(request([{ role: "user", text: "hi" }]), { onText: (text) => (heard += text) });
+      return r.message;
+    };
+    const message = await ask("claude-opus-5-6");
+    expect(heard).toBe("I look.\n\nThe test reads the clock.\n\nNext, its helper.");
+    expect(message.text).toBe(heard);
+    expect((message.raw!.content as { thinking?: string }[])[2]!.thinking).toBe("The test reads the clock.");
+    // An older model is not asked for them, and what it sends as a thought is one.
+    expect((await ask("claude-opus-4-6")).text).toBe("I look.");
+    expect(heard).toBe("I look.");
+    expect(server.bodies[1]!.thinking).toEqual({ type: "adaptive" });
   });
 
   test("a profile without the extras sends a plain request", async () => {

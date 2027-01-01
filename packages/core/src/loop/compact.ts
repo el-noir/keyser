@@ -76,8 +76,4 @@ export function forgetThoughts(err: unknown, messages: Message[]): boolean {
 }
 
 /** True when a provider's error says the request was longer than the model can read. */
-export function isOverflow(err: unknown): boolean {
-  if (err instanceof NoRoom) return false;
-  const message = err instanceof Error ? err.message : String(err);
-  return /prompt is too long|context[ _-]?(length|window|size)|maximum context|too many tokens|exceeds? the (model'?s? )?(maximum|max|limit)|input is too long|request too large|context_length_exceeded|reduce the length/i.test(message);
-}
+export const isOverflow = (err: unknown): boolean => !(err instanceof NoRoom) && /prompt is too long|context[ _-]?(length|window|size)|maximum context|too many tokens|exceeds? the (model'?s? )?(maximum|max|limit)|input is too long|request too large|context_length_exceeded|reduce the length/i.test(String(err));

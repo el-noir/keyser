@@ -388,14 +388,8 @@ export class Agent {
         if (response.message.text) lastText = response.message.text;
         tidyCalls(response.message.toolCalls, opts.tools);
         trace.event("model", {
-          turn: this.turns,
-          ms: Date.now() - callStarted,
-          stop: response.stop,
-          model: response.model,
-          usage: response.usage,
-          text: response.message.text,
-          tool_calls: response.message.toolCalls,
-          ...(response.detail ? { detail: response.detail } : {}),
+          turn: this.turns, ms: Date.now() - callStarted, stop: response.stop, model: response.model, usage: response.usage,
+          text: response.message.text, tool_calls: response.message.toolCalls, ...(response.detail ? { detail: response.detail } : {}),
         });
         trace.summary(this.summary("running", startedAt));
 

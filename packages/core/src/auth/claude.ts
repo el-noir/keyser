@@ -204,7 +204,7 @@ export async function accessToken(env: Env = process.env): Promise<string> {
 /** Removes keyser's own sign-in. Returns whether there was one to remove. Claude Code's own credentials are left alone. */
 export function logout(env: Env = process.env): boolean {
   const path = sessionFile(env);
-  if (!existsSync(path)) return false;
+  const there = existsSync(path);
   rmSync(path, { force: true });
-  return true;
+  return there;
 }

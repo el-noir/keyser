@@ -1,7 +1,7 @@
 // Anthropic Messages API. The official SDK builds and signs the request, with all its ways of finding credentials. The
 // answer is read here, by the same reader as every other wire, so a stream that breaks is treated the same way.
 import Anthropic from "@anthropic-ai/sdk";
-import type { Profile } from "../model/profile.ts";
+import { globMatch, type Profile } from "../model/profile.ts";
 import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall } from "../types.ts";
 import { cutShort, refusal, refusalIn, trouble } from "./errors.ts";
 import { freshToken, readStream, sending } from "./http.ts";
@@ -11,6 +11,7 @@ type Block = Record<string, unknown> & { type: string };
 type WireMessage = { role: "user" | "assistant"; content: Block[] };
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+const NOTES_BETA = "thinking-display-updates-2026-08-18";
 /** Sent with OAuth-token authentication. */
 const OAUTH_BETA = "oauth-2025-04-20";
 /**
@@ -78,10 +79,11 @@ export function buildAnthropicBody(model: string, profile: Profile, req: ModelRe
     // Caches the whole prefix up to the newest block. The prefix never changes, so every later call reads it.
     cache_control: { type: "ephemeral" },
   };
-  if (a.adaptiveThinking) body.thinking = { type: "adaptive" };
+  const notes = a.notes?.some((pattern) => globMatch(pattern, model));
+  if (a.adaptiveThinking) body.thinking = { type: "adaptive", ...(notes ? { display: "updates" } : {}) };
   if (profile.effort) body.output_config = { effort: profile.effort };
   if (a.fallbacks) {
-    body.betas = [FALLBACK_BETA];
+    body.betas = [FALLBACK_BETA, ...(notes ? [NOTES_BETA] : [])];
     body.fallbacks = a.fallbacks === "default" ? "default" : a.fallbacks.map((m) => ({ model: m }));
   }
   return body;
@@ -114,6 +116,14 @@ class Assembly {
   private counts: WireUsage = {};
   /** The arguments of each tool call as they were sent. They are read when the call is complete, and half a call never passes for a whole one. */
   private json = new Map<Block, string>();
+
+  constructor(private notes: boolean) {}
+
+  /** What the model has said so far. A note between two steps comes as a thought, and is a paragraph of its own. */
+  said(): string {
+    const spoken = this.content.filter((b) => String(b?.text ?? "").trim() || (this.notes && b?.thinking));
+    return spoken.map((b, i) => `${i && (b.thinking || spoken[i - 1]!.thinking) ? "\n\n" : ""}${String(b.text ?? b.thinking)}`).join("");
+  }
 
   take(ev: StreamEvent): void {
     const block = ev.index === undefined ? undefined : this.content[ev.index];
@@ -150,8 +160,7 @@ class Assembly {
     // An empty piece of text is refused when it is sent back.
     const content = this.content.filter((b) => b && !(b.type === "text" && !String(b.text ?? "").trim()));
     const toolCalls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: String(b.name), input: (b.input ?? {}) as Record<string, unknown> }));
-    const text = content.filter((b) => b.type === "text").map((b) => String(b.text)).join("");
-    return { message: { role: "assistant", text, toolCalls, raw: { wire: "anthropic", content } }, stop, model: this.model ?? asked, usage: this.usage(), ...(this.category ? { detail: `refusal category: ${this.category}` } : {}) };
+    return { message: { role: "assistant", text: this.said(), toolCalls, raw: { wire: "anthropic", content } }, stop, model: this.model ?? asked, usage: this.usage(), ...(this.category ? { detail: `refusal category: ${this.category}` } : {}) };
   }
 }
 
@@ -180,7 +189,7 @@ export class AnthropicProvider implements Provider {
       const own = typeof body.system === "string" && body.system ? [{ type: "text", text: body.system }] : [];
       body.system = [{ type: "text", text: CLAUDE_CODE_IDENTITY }, ...own];
     }
-    const answer = new Assembly();
+    const answer = new Assembly((body.betas as string[] | undefined)?.includes(NOTES_BETA) ?? false);
     let pings = false;
     try {
       await readStream(this.client.baseURL, { ...opts, secondMs: this.opts.secondMs }, async (signal) => {
@@ -192,11 +201,12 @@ export class AnthropicProvider implements Provider {
       }, (data) => {
         const ev = data as unknown as StreamEvent;
         if (ev.type === "error" || ev.error) throw refusalIn(ev.error ?? ev, "Anthropic API error");
+        const before = answer.said().length;
         answer.take(ev);
         const kind = ev.content_block?.type;
-        if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta" && ev.delta.text) opts.onText?.(ev.delta.text);
+        if (answer.said().length > before) opts.onText?.(answer.said().slice(before));
         // A block is announced when it starts, long before a thought ends or a file's contents have all arrived.
-        else if (ev.type === "content_block_start" && kind === "thinking") opts.onActivity?.({ kind: "thinking" });
+        if (ev.type === "content_block_start" && kind === "thinking") opts.onActivity?.({ kind: "thinking" });
         else if (ev.type === "content_block_start" && kind === "tool_use") opts.onActivity?.({ kind: "tool", name: String(ev.content_block!.name) });
         if (ev.type === "message_stop") return "done";
         if (answer.stop) return "complete";
