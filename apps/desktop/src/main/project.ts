@@ -6,6 +6,7 @@ import type { AccountEvent, AccountMethods, ChatEvent, ChatMethods } from "@prot
 import { Engine } from "./engine.ts";
 import { Watcher } from "./files.ts";
 import * as hub from "./hub.ts";
+import { Pages } from "./pages.ts";
 import { Terminals } from "./terminals.ts";
 
 export type Tell = <K extends keyof Events>(event: K, value: Events[K]) => void;
@@ -13,6 +14,8 @@ export type Tell = <K extends keyof Events>(event: K, value: Events[K]) => void;
 export class Project {
   readonly terminals: Terminals;
   readonly watcher: Watcher;
+  /** The web pages the agents of this project's chats work in. */
+  readonly pages: Pages;
   #account: Engine<AccountEvent> | undefined;
   #chats = new Set<string>();
   #closed = false;
@@ -26,6 +29,7 @@ export class Project {
   private constructor(readonly root: string, private tell: Tell) {
     this.terminals = new Terminals(root, (id, data) => tell("terminal", { id, data }), (id, code) => tell("terminalEnd", { id, code }));
     this.watcher = new Watcher(root, (folders) => tell("disk", { folders }));
+    this.pages = new Pages(tell, (chat, method, params) => void (this.#chats.has(chat) && hub.callChat(chat, method, params).catch(() => {})));
   }
 
   /** Chats of this window where the agent is busy right now. */
@@ -56,6 +60,8 @@ export class Project {
 
   /** Everything a conversation says passes through here on its way to the window. */
   #heard(chat: string, event: ChatEvent) {
+    // The agent's browser works in this window's Browser panel. Its commands stop here and never reach the page of the app itself.
+    if (event.type === "page") return this.pages.handle(chat, event);
     this.tell("chat", { chat, event });
   }
 
@@ -66,6 +72,7 @@ export class Project {
 
   closeChat(chat: string) {
     if (!this.#chats.delete(chat)) return;
+    this.pages.drop(chat);
     hub.closeChat(chat);
   }
 
@@ -78,6 +85,7 @@ export class Project {
     this.#closed = true;
     this.watcher.close();
     this.terminals.closeAll();
+    this.pages.close();
     this.#account?.close();
     for (const chat of [...this.#chats]) this.closeChat(chat);
   }

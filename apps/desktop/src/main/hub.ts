@@ -45,8 +45,8 @@ const ask = <K extends keyof HubMethods>(method: K, params: HubMethods[K]["param
 
 /** Starts a conversation, or joins the one that is already running for a saved conversation. */
 export async function openChat(folder: string, session: string | undefined, onEvent: (chat: string, event: ChatEvent) => void): Promise<string> {
-  // `browserPanel: true` goes here once `keyser serve chat` can work in the app's own browser pane.
-  const chat = await ask("open", { folder, ...(session ? { session } : {}) });
+  // The app has a browser pane for the agent to work in, which a screen elsewhere would not.
+  const chat = await ask("open", { folder, browserPanel: true, ...(session ? { session } : {}) });
   chats.set(chat, (event) => onEvent(chat, event));
   for (const event of early.get(chat) ?? []) onEvent(chat, event);
   early.delete(chat);

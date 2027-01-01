@@ -96,6 +96,8 @@ export interface Methods {
   chatOpen: { params: { session?: string }; result: string };
   chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };
   chatClose: { params: { chat: string }; result: null };
+  /** Says which web page in the Browser panel is the one this chat's agent works in, by the id of its contents. */
+  pageReady: { params: { chat: string; contents: number }; result: null };
 
   list: { params: { folder: string }; result: Entry[] };
   /** Every file worth offering by name: what git knows about, or a walk that skips the usual build folders. */
@@ -132,6 +134,8 @@ export interface Events {
   dark: { dark: boolean };
   /** The person asked to see this conversation, from a notification or the icon by the clock. */
   show: { chat: string };
+  /** A chat's agent wants its page in the Browser panel put up or brought forward, or has lost the page it had. */
+  agentPage: { chat: string; show: boolean };
   /** A page in the browser pane asked for a new window. */
   popup: { url: string };
 }

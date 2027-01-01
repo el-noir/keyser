@@ -34,7 +34,7 @@ The files are not signed with a paid certificate, so each system asks once befor
 | The chat | Your messages, each step as it happens, the answer, what changed and what shows that it works |
 | Files | The project's folders. Changed files are yellow with an M, new ones green with an A. Right-click for more |
 | Terminal | Your own shell in the project folder |
-| Browser | A web page beside your code. It offers the address when a terminal starts a local server |
+| Browser | A web page beside your code. It offers the address when a terminal starts a local server. The agent's own browser works here too, where you can watch it and [take over](browser.md#in-the-desktop-app) |
 | Changes | Every difference from the last commit |
 | History | Each message you sent, as a point to go back to, files included |
 

@@ -120,3 +120,75 @@ test.skipIf(!browser && !process.env.CI)("the browser tool opens an app, fills a
     app.stop(true);
   }
 }, 90_000);
+
+test.skipIf(!browser && !process.env.CI)("a page a person sees: text goes in without the keyboard, and the agent waits while the person has the page", async () => {
+  const { BrowserSession, browserTool } = await import("../src/tool.ts");
+  const { ownPage } = await import("../src/page.ts");
+  const app = Bun.serve({ port: 0, fetch: () => new Response(APP, { headers: { "content-type": "text/html" } }) });
+  const session = new BrowserSession();
+  const sent: string[] = [];
+  let shows = 0;
+  // Stands in for an app's Browser panel: the same kind of page, marked as one a person sees.
+  session.host = {
+    connect: async () => {
+      const page = await ownPage();
+      return { ...page, shown: true, send: (method, params, timeoutMs) => (sent.push(method), page.send(method, params, timeoutMs)), show: async () => void shows++ };
+    },
+  };
+  const waits: boolean[] = [];
+  session.onWaiting = (on) => waits.push(on);
+  const tool = browserTool(session, { panel: true });
+  expect(tool.spec.description).toStartWith("This browser is the Browser panel of the Keyser desktop app");
+  const run = async (input: Record<string, unknown>, signal?: AbortSignal) => {
+    const out = await tool.run(input, { signal } as never);
+    return typeof out === "string" ? out : out.text;
+  };
+  try {
+    await run({ action: "open", url: `http://localhost:${app.port}/` });
+    expect(session.shown).toBe(true);
+    // The field is named by its label, and no key is sent that could land where the person is typing.
+    expect(await run({ action: "type", target: "New todo", text: "Buy milk", submit: true })).toContain("- Buy milk (Low)");
+    expect(sent.filter((m) => m.startsWith("Input.")).filter((m) => m !== "Input.dispatchMouseEvent")).toEqual([]);
+
+    session.hold(true);
+    let done = false;
+    const clicking = run({ action: "click", target: "Add" }).then((page) => ((done = true), page));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(done).toBe(false);
+    expect(waits).toEqual([true]);
+    session.hold(false);
+    expect(await clicking).toStartWith("The user used this page themselves and has now handed it back.");
+    // Said once.
+    expect(await run({ action: "read" })).not.toContain("handed it back");
+
+    // Work that is stopped while the person has the page does nothing more to it.
+    session.hold(true);
+    const stop = new AbortController();
+    const stopped = run({ action: "click", target: "Add" }, stop.signal);
+    setTimeout(() => stop.abort(), 100);
+    await expect(stopped).rejects.toThrow("Stopped before anything more was done on the page.");
+    session.hold(false);
+
+    expect((await run({ action: "screenshot" }))).toContain("The user sees this picture in the conversation");
+    expect(shows).toBeGreaterThanOrEqual(2);
+    expect(await run({ action: "close" })).toContain("It stays open in the Browser panel");
+  } finally {
+    await session.close();
+    app.stop(true);
+  }
+}, 90_000);
+
+test.skipIf(!browser && !process.env.CI)("with no page to be had from the app, the agent uses a browser of its own", async () => {
+  const { BrowserSession } = await import("../src/tool.ts");
+  const session = new BrowserSession();
+  session.host = { connect: async () => undefined };
+  try {
+    expect(await session.script("1 + 1")).toEndWith("\n2");
+    expect(session.shown).toBe(false);
+    session.kill();
+    session.host = { connect: () => Promise.reject(new Error("The app did not show its browser in time.")) };
+    expect(await session.script("2 + 2")).toEndWith("\n4");
+  } finally {
+    await session.close();
+  }
+}, 90_000);

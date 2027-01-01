@@ -72,6 +72,7 @@ const handlers: Handlers = {
   chatOpen: ({ session }, from) => project(from).openChat(session),
   chatCall: ({ chat, method, params }, from) => project(from).callChat(chat, method, params),
   chatClose: ({ chat }, from) => done(project(from).closeChat(chat)),
+  pageReady: ({ chat, contents }, from) => done(project(from).pages.ready(String(chat), Number(contents), from.window.webContents)),
 
   list: ({ folder }, from) => files.list(project(from).root, folder),
   allFiles: (_, from) => files.allFiles(project(from).root),
