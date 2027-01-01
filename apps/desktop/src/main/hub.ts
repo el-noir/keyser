@@ -13,12 +13,13 @@ let live: LiveChat[] = [];
 const chats = new Map<string, (event: ChatEvent) => void>();
 /** What a conversation said before the answer that names it had been read. */
 const early = new Map<string, ChatEvent[]>();
-const watchers = new Set<(now: LiveChat[], before: LiveChat[]) => void>();
+const watchers = new Set<(now: LiveChat[], before: LiveChat[], lost: boolean) => void>();
 
-function changed(now: LiveChat[]) {
+/** `lost` when the conversations did not end but were taken away, as when the hub itself stops. */
+function changed(now: LiveChat[], lost = false) {
   const before = live;
   live = now;
-  for (const watch of watchers) watch(now, before);
+  for (const watch of watchers) watch(now, before, lost);
 }
 
 function hub(): Engine<Said> {
@@ -36,7 +37,7 @@ function hub(): Engine<Said> {
     chats.clear();
     early.clear();
     for (const use of open) use({ type: "failed", message: event.message });
-    changed([]);
+    changed([], true);
   });
   return engine;
 }
@@ -68,7 +69,7 @@ export const liveChats = () => live;
 /** Conversations where the agent is busy, a question it is waiting on included. */
 export const working = (folder?: string) => live.filter((c) => c.since !== null && (folder === undefined || c.folder === folder));
 
-export function onLive(watch: (now: LiveChat[], before: LiveChat[]) => void) {
+export function onLive(watch: (now: LiveChat[], before: LiveChat[], lost: boolean) => void) {
   watchers.add(watch);
 }
 

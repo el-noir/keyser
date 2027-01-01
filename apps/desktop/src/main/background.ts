@@ -105,10 +105,11 @@ function stayAwake(on: boolean) {
   }
 }
 
-function changed(now: LiveChat[], before: LiveChat[]) {
+function changed(now: LiveChat[], before: LiveChat[], lost: boolean) {
   const busy = now.filter((c) => c.since !== null);
   stayAwake(busy.length > 0);
-  if (!frozen) {
+  // Work that was taken away in the middle, as when everything is ended at once, stays on record to be offered again.
+  if (!frozen && !lost) {
     const working = busy.filter((c) => c.session).map((c) => ({ root: c.folder, session: c.session, title: c.title }));
     if (JSON.stringify(working) !== JSON.stringify(store.load().working)) store.save({ working });
   }
