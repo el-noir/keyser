@@ -5,6 +5,7 @@ import { allStopped } from "./engine.ts";
 import { readShellEnvironment } from "./environment.ts";
 import { closeHub } from "./hub.ts";
 import { answerWindows } from "./ipc.ts";
+import { watchForFaults } from "./log.ts";
 import { setMenu } from "./menu.ts";
 import { declarePage, servePage } from "./page.ts";
 import * as store from "./store.ts";
@@ -15,11 +16,13 @@ import { AppWindow, BROWSER_PARTITION } from "./window.ts";
 /** A folder given on the command line: `keyser-desktop path/to/project`. */
 const folderIn = (argv: string[]) => argv.slice(1).filter((a) => !a.startsWith("-"))[app.isPackaged ? 0 : 1];
 
-const openWindow = (folder?: string) => new AppWindow().load(folder);
+const openWindow = AppWindow.start;
 
 declarePage();
 // A folder of its own for the app's data, so tests and a second copy never touch the real one.
 if (process.env.KEYSER_APP_DATA) app.setPath("userData", process.env.KEYSER_APP_DATA);
+
+watchForFaults();
 
 // The spelling checker's word lists come from a Google server, which has no business knowing that the app is open. They
 // are asked for as soon as a session is made, so this cannot wait until the app is ready.
@@ -69,7 +72,9 @@ else {
       s.setPermissionCheckHandler((_, permission) => permission === "clipboard-sanitized-write" || permission === "fullscreen");
     }
     await readShellEnvironment();
-    await openWindow(folderIn(process.argv));
+    // Started a second time while it was starting, it may have a window by now.
+    const folder = folderIn(process.argv);
+    if (folder || !AppWindow.all.size) await openWindow(folder && resolve(folder));
     syncCommand();
   });
 }

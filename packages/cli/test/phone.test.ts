@@ -18,10 +18,10 @@ afterEach(() => {
 
 function setup(home = mkdtempSync(join(tmpdir(), "keyser-phone-home-"))) {
   const programs: { say: (event: ChatEvent) => void; calls: [string, unknown][] }[] = [];
-  const hub = new Hub((_, __, onEvent) => {
-    const program = { say: onEvent, calls: [] as [string, unknown][] };
+  const hub = new Hub((_, __, { event }) => {
+    const program = { say: event, calls: [] as [string, unknown][] };
     programs.push(program);
-    return { call: async (method, params) => void program.calls.push([method, params]), end: async () => {} };
+    return { pid: 4242, call: async (method, params) => void program.calls.push([method, params]), end: async () => {}, busy: () => {}, open: () => [], kill: () => {} };
   });
   const told: PhoneState[] = [];
   const door = new PhoneDoor(hub, home, "1.2.3", (state) => told.push(state), "127.0.0.1");
@@ -129,6 +129,9 @@ test("a phone watches a conversation, speaks in it, answers and stops it, and ca
   const [live] = await p.call<{ chat: string; title: string }[]>("live");
   expect(live).toMatchObject({ title: "build it", since: 7 });
   const chat = live!.chat;
+  // What runs on the computer, and under which number, is no business of a phone.
+  expect(t.hub.live()[0]).toHaveProperty("pid", 4242);
+  expect(JSON.stringify(p.got) + JSON.stringify(live)).not.toContain("4242");
   await p.call("attach", { chat });
   expect(p.chat().map((e) => e.type)).toEqual(["ready", "working"]);
 

@@ -105,9 +105,22 @@ function stayAwake(on: boolean) {
   }
 }
 
+/** Chats whose work was cut off because their program was lost, and who have been told of already. */
+const cut = new Set<string>();
+
 function changed(now: LiveChat[], before: LiveChat[], lost: boolean) {
   const busy = now.filter((c) => c.since !== null);
   stayAwake(busy.length > 0);
+  for (const chat of now) {
+    // Worked on again, whoever asked for it.
+    if (chat.since !== null && cut.delete(chat.session)) store.save({ cutOff: store.load().cutOff.filter((c) => c.session !== chat.session) });
+    if (chat.ended !== "cut" || !chat.session || cut.has(chat.session)) continue;
+    cut.add(chat.session);
+    // Offered again when the app is next started, in case nobody takes it up before that.
+    store.save({ cutOff: [...store.load().cutOff.filter((c) => c.session !== chat.session), { root: chat.folder, session: chat.session, title: chat.title }].slice(-20) });
+    const window = windowOf(chat);
+    if (window && !(window.window.isVisible() && window.window.isFocused())) notify("Keyser stopped", `${chat.title || "The work"} was cut off. Everything up to then is kept.`, chat);
+  }
   // Work that was taken away in the middle, as when everything is ended at once, stays on record to be offered again.
   if (!frozen && !lost) {
     const working = busy.filter((c) => c.session).map((c) => ({ root: c.folder, session: c.session, title: c.title }));
@@ -119,7 +132,7 @@ function changed(now: LiveChat[], before: LiveChat[], lost: boolean) {
     // Someone looking at the window sees it there.
     if (!was || !window || (window.window.isVisible() && window.window.isFocused())) continue;
     if (chat.ask && !was.ask) notify(chat.ask.kind === "question" ? "Keyser has a question" : "Keyser needs your yes", `${chat.ask.title} ${chat.ask.body}`.trim(), chat);
-    else if (was.since !== null && chat.since === null && chat.ended !== "aborted") notify(chat.ended === "done" ? "Keyser is done" : "Keyser stopped", chat.title || "Open Keyser to see what happened.", chat);
+    else if (was.since !== null && chat.since === null && chat.ended !== "aborted" && chat.ended !== "cut") notify(chat.ended === "done" ? "Keyser is done" : "Keyser stopped", chat.title || "Open Keyser to see what happened.", chat);
   }
   drawTray();
   if (updateTo && !busy.length) {

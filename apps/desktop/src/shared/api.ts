@@ -78,6 +78,9 @@ export interface Entry {
   folder: boolean;
 }
 
+/** Most things of one folder that the tree shows. A list that is one longer says that there are more. */
+export const LISTED = 2000;
+
 export type FileContent =
   | { kind: "text"; text: string; stamp: number }
   | { kind: "picture"; url: string }
@@ -116,6 +119,10 @@ export interface Methods {
   pickFolder: { params: undefined; result: ProjectInfo | null };
   openFolder: { params: { root: string }; result: ProjectInfo };
   newWindow: { params: undefined; result: null };
+  /** Called once by a page for the project it shows: what was open in it, and the chats that are running in it already. */
+  layout: { params: undefined; result: { saved: unknown; running: { session: string; title: string }[] } };
+  /** Keeps what is open in the project. Called whenever it changes. */
+  saveLayout: { params: { root: string; layout: unknown }; result: null };
   forgetFolder: { params: { root: string }; result: ProjectInfo[] };
   openLink: { params: { url: string }; result: null };
   /** Shows a file of the project in the system's file manager. */
@@ -154,6 +161,7 @@ export interface Methods {
   /** Says which web page in the Browser panel is the one this chat's agent works in, by the id of its contents. */
   pageReady: { params: { chat: string; contents: number }; result: null };
 
+  /** What is in a folder, never more than one over LISTED. */
   list: { params: { folder: string }; result: Entry[] };
   /** Every file worth offering by name: what git knows about, or a walk that skips the usual build folders. */
   allFiles: { params: undefined; result: string[] };
@@ -175,6 +183,8 @@ export interface Methods {
   terminalOpen: { params: { cols: number; rows: number }; result: { id: string; shell: string; windowsBuild?: number } };
   terminalWrite: { params: { id: string; data: string }; result: null };
   terminalSize: { params: { id: string; cols: number; rows: number }; result: null };
+  /** So much of what a terminal printed has been drawn. A program that prints faster than that is made to wait. */
+  terminalSeen: { params: { id: string; letters: number }; result: null };
   terminalClose: { params: { id: string }; result: null };
 }
 

@@ -406,7 +406,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const sentAt = new WeakMap<object, string>();
   const storeFor = (key: string | undefined) => {
     if (!key) return undefined;
-    if (!stores.has(key)) stores.set(key, SnapshotStore.open(workFolder("snapshots", basename(sessionsDir(cwd)), key), cwd));
+    if (!stores.has(key)) stores.set(key, SnapshotStore.open(workFolder("snapshots", basename(sessionsDir(cwd)), key), cwd, key === resumed?.id && resumed.working?.live));
     return stores.get(key);
   };
   /** Builds an agent for one model. A failure is the harness's own, and the trace directory must still say so. */

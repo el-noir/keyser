@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- In the desktop app, work goes on by itself when one of the programs behind the window is lost. Work that was cut off
+  is offered again in its chat.
+- A window of the desktop app that crashes or hangs comes back with its chats, tabs, unsent words and unsaved edits.
+- Stop in the desktop app works even when the agent itself hangs.
+- Thousands of steps no longer slow the desktop app's window down, and a folder with hundreds of thousands of files
+  opens without freezing it.
+- A file saved in the desktop app's editor is never left empty or half written by a full disk, and a file in an older
+  kind of text is no longer damaged by saving it.
+- Damaged settings or keys no longer keep you out of the desktop app. They are put aside, and the app says so.
+- A terminal in the desktop app no longer loses part of what a fast program prints.
+- A project opens in one window only. Opening it again brings that window to the front.
+- Undo keeps working after Keyser was stopped in the middle of recording a step.
+- A chat that had to be started again keeps its own choice of when to ask. Settings and keys are replaced in one go, so
+  two Keysers at work at once never read half of them.
 - A session in the terminal is saved when you send a message and after every step. After a closed window, a restart or a
   crash, `keyser` says what was cut off and offers to carry on with it.
 - However Keyser ends, the commands and background jobs it started end with it, and the terminal is left as it was.

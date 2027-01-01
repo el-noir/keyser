@@ -1,6 +1,6 @@
 // What changed since the last commit. Only ever reads.
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import type { Diff, GitFile, GitState } from "@shared/api.ts";
 import { inside } from "./paths.ts";
 
@@ -57,8 +57,11 @@ const linesOf = (text: string) => {
 
 async function newFile(root: string, path: string): Promise<string[]> {
   try {
-    const bytes = await readFile(await inside(root, path));
-    return bytes.length > 2 * 1024 * 1024 || bytes.subarray(0, 8000).includes(0) ? [] : linesOf(bytes.toString("utf8"));
+    const full = await inside(root, path);
+    // Asked about before it is read: this is looked at after every step, and a file can be larger than the memory.
+    if ((await stat(full)).size > 2 * 1024 * 1024) return [];
+    const bytes = await readFile(full);
+    return bytes.subarray(0, 8000).includes(0) ? [] : linesOf(bytes.toString("utf8"));
   } catch {
     return [];
   }

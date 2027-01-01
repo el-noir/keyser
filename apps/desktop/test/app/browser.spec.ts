@@ -105,3 +105,18 @@ test("a closed page is opened again the next time the agent needs it", async ({ 
   await expect(page.locator(".pane-tab.browser")).toContainText("Harbour Goods");
   server.close();
 });
+
+test("a page that crashes is loaded again, and the agent goes on in it", async ({ desk }) => {
+  const { server, url } = await shop();
+  desk.settings({ model: "lab/small", gate: "off", sandbox: "off", approvals: "full-auto" });
+  desk.model.will({ tool: { name: "browser", input: { action: "open", url } } }, { say: "It is open." });
+  const { app, page } = await desk.start();
+  await say(page, "open the shop");
+  await expect(page.locator(".chat")).toContainText("It is open.");
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === "webview")!.forcefullyCrashRenderer());
+  desk.model.will({ tool: { name: "browser", input: { action: "read" } } }, { tool: { name: "browser", input: { action: "click", target: "Add to cart" } } }, { say: "Added." });
+  await say(page, "add one");
+  await expect(page.locator(".chat")).toContainText("Added.");
+  expect(await inPage(app, "document.getElementById('count').textContent")).toBe("1 item");
+  server.close();
+});

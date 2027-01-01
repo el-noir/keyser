@@ -1,12 +1,15 @@
 // Answers what the window asks for. Every request is checked here: who sent it, and that its project is open.
 import { app, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from "electron";
 import type { CommandState } from "@protocol/messages.ts";
+import { systemTrouble } from "@protocol/words.ts";
 import type { Methods } from "@shared/api.ts";
 import * as files from "./files.ts";
 import * as hub from "./hub.ts";
 import { gitBefore, gitDiff, gitState } from "./git.ts";
 import { miniAnswer, miniClose, miniFront, miniOwner, miniSay, miniState } from "./mini.ts";
 import { isHome } from "./page.ts";
+import { layoutOf, saveLayout } from "./layouts.ts";
+import { log } from "./log.ts";
 import { inside } from "./paths.ts";
 import type { Project } from "./project.ts";
 import * as store from "./store.ts";
@@ -52,6 +55,15 @@ const handlers: Handlers = {
     return from.open(root);
   },
   newWindow: () => done(new AppWindow().load()),
+  layout: async (_, from) => {
+    const { root } = project(from);
+    return { running: await project(from).begin(), saved: layoutOf(root) };
+  },
+  saveLayout: ({ root, layout }, from) => {
+    // The last one of a project can arrive after another was opened in its window.
+    if (from.project?.root === root) saveLayout(root, layout);
+    return null;
+  },
   forgetFolder: ({ root }) => {
     store.forget(root);
     return store.recent();
@@ -110,8 +122,15 @@ const handlers: Handlers = {
   terminalOpen: ({ cols, rows }, from) => project(from).terminals.open(cols, rows),
   terminalWrite: ({ id, data }, from) => done(from.project?.terminals.write(id, data)),
   terminalSize: ({ id, cols, rows }, from) => done(from.project?.terminals.resize(id, cols, rows)),
+  terminalSeen: ({ id, letters }, from) => done(from.project?.terminals.seen(id, letters)),
   terminalClose: ({ id }, from) => done(from.project?.terminals.close(id)),
 };
+
+function inWords(e: unknown): string {
+  const plain = systemTrouble(e);
+  if (plain) log("asked for by the window", e);
+  return plain ?? (e instanceof Error ? e.message : String(e));
+}
 
 export function answerWindows() {
   hub.onPhone((state) => AppWindow.all.forEach((w) => w.tell("phone", { state })));
@@ -127,7 +146,7 @@ export function answerWindows() {
       if (!Object.hasOwn(handlers, method)) throw new Error(`There is no "${method}".`);
       return { result: await (handlers as unknown as Record<string, (p: unknown, from: AppWindow) => unknown>)[method]!(params, from) };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : String(e) };
+      return { error: inWords(e) };
     }
   });
 }

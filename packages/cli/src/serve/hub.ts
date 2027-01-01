@@ -8,11 +8,11 @@
 import { existsSync, statSync } from "node:fs";
 import { lineReader, toLine } from "@agent-harness/protocol/lines.ts";
 import { emptyMirror, fold, snapshot, type HubEvent, type HubMethods, type LiveChat, type Mirror } from "@agent-harness/protocol/hub.ts";
-import type { ChatEvent, FromEngine, Reply, Request } from "@agent-harness/protocol/messages.ts";
+import type { ChatEvent, Reply, Request } from "@agent-harness/protocol/messages.ts";
 import type { PhoneAction, PhoneState } from "@agent-harness/protocol/phone.ts";
-import { selfCommand } from "@agent-harness/security/bridge.ts";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
 import { PhoneDoor } from "./phone.ts";
+import { startProgram, type Program, type StartChat } from "./program.ts";
 
 /** What a screen is sent: the answer to one of its requests, or something that happened. */
 export type FromHub = Reply | { event: HubEvent };
@@ -24,100 +24,59 @@ export interface Screen {
   leave: () => void;
 }
 
+/** How long things may take before the hub steps in, in milliseconds. */
+export const LIMITS = {
+  /** Work with no sign of life from its program: the person is told. */
+  note: 20_000,
+  /** The same, and its program is ended. Saving a very large folder before a step can hold a program up for a minute or two. */
+  busy: 5 * 60_000,
+  /** With no work going on there is little that could take a program this long. */
+  idle: 30_000,
+  /** From "stop" to hearing that it was understood, and from there to the work having stopped. */
+  stop: 8000,
+  stopped: 20_000,
+  /** A program that stops twice within this time is not started a third time. */
+  again: 60_000,
+};
+
 interface Running {
   chat: string;
   folder: string;
   /** The saved conversation it was opened for, until the program says its own id. */
   session: string;
+  browserPanel: boolean;
   mirror: Mirror;
   watchers: Set<(message: FromHub) => void>;
-  call: (method: string, params: unknown) => Promise<unknown>;
-  /** Lets it save and stop. Resolves when the program has ended. */
-  end: () => Promise<void>;
+  program: Program;
+  /** When its program was last started again after stopping by itself. */
+  again: number;
+  /** Why the work in it was cut off, until the program that takes its place is ready. */
+  cut: string;
+  /** True while the person has been told that it does not answer. */
+  silent: boolean;
 }
 
-/** Starts one `keyser serve chat` and speaks its lines. Separate from the hub so a test can put something else here. */
-export type StartChat = (args: string[], folder: string, onEvent: (event: ChatEvent) => void) => Pick<Running, "call" | "end">;
-
-const startProgram: StartChat = (args, folder, onEvent) => {
-  const child = Bun.spawn([...selfCommand(), "serve", "chat", ...args], { cwd: folder, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
-  const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (e: Error) => void }>();
-  let count = 0;
-  let log = "";
-  let told = false;
-  let ending = false;
-  let ended = false;
-  const read = lineReader<FromEngine>((message) => {
-    if ("event" in message) {
-      if (message.event.type === "failed") told = true;
-      return onEvent(message.event as ChatEvent);
-    }
-    const call = waiting.get(message.id);
-    waiting.delete(message.id);
-    if ("error" in message) call?.reject(new Error(message.error));
-    else call?.resolve(message.result);
-  }, (line) => (log = (log + line + "\n").slice(-2000)));
-  const pump = async (stream: ReadableStream<Uint8Array>, use: (text: string) => void) => {
-    const decoder = new TextDecoder();
-    for await (const chunk of stream) use(decoder.decode(chunk, { stream: true }));
-  };
-  const done = Promise.all([pump(child.stdout, read), pump(child.stderr, (text) => (log = (log + text).slice(-2000))), child.exited]).catch(() => {}).then(() => {
-    ended = true;
-    const code = child.exitCode;
-    const why = `The Keyser engine stopped${code ? ` (code ${code})` : ""}.${log.trim() ? ` It said: ${log.trim().split("\n").slice(-3).join(" ")}` : ""}`;
-    for (const { reject } of waiting.values()) reject(new Error(why));
-    waiting.clear();
-    // Its own account of why it cannot go on is the one to show, not the bare fact that it then stopped.
-    if (!ending && !told) onEvent({ type: "failed", message: why });
-  });
-  return {
-    call: (method, params) => {
-      if (ended) return Promise.reject(new Error("The Keyser engine is not running."));
-      return new Promise((resolve, reject) => {
-        const id = ++count;
-        waiting.set(id, { resolve, reject });
-        try {
-          child.stdin.write(toLine({ id, method, params }));
-          child.stdin.flush();
-        } catch {
-          // It has just ended. The end itself rejects what is waiting.
-        }
-      });
-    },
-    end: () => {
-      if (!ending && !ended) {
-        ending = true;
-        try {
-          child.stdin.end();
-        } catch {
-          // Already closed.
-        }
-        // Closing its input asks it to save and stop. One that does not is ended.
-        const timer = setTimeout(() => child.kill(), 3000);
-        void done.then(() => clearTimeout(timer));
-      }
-      return done;
-    },
-  };
-};
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export class Hub {
   #chats = new Map<string, Running>();
   #screens = new Set<(message: FromHub) => void>();
-  /** Conversations that were closed and are still saving. */
-  #ending = new Set<Promise<void>>();
+  /** Conversations that were closed and are still saving, by the id they are saved under. */
+  #ending = new Map<Promise<void>, string>();
   #count = 0;
   #said = "";
   /** Where phones come in, when this hub has such a door. The desktop app steers it through the `phone` method. */
   phones: { act: (action: PhoneAction) => PhoneState } | undefined;
 
-  constructor(private start: StartChat = startProgram) {}
+  constructor(private start: StartChat = startProgram, private limits = LIMITS) {}
 
   live(): LiveChat[] {
-    return [...this.#chats.values()].map(({ chat, folder, session, mirror, watchers }) => {
+    return [...this.#chats.values()].map(({ chat, folder, session, mirror, watchers, program }) => {
       const ask = mirror.asks[0];
       return {
         chat, folder, session: mirror.state?.id ?? session, title: mirror.state?.title ?? "", since: mirror.since, watchers: watchers.size,
+        ...(program.pid ? { pid: program.pid } : {}),
+        ...(mirror.state ? { mode: mirror.state.mode } : {}),
         ...(mirror.ended !== null ? { ended: mirror.ended } : {}),
         ...(ask ? { ask: { kind: ask.kind, title: ask.title, body: ask.body.split("\n")[0]!.slice(0, 200) } } : {}),
       };
@@ -138,23 +97,82 @@ export class Hub {
     for (const send of this.#screens) send({ event });
   }
 
-  #open(folder: string, session: string | undefined, browserPanel: boolean): Running {
+  async #open(folder: string, session: string | undefined, browserPanel: boolean, cut: string, mode?: string): Promise<Running> {
     if (typeof folder !== "string" || !existsSync(folder) || !statSync(folder).isDirectory()) throw new Error(`The folder ${folder} is not there.`);
     if (session !== undefined && !/^[\w.-]+$/.test(session)) throw new Error("That conversation has a name that cannot be opened.");
+    // Closed a moment ago, it may still be saving. Opened before that is done, it would come back without its end.
+    for (const [done, its] of this.#ending) if (its === session) await done;
     // One saved conversation is one program, however many screens ask for it. Two would each save over the other.
     const there = session ? [...this.#chats.values()].find((c) => c.folder === folder && (c.mirror.state?.id ?? c.session) === session && c.mirror.failed === null) : undefined;
     if (there) return there;
     const chat = `chat-${++this.#count}`;
-    const running: Running = {
-      chat, folder, session: session ?? "", mirror: emptyMirror(), watchers: new Set(),
-      ...this.start(["--cwd", folder, ...(session ? ["--session", session] : []), ...(browserPanel ? ["--browser-panel"] : [])], folder, (event) => {
-        running.mirror = fold(running.mirror, event);
-        for (const send of running.watchers) send({ event: { type: "chat", chat, event } });
-        if (event.type !== "delta" && event.type !== "activity" && event.type !== "step") this.#tell();
-      }),
-    };
-    this.#chats.set(chat, running);
-    return running;
+    const running: Omit<Running, "program"> = { chat, folder, session: session ?? "", browserPanel, mirror: emptyMirror(), watchers: new Set(), again: 0, cut, silent: false };
+    const whole = Object.assign(running, { program: this.#launch(running as Running, session, mode) });
+    this.#chats.set(chat, whole);
+    return whole;
+  }
+
+  /** `mode` is when it asks. A conversation that is started again keeps the one it had: the saved one may be another chat's by now. */
+  #launch(running: Running, session: string | undefined, mode?: string): Program {
+    return this.start(["--cwd", running.folder, ...(session ? ["--session", session] : []), ...(mode ? ["--approvals", mode] : []), ...(running.browserPanel ? ["--browser-panel"] : [])], running.folder, {
+      event: (event) => this.#heard(running, event),
+      stopped: (why) => this.#stopped(running, why),
+      quiet: (ms) => this.#quiet(running, ms),
+    });
+  }
+
+  /** Takes in what happened in a conversation and passes it to everyone who watches it. */
+  #heard(running: Running, event: ChatEvent) {
+    running.mirror = fold(running.mirror, event);
+    for (const send of running.watchers) send({ event: { type: "chat", chat: running.chat, event } });
+    if (event.type === "ready" && running.cut) {
+      const text = `The work was cut off. ${running.cut} Keyser started it again, and everything up to then is kept.`;
+      running.cut = "";
+      running.mirror = { ...running.mirror, ended: "cut" };
+      this.#heard(running, { type: "item", item: { kind: "note", tone: "warning", text } });
+    }
+    if (event.type === "delta" || event.type === "activity" || event.type === "step") return;
+    running.program?.busy(running.mirror.since !== null);
+    this.#tell();
+  }
+
+  /** A conversation's program is gone without having been asked to go. It is started again from what was saved, once. */
+  #stopped(running: Running, why: string) {
+    if (this.#chats.get(running.chat) !== running) return;
+    const { state, items, since, failed } = running.mirror;
+    running.silent = false;
+    if (!state || failed !== null || Date.now() - running.again < this.limits.again || !existsSync(running.folder)) return this.#heard(running, { type: "failed", message: why });
+    running.again = Date.now();
+    if (since !== null) running.cut = why;
+    try {
+      running.program = this.#launch(running, state.title ? state.id : undefined, state.mode);
+    } catch (e) {
+      this.#heard(running, { type: "failed", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  /** A program that owes an answer does not give one. */
+  #quiet(running: Running, ms: number) {
+    const { state, since } = running.mirror;
+    if (this.#chats.get(running.chat) !== running) return;
+    const working = since !== null;
+    if (working && (ms >= this.limits.note) !== running.silent) {
+      running.silent = ms > 0;
+      this.#heard(running, { type: "activity", text: running.silent ? "Keyser is not answering. If this goes on, press Stop to start it again" : "" });
+    }
+    // Opening a conversation and going back in one may take their time. Hearing of a message may not.
+    const long = working || !state || running.program.open().some((method) => !["send", "stop", "answer", "ping"].includes(method));
+    if (ms >= (long ? this.limits.busy : this.limits.idle)) running.program.kill("The Keyser engine did not answer for a long time, so it was ended.");
+  }
+
+  /** Stops the work in a conversation. Where its program does not, it is ended and started again: stop always stops. */
+  async #stop(running: Running): Promise<null> {
+    const { program, mirror: { since } } = running;
+    const told = await Promise.race([program.call("stop").then(() => true, () => true), sleep(this.limits.stop).then(() => false)]);
+    const end = () => program.kill("The Keyser engine did not answer, so it was ended.");
+    if (!told) end();
+    else if (since !== null) setTimeout(() => running.program === program && running.mirror.since === since && end(), this.limits.stopped);
+    return null;
   }
 
   #chat(chat: string): Running {
@@ -171,8 +189,8 @@ export class Hub {
       for (const event of snapshot(running.mirror)) send({ event: { type: "chat", chat: running.chat, event } });
     };
     const handlers: { [K in keyof HubMethods]: (params: HubMethods[K]["params"]) => Promise<HubMethods[K]["result"]> | HubMethods[K]["result"] } = {
-      open: ({ folder, session, browserPanel }) => {
-        const running = this.#open(folder, session, browserPanel === true);
+      open: async ({ folder, session, browserPanel, cut, mode }) => {
+        const running = await this.#open(folder, session, browserPanel === true, String(cut ?? ""), mode);
         watch(running);
         this.#tell();
         return running.chat;
@@ -187,14 +205,14 @@ export class Hub {
         this.#tell();
         return null;
       },
-      call: ({ chat, method, params }) => this.#chat(chat).call(String(method), params),
+      call: ({ chat, method, params }) => (method === "stop" ? this.#stop(this.#chat(chat)) : this.#chat(chat).program.call(String(method), params)),
       close: async ({ chat }) => {
         const running = this.#chats.get(chat);
         if (!running) return null;
         this.#chats.delete(chat);
         this.#tell();
-        const ending = running.end();
-        this.#ending.add(ending);
+        const ending = running.program.end();
+        this.#ending.set(ending, running.mirror.state?.id ?? running.session);
         await ending;
         this.#ending.delete(ending);
         return null;
@@ -207,6 +225,9 @@ export class Hub {
     };
     return {
       request: async ({ id, method, params }) => {
+        if (typeof id !== "number") return;
+        // Asked by whoever started the hub, to see whether it still takes anything in.
+        if (method === "ping") return send({ id, result: null });
         try {
           const handler = Object.hasOwn(handlers, method) ? (handlers as Record<string, (p: unknown) => unknown>)[method] : undefined;
           if (!handler) throw new Error(`This version of keyser does not know "${method}".`);
@@ -227,7 +248,7 @@ export class Hub {
   async close() {
     const all = [...this.#chats.values()];
     this.#chats.clear();
-    await Promise.all([...all.map((c) => c.end()), ...this.#ending]);
+    await Promise.all([...all.map((c) => c.program.end()), ...this.#ending.keys()]);
   }
 }
 
@@ -236,8 +257,18 @@ export async function serveHub(version: string): Promise<number> {
   const write = process.stdout.write.bind(process.stdout);
   // Anything else that prints would break the line format, so it goes where the app keeps its log.
   process.stdout.write = ((text: string | Uint8Array) => process.stderr.write(text)) as typeof process.stdout.write;
+  // One thing going wrong here must not take every conversation with it. It is noted in the app's log, and the hub goes on.
+  for (const kind of ["uncaughtException", "unhandledRejection"] as const) process.on(kind, (e: unknown) => process.stderr.write(`keyser hub: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`));
+  // An app that was ended takes its end of the line with it. What ends the hub then is its input closing, after everything is saved.
+  process.stdout.on("error", () => {});
   const hub = new Hub();
-  const screen = hub.connect((message) => void write(toLine(message)));
+  const screen = hub.connect((message) => {
+    try {
+      write(toLine(message));
+    } catch {
+      // As above.
+    }
+  });
   const door = new PhoneDoor(hub, homeDir(), version, (state) => hub.tell({ type: "phone", state }));
   hub.phones = door;
   const read = lineReader<Request>((request) => void screen.request(request));

@@ -1,9 +1,11 @@
 // The app's own small settings: the theme, the window's size and the folders opened lately. Everything about the agent
 // is saved by the keyser program.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, join } from "node:path";
 import { app } from "electron";
 import type { OnClose, ProjectInfo, Theme, Unfinished } from "@shared/api.ts";
+import { readKept, writeKept } from "./keep.ts";
+import { log } from "./log.ts";
 
 interface Saved {
   theme: Theme;
@@ -29,12 +31,8 @@ let saved: Saved | undefined;
 
 export function load(): Saved {
   if (saved) return saved;
-  let found: Partial<Saved> = {};
-  try {
-    found = JSON.parse(readFileSync(file(), "utf8")) as Partial<Saved>;
-  } catch {
-    // First start, or a damaged file. Nothing in it is worth stopping for.
-  }
+  // First start, or a file damaged beyond its spare. Nothing in it is worth stopping for.
+  const found = (readKept(file()) ?? {}) as Partial<Saved>;
   const { width = 1440, height = 900, maximized = false } = found.size ?? {};
   saved = {
     theme: found.theme === "dark" || found.theme === "light" ? found.theme : "system",
@@ -49,11 +47,14 @@ export function load(): Saved {
   return saved;
 }
 
+/** In force from here on, also when the disk is full or may not be written to: then it lasts until the app is closed. */
 export function save(change: Partial<Saved>) {
   saved = { ...load(), ...change };
-  mkdirSync(dirname(file()), { recursive: true });
-  writeFileSync(`${file()}.new`, JSON.stringify(saved, null, 2));
-  renameSync(`${file()}.new`, file());
+  try {
+    writeKept(file(), JSON.stringify(saved, null, 2));
+  } catch (e) {
+    log("the app's settings could not be saved", e);
+  }
 }
 
 export const describe = (root: string): ProjectInfo => ({ root, name: basename(root) || root });

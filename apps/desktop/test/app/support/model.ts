@@ -10,8 +10,12 @@ export interface Move {
   wait?: number;
   /** Refuses the request with this HTTP status instead of answering. */
   fail?: number;
+  /** What it says with that refusal. */
+  why?: string;
   /** Waits this long between the pieces of what it says, as a model that writes slowly does. */
   pace?: number;
+  /** How long the model says the conversation has become. */
+  tokens?: number;
 }
 
 export async function standIn() {
@@ -20,6 +24,9 @@ export async function standIn() {
   let offered = ["small", "large"];
   /** Moves kept for the conversations that hold some words, so chats working at the same time each get their own. */
   const told = new Map<string, Move[]>();
+  /** Conversations that go on for as long as a function has something for them to do. */
+  const scripts = new Map<string, (nth: number, body: string) => Move | undefined>();
+  const turns = new Map<string, number>();
   const answer = async (res: ServerResponse, move: Move, nth: number) => {
     const line = (value: unknown) => res.write(`data: ${JSON.stringify(value)}\n\n`);
     const { say, tool } = move;
@@ -30,7 +37,7 @@ export async function standIn() {
     }
     if (tool) line({ choices: [{ delta: { tool_calls: [{ index: 0, id: `call_${nth}`, function: { name: tool.name, arguments: JSON.stringify(tool.input) } }] } }] });
     line({ choices: [{ delta: {}, finish_reason: tool ? "tool_calls" : "stop" }] });
-    line({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 40 } });
+    line({ choices: [], usage: { prompt_tokens: move.tokens ?? 1000, completion_tokens: 40 } });
     res.end();
   };
   let nth = 0;
@@ -41,12 +48,16 @@ export async function standIn() {
     if (req.method === "GET") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: offered.map((id) => ({ id })) }));
     let body = "";
     req.setEncoding("utf8").on("data", (chunk: string) => (body += chunk)).on("end", () => {
-      asked.push(body);
+      const script = [...scripts].findLast(([words]) => body.includes(words));
+      // Kept for a test to read, but not for a conversation of thousands of requests, which would fill the memory.
+      if (!script) asked.push(body);
       const own = [...told].find(([words, left]) => left.length && body.includes(words))?.[1];
-      const move = (own ?? moves).shift() ?? { say: "ok" };
+      const nthOf = script && (turns.get(script[0]) ?? 0) + 1;
+      if (script) turns.set(script[0], nthOf!);
+      const move = (script && script[1](nthOf!, body)) ?? (own ?? moves).shift() ?? { say: "ok" };
       setTimeout(() => {
         if (res.destroyed) return;
-        if (move.fail) return void res.writeHead(move.fail, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "The model is overloaded." } }));
+        if (move.fail) return void res.writeHead(move.fail, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: move.why ?? "The model is overloaded." } }));
         res.writeHead(200, { "content-type": "text/event-stream" });
         void answer(res, move, ++nth);
       }, move.wait ?? 0);
@@ -59,6 +70,8 @@ export async function standIn() {
     will: (...next: Move[]) => void moves.push(...next),
     /** What the model will do in the conversation that holds these words, whatever else is going on. */
     when: (words: string, ...next: Move[]) => void told.set(words, [...(told.get(words) ?? []), ...next]),
+    /** What the model does in the conversation that holds these words, asked again for every request in it. */
+    always: (words: string, script: (nth: number, body: string) => Move | undefined) => void scripts.set(words, script),
     left: () => moves.length,
     /** The models it lists from now on. */
     offers: (...models: string[]) => void (offered = models),

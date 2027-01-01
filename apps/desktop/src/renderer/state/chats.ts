@@ -2,7 +2,8 @@
 import { create } from "zustand";
 import type { AskAnswer, ChatEvent, ChatMethods, Params, PastChat, Result } from "@protocol/messages.ts";
 import { errorText } from "@/lib/words.ts";
-import { account, attempt, useApp } from "./app.ts";
+import { account, attempt, say, settleCutOff, useApp } from "./app.ts";
+import { together } from "./arrive.ts";
 import { useFiles } from "./files.ts";
 import { followWork, forgetLive } from "./live.ts";
 import { apply, emptyTalk, type Talk } from "./transcript.ts";
@@ -36,6 +37,8 @@ interface ChatsState {
 }
 
 let made = 0;
+/** A program that has not taken a message by then is stuck, or the computer is. */
+const SLOW_MS = 8000;
 /** Steps that change files, after which the tree and the changes are looked at again. */
 const CHANGES = new Set(["write", "edit", "bash", "workers"]);
 
@@ -47,19 +50,44 @@ export const useChats = create<ChatsState>((set, get) => {
     const chat = get().chats[key];
     if (!chat || chat.engine !== null) return;
     change(key, (c) => ({ ...c, engine: "", talk: emptyTalk() }));
+    waking++;
     try {
       const engine = await window.keyser.call("chatOpen", chat.session ? { session: chat.session } : {});
       if (get().chats[key]) {
         change(key, (c) => ({ ...c, engine }));
-        for (const event of early.get(engine) ?? []) get().receive(engine, event);
+        // Older than anything that is still held back, so these do not wait behind it.
+        for (const event of early.get(engine) ?? []) use(engine, event);
       } else void window.keyser.call("chatClose", { chat: engine });
       early.delete(engine);
     } catch (e) {
       change(key, (c) => ({ ...c, talk: apply(c.talk, { type: "failed", message: errorText(e) }) }));
+    } finally {
+      if (!--waking) early.clear();
     }
   };
-  /** Events that came before the answer that names their program. */
+  /** Events that came before the answer that names their program. Only kept while such an answer is due. */
   const early = new Map<string, ChatEvent[]>();
+  let waking = 0;
+
+  /** Takes in what a conversation says. */
+  const use = (engine: string, event: ChatEvent) => {
+    const chat = Object.values(get().chats).find((c) => c.engine === engine);
+    if (!chat) return void (waking && early.set(engine, [...(early.get(engine) ?? []), event]));
+    change(chat.key, (c) => {
+      const talk = apply(c.talk, event);
+      return { ...c, talk, title: talk.state?.title || c.title };
+    });
+    // Started again in the middle of work, because its program was lost. Carrying on is offered as after a power cut.
+    const project = useApp.getState().project;
+    if (event.type === "ready" && chat.talk.since !== null && project) useApp.setState((s) => ({ cutOff: [...s.cutOff.filter((c) => c.session !== event.state.id), { root: project.root, session: event.state.id, title: event.state.title }] }));
+    if (event.type === "ready" && chat.early) {
+      change(chat.key, ({ early: _, ...c }) => c);
+      void send(get().chats[chat.key]!, chat.early);
+    }
+    followWork(event, chat.key === get().active);
+    if (event.type === "idle") void get().loadPast();
+    if (event.type === "idle" || (event.type === "step" && CHANGES.has(event.step.tool))) useFiles.getState().refresh();
+  };
 
   return {
     chats: {}, order: [], active: "", past: [],
@@ -97,21 +125,7 @@ export const useChats = create<ChatsState>((set, get) => {
       set({ active: key });
       void wake(key);
     },
-    receive: (engine, event) => {
-      const chat = Object.values(get().chats).find((c) => c.engine === engine);
-      if (!chat) return void early.set(engine, [...(early.get(engine) ?? []), event]);
-      change(chat.key, (c) => {
-        const talk = apply(c.talk, event);
-        return { ...c, talk, title: talk.state?.title || c.title };
-      });
-      if (event.type === "ready" && chat.early) {
-        change(chat.key, ({ early: _, ...c }) => c);
-        void send(get().chats[chat.key]!, chat.early);
-      }
-      followWork(event, chat.key === get().active);
-      if (event.type === "idle") void get().loadPast();
-      if (event.type === "idle" || (event.type === "step" && CHANGES.has(event.step.tool))) useFiles.getState().refresh();
-    },
+    receive: together(use),
     draft: (key, draft) => change(key, (c) => ({ ...c, draft })),
     loadPast: async () => {
       const folder = useApp.getState().project?.root;
@@ -135,12 +149,21 @@ export async function send(given: Chat, text: string): Promise<void> {
   // The chat as it is now, not as it was when the screen was last drawn: it may have finished opening since, and putting
   // the older one back would leave it waiting for a start that has already happened.
   const chat = useChats.getState().chats[given.key] ?? given;
-  if (chat.talk.status === "opening") return useChats.setState((s) => ({ chats: { ...s.chats, [chat.key]: { ...chat, draft: "", early: chat.early ? `${chat.early}\n${text}` : text } } }));
+  // Not everything that is sent was in the box: "Carry on" is not, and other words may be waiting there.
+  const draft = chat.draft.trim() === text.trim() ? "" : chat.draft;
+  if (chat.talk.status === "opening") return useChats.setState((s) => ({ chats: { ...s.chats, [chat.key]: { ...chat, draft, early: chat.early ? `${chat.early}\n${text}` : text } } }));
   const open = chat.talk.asks[0];
   const sent = open ? ask(chat, "answer", { id: open.id, answer: { choice: open.kind === "question" ? "option" : "instead", text } }) : ask(chat, "send", { text });
-  useChats.getState().draft(chat.key, "");
-  // Words that did not arrive go back in the box.
-  if ((await attempt(sent)) === undefined) useChats.getState().draft(chat.key, text);
+  useChats.getState().draft(chat.key, draft);
+  // Whatever is said next takes the place of what was cut off.
+  const session = chat.talk.state?.id;
+  if (session && useApp.getState().cutOff.some((c) => c.session === session)) settleCutOff(session);
+  const slow = setTimeout(() => say("Keyser has not taken your message in yet. It is given a little longer, and started again if it does not answer."), SLOW_MS);
+  const taken = await attempt(sent);
+  clearTimeout(slow);
+  // Words that did not arrive go back in the box, before anything typed since.
+  const typed = useChats.getState().chats[chat.key]?.draft;
+  if (taken === undefined) useChats.getState().draft(chat.key, typed ? `${text}\n${typed}` : text);
 }
 
 export const useActiveChat = () => useChats((s) => s.chats[s.active]);

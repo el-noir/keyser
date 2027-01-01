@@ -52,3 +52,22 @@ test("changes list every file that differs from the last commit", async ({ desk 
   await expect(page.getByRole("button", { name: "Changes", exact: true })).toContainText("2");
   await expect(changes).toContainText("export const fresh = true;");
 });
+
+test("a program that prints without end is made to wait, and nothing it prints is thrown away", async ({ desk }) => {
+  test.skip(process.platform === "win32", "prints with programs Windows does not have");
+  const { page } = await desk.start();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.getByRole("button", { name: "Terminal" }).click();
+  await page.locator(".xterm-helper-textarea").waitFor({ state: "attached" });
+  await page.waitForTimeout(500);
+  // More than the terminal is willing to hold at once. In quotes, because on a Mac `yes` repeats its first word only.
+  await page.keyboard.type("yes 'a long line that goes on' | head -c 250000000; echo the e''nd\n");
+  await expect(page.locator(".xterm-rows")).toContainText("the end", { timeout: 60_000 });
+  expect(errors).toEqual([]);
+  await page.keyboard.type("yes\n");
+  await page.waitForTimeout(2000);
+  await page.keyboard.press("Control+C");
+  await page.keyboard.type("echo sto''pped\n");
+  await expect(page.locator(".xterm-rows")).toContainText("stopped", { timeout: 5000 });
+});

@@ -34,8 +34,15 @@ export function TerminalPane({ id }: { id: string }) {
     /** What arrived before the shell's own id was known. */
     let early: { id: string; data: string }[] = [];
     const noteServers = serverWatch();
+    let drawn = 0;
     const write = (data: string) => {
-      term.write(data);
+      // Told in larger pieces: a program can print many thousand small ones.
+      term.write(data, () => {
+        drawn += data.length;
+        if (drawn < 50_000 || !shell) return;
+        void window.keyser.call("terminalSeen", { id: shell, letters: drawn });
+        drawn = 0;
+      });
       noteServers(data);
     };
     const offs = [
@@ -76,6 +83,9 @@ export function TerminalPane({ id }: { id: string }) {
         for (const e of early) if (e.id === shell) write(e.data);
         early = [];
       } catch (e) {
+        // No shell has this name, so what other terminals print is no longer kept for it.
+        shell = "";
+        early = [];
         term.write(`The terminal could not be opened: ${errorText(e)}`);
       }
     };
