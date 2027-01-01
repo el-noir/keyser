@@ -136,7 +136,7 @@ export class AppWindow {
     const asking = (this.#waiting = new AbortController());
     log("the page does not answer");
     const { response } = await dialog.showMessageBox(this.window, {
-      type: "question", message: "Keyser's window is not answering", detail: "Work that is going on is not touched by this. You can wait, or load the window again: chats are kept, and changes to files that are not saved are lost.",
+      type: "question", message: "Keyser's window is not answering", detail: "Work that is going on is not touched by this. You can wait, or load the window again. Chats, open tabs and what you typed are kept.",
       buttons: ["Wait", "Load it again"], defaultId: 0, cancelId: 0, noLink: true, signal: asking.signal,
     });
     this.#waiting = undefined;
