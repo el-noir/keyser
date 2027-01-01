@@ -3,7 +3,7 @@
 ## Unreleased
 
 - With a model on your own computer, Keyser asks Ollama, LM Studio, llama.cpp or vLLM how much the model can read at
-  once. Ollama cuts a longer conversation off without a word, so the agent forgot its instructions or its work. Now a
+  once. Ollama often starts with very little, and older versions cut a longer conversation off without a word. Now a
   summary is written in time, and where there is too little room to work at all, Keyser says how to get more.
 - Models that think between tool calls, such as DeepSeek, gpt-oss, Kimi and GLM, get their own thoughts back, and no
   longer begin to think anew at every step. DeepSeek's thinking models refused the second step without them.

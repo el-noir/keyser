@@ -1,6 +1,7 @@
 // How much a model server on the person's own machine or network lets the model read at once. Such servers often start
-// with room for very little. Ollama then cuts off what does not fit without a word, and the agent goes on with half of
-// its instructions or of its work gone. So the server is asked, in the way each kind of server answers.
+// with room for very little: Ollama with 4,096 tokens on most computers. What does not fit is refused in the middle of
+// the work, and older versions of Ollama cut it off without a word, so that the agent went on with half of its
+// instructions or of its work gone. So the server is asked, in the way each kind of server answers.
 import { ProviderError } from "../types.ts";
 
 export interface Room {
