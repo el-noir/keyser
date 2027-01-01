@@ -90,7 +90,10 @@ test("a phone scans the code, is let in with a yes, answers the agent and is rem
 
   // Opened again without a code, the phone comes back with the key it was given.
   await phone.goto(`http://127.0.0.1:${state.port}/`);
-  await expect(phone.getByRole("button", { name: /first job/ })).toBeVisible();
+  // When the phone does not come back, what it shows instead says how far it got.
+  await expect(phone.getByRole("button", { name: /first job/ })).toBeVisible().catch(async (e: Error) => {
+    throw new Error(`${e.message}\nThe phone shows: ${await phone.locator("body").innerText()}\nThe computer knows these phones: ${JSON.stringify((await phones(page)).devices)}`);
+  });
 
   // Removed on the computer, it is out at once and stays out.
   await page.getByRole("button", { name: "Phone", exact: true }).click();
