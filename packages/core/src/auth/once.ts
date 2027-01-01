@@ -1,5 +1,5 @@
 // What both sign-ins need to refresh a token that changes each time it is used.
-import { closeSync, mkdirSync, openSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** Most time for one answer of a sign-in server. Shorter than a lock lives, so that one that hangs is never asked twice at once. */
@@ -7,19 +7,31 @@ export const SIGN_IN_MS = 20_000;
 /** A lock older than this belongs to a program that died. */
 const DEAD_MS = 30_000;
 
+/** Removes a lock, and puts it back where it turns out to be one that has to stay. */
+function moveAway(lock: string, aside: string, goes: (aside: string) => boolean): void {
+  try {
+    renameSync(lock, aside);
+    if (goes(aside)) rmSync(aside, { force: true });
+    else renameSync(aside, lock);
+  } catch {
+    // Another program was faster.
+  }
+}
+
 /** One refresh at a time across programs: two that use the same token are both signed out. */
 export async function oneAtATime<T>(file: string, work: () => Promise<T>): Promise<T> {
   const lock = `${file}.lock`;
   mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
   const until = Date.now() + DEAD_MS * 1.5;
+  const mine = crypto.randomUUID();
+  const age = (path: string) => Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
   for (;;) {
     try {
-      closeSync(openSync(lock, "wx"));
+      writeFileSync(lock, mine, { flag: "wx" });
       break;
     } catch (e) {
-      // Gone again between the two looks: then it is free now.
-      const made = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
-      if (made !== undefined && Date.now() - made > DEAD_MS) rmSync(lock, { force: true });
+      // Moved away first and looked at again: another program may have taken the dead one over in between.
+      if (age(lock) > DEAD_MS) moveAway(lock, `${lock}.${mine}`, (old) => age(old) > DEAD_MS);
       else if (Date.now() > until) throw new Error(`Could not refresh the sign-in: ${lock} cannot be made (${(e as NodeJS.ErrnoException).code}).`);
       else await new Promise((r) => setTimeout(r, 100));
     }
@@ -27,6 +39,7 @@ export async function oneAtATime<T>(file: string, work: () => Promise<T>): Promi
   try {
     return await work();
   } finally {
-    rmSync(lock, { force: true });
+    // After a long sleep of the computer the lock may be another program's by now.
+    moveAway(lock, `${lock}.${mine}`, (old) => readFileSync(old, "utf8") === mine);
   }
 }

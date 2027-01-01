@@ -3,87 +3,78 @@
 
 import { parseArgs } from "./parts.ts";
 
-export interface Written {
-  /** What the model said before the calls. */
-  text: string;
-  calls: { name: string; args: string }[];
-}
+type Call = { name: string; args: string };
 
-/** What stands around calls: tags, a fence, the marks at the end of a turn. */
-const AROUND = /(?:\s|,|;|<\/?tool(?:_call)?s?>|<\/?function_calls?>|\[\/?TOOL_CALLS\]|<\|python_tag\|>|<\|(?:im_end|eot_id|eom_id|end)\|>|<\/s>|```(?:json|tool_call|tool_code)?)*/y;
-/** Where calls can begin. Plain data counts only where its first key is one that a call begins with. */
-const BEGIN = /<tool(?:_call)?s?>|\[TOOL_CALLS\]|<\|python_tag\|>|<function=|(?:```\w*\s*|(?:^|\n)\s*)(?:\[\s*)?\{\s*"(?:name|type|function)"/g;
-/** The end of a text that has not all arrived, where it may be the first half of such a beginning. */
-const HALF = /(?:<[|\w]*|\[\w*|`+\w*\s*|(?:^|\n)\s*)(?:\[\s*)?(?:\{\s*(?:"\w*)?)?$/;
-
-/** How much of an answer can be shown while it is still being written. What may turn out to be a call waits for its end. */
-export const sayable = (text: string): number => Math.min(...[text.search(BEGIN), text.search(HALF)].map((at) => (at < 0 ? text.length : at)));
+const TAG = String.raw`<\/?tool(?:_call)?s?>|<\/?function_calls?>|\[\/?TOOL_CALLS\]|<\|python_tag\|>`;
+/** What may stand around calls: tags, a fence, the marks at the end of a turn. */
+const AROUND = new RegExp(String.raw`(?:\s|,|;|${TAG}|<\|(?:im_end|eot_id|eom_id|end)\|>|<\/s>|` + "```(?:json|tool_call|tool_code)?)*", "y");
+/** The end of a text that has not all arrived, where it may be the first half of a call. */
+const HALF = /(?:(?:<[|\w]*>?|\[\w*\]?|`{1,3}\w*)\s*|(?:^|\n)\s*)(?:\[\s*)?(?:\{\s*(?:"\w*(?:"\s*(?::\s*(?:"\w*)?)?)?)?|<function=\w*)?$/;
 
 const skip = (text: string, at: number): number => ((AROUND.lastIndex = at), AROUND.test(text) ? AROUND.lastIndex : at);
 
 /** The end of the value in brackets that begins here, or -1 where it has none. */
 function endOf(text: string, at: number): number {
   let depth = 0;
-  let quoted = false;
-  for (let i = at; i < text.length; i++) {
-    const c = text[i]!;
-    if (quoted) {
-      if (c === "\\") i++;
-      else if (c === '"') quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === "{" || c === "[") depth++;
-    else if ((c === "}" || c === "]") && --depth === 0) return i + 1;
+  for (const { 0: piece, index } of text.slice(at).matchAll(/"(?:[^"\\]+|\\[\s\S])*"?|[{}[\]]/g)) {
+    if (piece === "{" || piece === "[") depth++;
+    else if (piece[0] !== '"' && --depth === 0) return at + index + 1;
   }
   return -1;
 }
 
-/** `{"name": …, "arguments": {…}}` in its many spellings, and lists of them. Undefined for any other data. */
-function callsIn(json: string, names: Set<string>): Written["calls"] | undefined {
-  if (json.startsWith("[")) {
-    const calls: Written["calls"] = [];
-    for (let at = skip(json, 1); json[at] !== "]"; at = skip(json, at)) {
-      const end = json[at] === "{" ? endOf(json, at) : -1;
-      const inside = end < 0 ? undefined : callsIn(json.slice(at, end), names);
-      if (!inside) return undefined;
-      calls.push(...inside);
-      at = end;
-    }
-    return calls.length ? calls : undefined;
-  }
-  const value = parseArgs(json) as Record<string, any>;
-  const call = value.function && typeof value.function === "object" ? value.function : value;
-  const args = call.arguments ?? call.parameters ?? call.input ?? {};
-  if (typeof call.name !== "string" || !names.has(call.name)) return undefined;
-  return [{ name: call.name, args: typeof args === "string" ? args : JSON.stringify(args) }];
-}
+/** Reads the calls of these tools, and only of these, out of what a model wrote. */
+export class Written {
+  private begin: RegExp;
+  private names: Set<string>;
 
-/** `<function=name><parameter=key>value</parameter></function>`, as some models for code write it. Every value is text. */
-function tagged(text: string, at: number, names: Set<string>): { calls: Written["calls"]; end: number } | undefined {
-  const [whole, name, inside] = /^<function=([\w-]+)>([\s\S]*?)(?:<\/function>|$)/.exec(text.slice(at)) ?? [];
-  if (!whole || !names.has(name!)) return undefined;
-  const values = [...inside!.matchAll(/<parameter=([\w-]+)>\n?([\s\S]*?)\n?<\/parameter>/g)].map(([, key, value]) => [key!, value!]);
-  return { calls: [{ name: name!, args: JSON.stringify(Object.fromEntries(values)) }], end: at + whole.length };
-}
-
-/**
- * The calls an answer ends with. Only what stands at the very end counts, and only where all of it is calls of tools
- * that exist: a call that is shown as an example, with words after it, stays what it is.
- */
-export function writtenCalls(text: string, names: Set<string>): Written | undefined {
-  for (const found of text.matchAll(BEGIN)) {
-    const calls: Written["calls"] = [];
-    let at = skip(text, found.index);
-    while (at < text.length) {
-      let next: { calls?: Written["calls"]; end: number } | undefined;
-      if (text[at] === "{" || text[at] === "[") {
-        const end = endOf(text, at);
-        next = end < 0 ? undefined : { calls: callsIn(text.slice(at, end), names), end };
-      } else next = tagged(text, at, names);
-      if (!next?.calls) break;
-      calls.push(...next.calls);
-      at = skip(text, next.end);
-    }
-    if (at >= text.length && calls.length) return { text: text.slice(0, found.index).trimEnd(), calls };
+  constructor(names: string[]) {
+    this.names = new Set(names);
+    const one = `(?:${names.join("|")})`;
+    this.begin = new RegExp(String.raw`(?:(?:${TAG}|` + "```\\w*" + String.raw`)\s*|(?:^|\n)[ \t]*)(?:\[\s*)?(?:\{\s*(?:(?:"type"\s*:\s*"function"\s*,\s*)?"function"\s*:\s*\{\s*)?"name"\s*:\s*"${one}"|<function=${one}>)`, "g");
   }
-  return undefined;
+
+  /** How much of an answer can be shown while it is still being written, of which `shown` letters are. What may turn out to be a call waits for its end. */
+  sayable(text: string, shown: number): number {
+    this.begin.lastIndex = shown;
+    const half = Math.max(shown, text.length - 200);
+    const at = text.slice(half).search(HALF);
+    return this.begin.exec(text)?.index ?? (at < 0 ? text.length : half + at);
+  }
+
+  /** `{"name": …, "arguments": {…}}` in its many spellings, and lists of them. Undefined for any other data. */
+  private inData(json: string): Call[] | undefined {
+    const calls = [parseArgs(`{"calls":${json}}`).calls].flat().map((value: any): Call | undefined => {
+      const call = value?.function?.name ? value.function : value;
+      const args = call?.arguments ?? call?.parameters ?? call?.input;
+      return args === undefined || !this.names.has(call.name) ? undefined : { name: call.name, args: typeof args === "string" ? args : JSON.stringify(args) };
+    });
+    return calls.every((call) => call !== undefined) ? calls : undefined;
+  }
+
+  /** `<function=name><parameter=key>value</parameter></function>`, as some models for code write it. Every value is text. */
+  private tagged(text: string): { calls?: Call[]; length: number } {
+    const [whole = "", name = "", inside = "", closed] = /^<function=([\w-]+)>\s*((?:<parameter=[\w-]+>[\s\S]*?<\/parameter>\s*(?=<parameter=|<\/function>|$))*)(<\/function>)?/.exec(text) ?? [];
+    const values = [...inside.matchAll(/<parameter=([\w-]+)>\n?([\s\S]*?)\n?<\/parameter>\s*(?=<parameter=|$)/g)].map(([, key, value]) => [key!, value!]);
+    return { ...(this.names.has(name) && (closed || values.length) ? { calls: [{ name, args: JSON.stringify(Object.fromEntries(values)) }] } : {}), length: whole.length };
+  }
+
+  /**
+   * The calls an answer ends with, and what was said before them. Only what stands at the very end counts, and only
+   * where all of it is calls: one with words after it is an example, and one inside a longer quote is somebody else's.
+   */
+  calls(text: string): { text: string; calls: Call[] } | undefined {
+    for (const found of text.matchAll(new RegExp(this.begin, "g"))) {
+      const before = text.slice(0, found.index);
+      const calls: Call[] = [];
+      for (let at = (before.split("```").length % 2) ? skip(text, found.index) : -1; at >= 0; ) {
+        if (at >= text.length) return { text: before.trimEnd(), calls };
+        const end = text[at] === "{" || text[at] === "[" ? endOf(text, at) : -1;
+        const next = end < 0 ? this.tagged(text.slice(at)) : { calls: this.inData(text.slice(at, end)), length: end - at };
+        calls.push(...(next.calls ?? []));
+        at = next.calls ? skip(text, at + next.length) : -1;
+      }
+    }
+    return undefined;
+  }
 }

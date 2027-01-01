@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { OpenAiProvider } from "../../src/providers/openai.ts";
-import { sayable, writtenCalls } from "../../src/providers/written.ts";
+import { Written } from "../../src/providers/written.ts";
 import { ALL_TOOLS } from "../../src/tools/index.ts";
 import { data, profile, sseServer } from "../helpers.ts";
 
-const names = new Set(["read", "bash"]);
+const reader = new Written(["read", "bash", "write"]);
 const read = { name: "read", args: '{"path":"a.ts"}' };
 const list = { name: "bash", args: '{"command":"ls {a,b} \\"x\\""}' };
 const json = (call: { name: string; args: string }, key = "arguments") => `{"name": "${call.name}", "${key}": ${call.args}}`;
@@ -24,20 +24,51 @@ describe("tool calls that a model wrote as text", () => {
       [`<|python_tag|>{"type": "function", "function": ${json(read, "parameters")}}`, [read]],
       ["<function=read>\n<parameter=path>\na.ts\n</parameter>\n</function>\n</tool_call>", [read]],
     ];
-    for (const [text, calls] of said) expect(writtenCalls(`I look first.\n\n${text}`, names)).toEqual({ text: "I look first.", calls: calls as never });
+    for (const [text, calls] of said) expect(reader.calls(`I look first.\n\n${text}`)).toEqual({ text: "I look first.", calls: calls as never });
   });
 
   test("are left alone where they are an example, other data, or a tool that does not exist", () => {
-    for (const text of [`Send this:\n\n\`\`\`json\n${json(read)}\n\`\`\`\n\nIt reads a file.`, '```json\n{"name": "shop", "version": "1.0.0"}\n```', json({ name: "deploy", args: "{}" }), '{"name": "read", "argu', "[1, 2]", "[]", "Done.", ""])
-      expect(writtenCalls(text, names)).toBeUndefined();
+    const quoted = `The log says:\n\`\`\`\n{"time": 1}\n${json(list)}\n\`\`\``;
+    for (const text of [quoted, '{"name": "bash", "version": "1.0"}', "Your parser should start at\n<function=bash> and read on.", "Then comes\n<function=bash>", `Send this:\n\n\`\`\`json\n${json(read)}\n\`\`\`\n\nIt reads a file.`, '```json\n{"name": "shop", "version": "1.0.0"}\n```', json({ name: "deploy", args: "{}" }), '{"name": "read", "argu', "[1, 2]", "[]", "Done.", ""])
+      expect(reader.calls(text)).toBeUndefined();
   });
 
   test("are not shown while they arrive, and everything else is", () => {
-    const shown = (text: string) => text.slice(0, Math.max(...[...text].map((_, i) => sayable(text.slice(0, i + 1)))));
+    const shown = (text: string) => {
+      let upTo = 0;
+      for (let i = 1; i <= text.length; i++) upTo = Math.max(upTo, reader.sayable(text.slice(0, i), upTo));
+      return text.slice(0, upTo);
+    };
     expect(shown(`I look.\n\`\`\`json\n${json(read)}\n\`\`\``).trim()).toBe("I look.");
     expect(shown(`I look. <tool_call>${json(read)}`).trim()).toBe("I look.");
+    expect(shown("<function=read>\n<parameter=path>")).toBe("");
+    const shop = 'Yours:\n```json\n{"name": "shop", "type": "module"}\n```\nIt says <tool> and {"type": "x"}, and more.';
+    expect(shown(shop)).toBe(shop);
     const plain = "See `a`, [b](c) and <d>.\n\n- [ ] one\n\n```ts\nconst e = {};\n```\nDone";
     expect(shown(plain)).toBe(plain);
+  });
+
+  test("are looked for without holding up a long answer", () => {
+    for (const piece of ["word ", "    x = {};\n", "\n\n\n\n\n\n\n\n", "```", "{", "<"]) {
+      let text = "";
+      let upTo = 0;
+      const began = performance.now();
+      for (let i = 0; i < 10_000; i++) upTo = Math.max(upTo, reader.sayable((text += piece), upTo));
+      reader.calls(text);
+      expect(performance.now() - began).toBeLessThan(1500);
+    }
+  });
+
+  test("a file that holds the tag which ends a value is not cut short", () => {
+    const text = "<function=write>\n<parameter=path>\na.md\n</parameter>\n<parameter=content>\na</parameter>b\n</parameter>\n</function>";
+    expect(JSON.parse(reader.calls(text)!.calls[0]!.args)).toEqual({ path: "a.md", content: "a</parameter>b" });
+  });
+
+  test("what was held back is shown when the answer breaks off", async () => {
+    server = sseServer([[data({ choices: [{ delta: { content: 'I look.\n{"name": "read", "argu' } }] })]]);
+    let heard = "";
+    await new OpenAiProvider("m", profile({}), { baseUrl: `${server.url}/v1` }).complete({ system: "S", tools: [ALL_TOOLS.read!.spec], messages: [{ role: "user", text: "hi" }] }, { onText: (text) => (heard += text) }).catch(() => {});
+    expect(heard).toBe('I look.\n{"name": "read", "argu');
   });
 
   test("become calls with a model on this computer, and stay words with any other answer", async () => {
