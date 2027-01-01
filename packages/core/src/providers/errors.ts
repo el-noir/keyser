@@ -65,11 +65,13 @@ export function refusal(message: string, said: { status?: number; code?: string;
 
 /** The same for the error object most providers put in a stream or a body: `{ code, type, status, message }`. */
 export function refusalIn(error: unknown, prefix: string): ProviderError {
-  const e = (error && typeof error === "object" ? error : { message: error }) as { code?: unknown; type?: unknown; status?: unknown; message?: unknown };
+  const e = (error && typeof error === "object" ? error : { message: error }) as { code?: unknown; type?: unknown; status?: unknown; message?: unknown; metadata?: { raw?: unknown } };
   const text = JSON.stringify(error) ?? "";
   // A number says more than a word, and a word of the provider's own more than a general type.
   const code = [e.code, e.status, e.type].filter((c) => typeof c === "string" || typeof c === "number").map(String);
-  return refusal(`${prefix}: ${typeof e.message === "string" && e.message ? e.message : text.slice(0, 500)}`, { code: code.find((c) => /^[45]\d\d$/.test(c)) ?? code.join(" "), text });
+  // A service that passes requests on puts the words of the one behind it here. Its own say only that there was an error.
+  const behind = typeof e.metadata?.raw === "string" ? ` (${e.metadata.raw.slice(0, 500)})` : "";
+  return refusal(`${prefix}: ${typeof e.message === "string" && e.message ? `${e.message}${behind}` : text.slice(0, 500)}`, { code: code.find((c) => /^[45]\d\d$/.test(c)) ?? code.join(" "), text });
 }
 
 const CERTIFICATE = /CERT|SELF_SIGNED|UNABLE_TO_|ERR_TLS|ERR_SSL/;

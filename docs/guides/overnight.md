@@ -40,6 +40,12 @@ So in the morning the folder holds the work of the tasks that finished, and noth
 
 `--only-proved` also puts back a task that finished but proved nothing.
 
+## Closing the terminal
+
+On Linux and macOS the work goes on when you close the terminal. `keyser overnight status` in the same folder shows how
+far it is, and `keyser overnight stop` stops it: the task that is under way is put back, and `keyser overnight` carries
+on with the rest later. On Windows closing the window stops the run in the same way, so leave it open.
+
 ## If the computer sleeps, restarts or loses power
 
 Everything is written down after every step. Run `keyser overnight` again in the same folder, with no list, and

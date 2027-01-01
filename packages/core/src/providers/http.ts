@@ -38,7 +38,7 @@ const SILENCE: Record<Phase, [number, number]> = {
 const SUSPECT = 20;
 
 /** Names and addresses of this machine and of the network it is in. */
-const isLocal = (host: string) => /^(localhost|.*\.(localhost|local|internal|lan)|127\.[\d.]+|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+|\[(::1|f[cd][\da-f:]+)\]|host\.docker\.internal)$/i.test(host);
+export const isLocal = (host: string) => /^([\w-]+|.*\.(localhost|local|internal|lan)|(127|10|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.[\d.]+|0\.0\.0\.0|\[(::1|f[cd][\da-f:]+)\])$/i.test(host);
 const ownAddresses = () => Object.values(networkInterfaces()).flatMap((list) => (list ?? []).filter((a) => !a.internal && a.family === "IPv4").map((a) => a.address));
 
 /** Ends a request over which nothing has come for too long. */

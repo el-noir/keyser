@@ -28,6 +28,12 @@ export interface ToolResult {
 export interface UserMessage {
   role: "user";
   text: string;
+  /** What the person wrote, where `text` holds more than that. Notes the agent's own program writes for the model have none. */
+  typed?: string;
+  /** Set when it was typed while the agent was at work, so it belongs to the message before it. */
+  during?: boolean;
+  /** The start of `text` that holds for the whole conversation: the project's instructions and what was remembered. */
+  rules?: string;
 }
 
 export interface AssistantMessage {
@@ -35,7 +41,12 @@ export interface AssistantMessage {
   text: string;
   toolCalls: ToolCall[];
   /** The provider's own content for this turn, replayed unchanged to the same wire (thinking blocks, signatures). */
-  raw?: { wire: Wire; content: unknown };
+  raw?: {
+    wire: Wire;
+    content: unknown;
+    /** What the model thought before this message, under the names its server uses, and the server and model it is for. Another one may refuse it. */
+    thoughts?: { from: string; fields: Record<string, unknown> };
+  };
 }
 
 export interface ToolMessage {
@@ -93,6 +104,8 @@ export interface ModelResponse {
   model: string;
   /** Provider detail worth keeping in the trace, such as a refusal category. */
   detail?: string;
+  /** How many tokens the server lets the model read at once, where the server was asked. */
+  window?: number;
 }
 
 /** What the model is doing before there is anything to show: reasoning, or writing a tool call that has not arrived yet. */

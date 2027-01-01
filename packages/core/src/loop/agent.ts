@@ -1,7 +1,7 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
 import type { CheckpointStore, UndoResult } from "../proof/checkpoint.ts";
 import { askModel, type Patience, type Retry } from "./ask.ts";
-import { COMPACT_REQUEST, COMPACT_SYSTEM, compactedMessage, isOverflow, renderTranscript } from "./compact.ts";
+import { COMPACT_REQUEST, COMPACT_SYSTEM, compacted, isOverflow, renderTranscript } from "./compact.ts";
 import { FAIL_FIRST_NOTE, type CompletionGate, type GateVerdict } from "../proof/gate.ts";
 import { costOf, type Profile } from "../model/profile.ts";
 import type { Sandbox } from "../sandbox/sandbox.ts";
@@ -67,6 +67,16 @@ export interface CompactResult {
 
 /** The share of the room left for input at which the earlier conversation is summarised. */
 const COMPACT_AT = 0.8;
+/** How much a conversation has to grow before it is summarised again. In a small window the rest may fill most of it. */
+const GROWN = 1.25;
+/** Most letters of what the person wrote last that go through a summary word for word. */
+const KEPT_WORDS = 8000;
+
+/** What travels in front of the first message. `rules` hold for the whole conversation, `files` is how the folder looks now. */
+export interface Front {
+  rules: string;
+  files: string;
+}
 
 export interface RunResult {
   status: RunStatus;
@@ -96,17 +106,22 @@ const BUDGET_NOTE = "This task has used four fifths of the budget the user set f
 export class Agent {
   /** The conversation. Entries are only ever appended. */
   readonly messages: Message[] = [];
-  private steering: string[] = [];
+  private steering: { text: string; note: boolean }[] = [];
   private usage: Usage = zeroUsage();
   private turns = 0;
   /** Tokens the last model call read and wrote: how full the conversation is. */
   private contextTokens = 0;
   private compactFailed = false;
+  /** Tokens the conversation began with after the last summary. Unknown until the next answer. */
+  private floor?: number = 0;
+  /** How many tokens the model can read at once, where that is known. */
+  private window: number | undefined;
   private activeMs = 0;
   private trace: Trace;
 
   constructor(private opts: AgentOptions) {
     this.trace = opts.trace ?? nullTrace;
+    this.window = opts.profile.contextWindow;
     this.trace.event("session", {
       model: opts.model,
       profile: opts.profile.id,
@@ -122,9 +137,9 @@ export class Agent {
   /** What each file held when the model last read or wrote it. */
   private seen = new Map<string, string>();
 
-  /** Queue a message for the model. It is delivered before the next model call, without interrupting a running tool. */
-  steer(text: string): void {
-    this.steering.push(text);
+  /** Queue a message for the model. It is delivered before the next model call, without interrupting a running tool. `note` is for one the person did not write. */
+  steer(text: string, note = false): void {
+    this.steering.push({ text, note });
   }
 
   /**
@@ -136,7 +151,7 @@ export class Agent {
     if (!result) return undefined;
     const paths = [...result.restored.map((p) => `${p} (restored)`), ...result.deleted.map((p) => `${p} (deleted, it was new)`)];
     this.trace.event("undo", { checkpoint: result.checkpoint.id, restored: result.restored, deleted: result.deleted });
-    this.steer(`The user undid your file changes from ${result.checkpoint.label}. These files are back to how they were before it:\n${paths.join("\n")}\nRead them again before editing.`);
+    this.steer(`The user undid your file changes from ${result.checkpoint.label}. These files are back to how they were before it:\n${paths.join("\n")}\nRead them again before editing.`, true);
     return result;
   }
 
@@ -162,7 +177,7 @@ export class Agent {
    * conversation as text, so it works whatever the conversation holds and even when it is already too long to send.
    */
   async compact(signal?: AbortSignal): Promise<CompactResult> {
-    const { profile, provider } = this.opts;
+    const { provider } = this.opts;
     const before = { before: this.contextTokens, messagesBefore: this.messages.length };
     if (this.messages.length < 2) {
       this.opts.onCompact?.({ done: false, ...before });
@@ -172,7 +187,7 @@ export class Agent {
     let result: CompactResult;
     try {
       // About three characters to a token, and room left for the notes themselves.
-      let budget = Math.max(40_000, ((profile.contextWindow ?? 150_000) - profile.maxOutputTokens) * 3 * 0.7);
+      let budget = Math.max(6000, this.readable(this.window ?? 150_000) * 3 * 0.7);
       let notes = "";
       for (let tries = 1; ; tries++) {
         try {
@@ -194,11 +209,9 @@ export class Agent {
       }
       if (notes.length < 40) result = { done: false, ...before, error: "the model returned no notes" };
       else {
-        // The project's own instructions rode in on the first message. They are rules, not history, so they are kept whole.
-        const first = this.messages[0];
-        const rules = first?.role === "user" ? (first.text.match(/<project-instructions[\s\S]*?<\/project-instructions>/g) ?? []) : [];
-        this.messages.splice(0, this.messages.length, { role: "user", text: [...rules, compactedMessage(notes)].join("\n\n") });
+        this.messages.splice(0, this.messages.length, compacted(this.messages, notes, Math.min(KEPT_WORDS, this.window ?? KEPT_WORDS)));
         this.contextTokens = 0;
+        this.floor = undefined;
         result = { done: true, ...before };
       }
     } catch (err) {
@@ -226,9 +239,11 @@ export class Agent {
 
   /** True when the next call would leave too little room, going by what the last one used. */
   private nearLimit(): boolean {
-    const window = this.opts.profile.contextWindow;
-    return window !== undefined && this.contextTokens > (window - this.opts.profile.maxOutputTokens) * COMPACT_AT;
+    return this.window !== undefined && this.contextTokens > Math.max(this.readable(this.window) * COMPACT_AT, (this.floor ?? 0) * GROWN);
   }
+
+  /** What a conversation may grow to when the answer needs room as well. In a small window the answer gets a quarter. */
+  private readable = (window: number) => window - Math.min(this.opts.profile.maxOutputTokens, window / 4);
 
   private cost(): number | undefined {
     return costOf(this.usage, this.opts.profile);
@@ -239,8 +254,8 @@ export class Agent {
   }
 
   private drainSteering(): void {
-    for (const text of this.steering.splice(0)) {
-      this.messages.push({ role: "user", text });
+    for (const { text, note } of this.steering.splice(0)) {
+      this.messages.push({ role: "user", text, ...(note ? {} : { typed: text, during: true }) });
       this.trace.event("user", { text, steering: true });
     }
   }
@@ -248,8 +263,9 @@ export class Agent {
   /**
    * Runs one task to completion. Call again on the same agent to continue the conversation.
    * `signal` stops this run only, so an interactive session can interrupt a turn and carry on.
+   * `front` goes with the first message of a conversation.
    */
-  async run(task: string, signal?: AbortSignal): Promise<RunResult> {
+  async run(task: string, signal?: AbortSignal, front?: Front): Promise<RunResult> {
     const { trace } = this;
     const opts = { ...this.opts, signal: signal && this.opts.signal ? AbortSignal.any([signal, this.opts.signal]) : (signal ?? this.opts.signal) };
     const startedAt = Date.now();
@@ -269,6 +285,8 @@ export class Agent {
 
     const end = (status: RunStatus, error?: string): RunResult => {
       this.closeOpenCalls(status === "aborted" ? "Not run: the work was interrupted before this call." : "This call did not finish: the run stopped.");
+      // What was typed and not delivered yet is part of the conversation too, and is saved with it.
+      this.drainSteering();
       const summary = this.summary(status, startedAt, error);
       this.activeMs = summary.duration_ms;
       const unverified = status === "done" ? opts.gate?.open() : undefined;
@@ -289,8 +307,9 @@ export class Agent {
     // What was queued before this message was typed, such as a note sent during an interrupted run or an undo, comes first.
     this.drainSteering();
     const failFirst = opts.gate?.failFirst ?? false;
-    this.messages.push({ role: "user", text: failFirst ? `${FAIL_FIRST_NOTE}\n\n${task}` : task });
-    trace.event("user", { text: task, ...(failFirst ? { fail_first: true } : {}) });
+    const text = [front?.rules, front?.files, failFirst && FAIL_FIRST_NOTE, task].filter(Boolean).join("\n\n");
+    this.messages.push({ role: "user", text, typed: task, ...(front?.rules ? { rules: front.rules } : {}) });
+    trace.event("user", { text, typed: task, ...(failFirst ? { fail_first: true } : {}) });
     trace.summary(this.summary("running", startedAt));
 
     try {
@@ -317,7 +336,7 @@ export class Agent {
           }
           if (!warned && spent >= budget * 0.8) {
             warned = true;
-            this.steer(BUDGET_NOTE);
+            this.steer(BUDGET_NOTE, true);
             trace.event("budget", { kind: "warning", spent_usd: spent, budget_usd: budget });
             opts.onBudget?.({ kind: "warning", spentUsd: spent, budgetUsd: budget });
           }
@@ -359,7 +378,10 @@ export class Agent {
         this.turns++;
         turnsThisRun++;
         this.usage = addUsage(this.usage, response.usage);
-        this.contextTokens = response.usage.input + response.usage.cacheRead + response.usage.cacheWrite + response.usage.output;
+        this.window = response.window ?? this.window;
+        const read = response.usage.input + response.usage.cacheRead + response.usage.cacheWrite;
+        this.contextTokens = read + response.usage.output;
+        this.floor ??= read;
         // A turn with nothing in it is not kept: most providers refuse a conversation that holds one.
         const nothing = !response.message.text.trim() && !response.message.toolCalls.length;
         if (!nothing || response.stop === "pause") this.messages.push(response.message);
@@ -425,6 +447,8 @@ export class Agent {
               trace.event("user", { text: verdict.message, gate: true });
               continue;
             }
+            // Something may have been typed while the check ran.
+            if (this.steering.length) continue;
           }
           return end("done");
         }
@@ -452,7 +476,7 @@ export class Agent {
         lastStep = step;
         const limit = results.every((r) => r.isError) ? STUCK_FAILING : STUCK_SAME;
         if (repeats === limit) {
-          this.steer(STUCK_NOTE);
+          this.steer(STUCK_NOTE, true);
           trace.event("stuck", { kind: "warning", repeats });
         } else if (repeats >= limit * 2) {
           trace.event("stuck", { kind: "stopped", repeats });

@@ -36,6 +36,25 @@ Add any server that speaks one of the wire formats (`anthropic`, `openai`, `resp
 
 Then `--model mylab/qwen-coder`. For a one-off, `--model openai/<name> --base-url http://localhost:8000/v1` also works.
 
+## Models on your own computer
+
+Start Ollama or the server of LM Studio, and choose `ollama/<model>` or `lmstudio/<model>`. `keyser models ollama` lists
+what is there. Pick one that is made for tools; the makers say so on the model's page.
+
+Such a server decides how much the model reads at once, and often that is very little: Ollama starts most models with
+4,096 tokens. What does not fit is refused, or in older versions cut off without a word. Keyser asks the server how much
+there is. When its own instructions would not fit it says so before any work begins, and in longer work it writes a
+summary in time.
+
+Give the model 32,768 tokens or more when the computer has the memory for it:
+
+| Server | How |
+| --- | --- |
+| Ollama | In the app under Settings, Context length. Or start it with `OLLAMA_CONTEXT_LENGTH=32768` set |
+| LM Studio | The context length in the model's load settings |
+| llama.cpp | `llama-server -c 32768 --jinja ...` |
+| vLLM | `--max-model-len 32768`, with `--enable-auto-tool-choice` and the tool parser of the model |
+
 ## Sign in with ChatGPT
 
 ```sh

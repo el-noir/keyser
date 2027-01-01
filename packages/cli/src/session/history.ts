@@ -25,7 +25,7 @@ export const changeLines = (changes: Change[], max = 12) => [...changes.slice(0,
 type Steerable = Pick<Agent, "steer">;
 
 const tell = (agent: Steerable, what: string, changes: Change[]) => {
-  if (changes.length) agent.steer(`The user ${what}. These files changed on disk as a result:\n${changes.slice(0, 40).map((c) => `${c.path} (${VERB[c.status]})`).join("\n")}\nRead them again before editing.`);
+  if (changes.length) agent.steer(`The user ${what}. These files changed on disk as a result:\n${changes.slice(0, 40).map((c) => `${c.path} (${VERB[c.status]})`).join("\n")}\nRead them again before editing.`, true);
 };
 
 /** Puts the folder back to how it was before the agent's most recent step that changed anything. */

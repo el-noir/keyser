@@ -2,12 +2,13 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Agent, type CompactResult } from "@agent-harness/core/loop/agent.ts";
+import { Agent, type CompactResult, type Front } from "@agent-harness/core/loop/agent.ts";
 import type { Retry } from "@agent-harness/core/loop/ask.ts";
 import { CLAUDE_CODE_EFFORTS, ClaudeCodeAgent, isClaudeCode } from "../providers/claudecode.ts";
 import { loadAllowed } from "../config/allowed.ts";
 import { tokenFor } from "../providers/auth.ts";
 import { effortLevels, loadBuiltinProfiles, parseProfile } from "@agent-harness/core/model/profile.ts";
+import { projectOverview } from "@agent-harness/core/loop/overview.ts";
 import { buildSystemPrompt, projectInstructions } from "@agent-harness/core/loop/prompt.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
@@ -185,8 +186,8 @@ export interface Session {
   snapshotNote: () => string | undefined;
   /** Keeps the undo history when the conversation moves to a new id. */
   moveHistory: (from: string, to: string) => void;
-  /** Puts the project's AGENTS.md or CLAUDE.md in front of the first message. */
-  withInstructions: (task: string) => string;
+  /** What goes in front of the first message: the project's AGENTS.md or CLAUDE.md, what was remembered, and what is in the folder. */
+  front: () => Front | undefined;
   /**
    * Replaces the agent: a new conversation, another model, or a saved one. With `checkpointsFor`, file changes can be
    * undone, and the saved originals are kept beside that session. Throws, and keeps the current agent, when the model cannot be used.
@@ -404,8 +405,6 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   // Folder snapshots, one store per conversation. A model change keeps the store, so the undo history survives it.
   const stores = new Map<string, SnapshotStore | undefined>();
   let store: SnapshotStore | undefined;
-  /** What the user typed, by the text that was sent for it, which may carry the project's instructions in front. */
-  const typed = new Map<string, string>();
   /** The whole message behind each point one can go back to. A point only keeps its first line. */
   const sentAt = new WeakMap<object, string>();
   const storeFor = (key: string | undefined) => {
@@ -564,12 +563,11 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         ...(snapshots
           ? {
               onStep: async (step: { kind: "run" | "tools"; messages: number; label: string }) => {
-                const text = typed.get(step.label) ?? step.label;
                 const began = Date.now();
-                const taken = await snapshots.takeLater({ kind: step.kind, label: text, ...(step.kind === "run" ? { messages: step.messages } : {}) });
+                const taken = await snapshots.takeLater({ kind: step.kind, label: step.label, ...(step.kind === "run" ? { messages: step.messages } : {}) });
                 // In the trace, so a slow session shows whether recording the folder was part of it.
                 trace.event("record", { kind: step.kind, ms: Date.now() - began, ...(taken ? { point: taken.id } : { failed: true }) });
-                if (taken && step.kind === "run") sentAt.set(taken, text);
+                if (taken && step.kind === "run") sentAt.set(taken, step.label);
               },
             }
           : checkpointsFor ? { checkpoints: new CheckpointStore(workFolder("checkpoints", basename(sessionsDir(cwd)), checkpointsFor)) } : {}),
@@ -691,7 +689,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       words = next;
       session.words = next;
       // The system prompt of the agent in use is never rewritten, so it is told in the conversation.
-      if (!session.ownRules) session.agent.steer(next === "plain" ? PLAIN_WORDS_NOTE : TECHNICAL_WORDS_NOTE);
+      if (!session.ownRules) session.agent.steer(next === "plain" ? PLAIN_WORDS_NOTE : TECHNICAL_WORDS_NOTE, true);
     },
     failFirst: (on) => {
       failFirst = on && !values["no-gate"];
@@ -733,14 +731,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     moveHistory: (from, to) => {
       if (stores.has(from)) stores.set(to, stores.get(from));
     },
-    withInstructions: (task) => {
-      // Claude Code reads the project's instruction files itself.
-      if (session.ownRules) return task;
-      const front = [projectInstructions(cwd, homeDir()), memory ? memoryBlock(memory) : ""].filter(Boolean).join("\n\n");
-      const sent = front ? `${front}\n\n${task}` : task;
-      typed.set(sent, task);
-      return sent;
-    },
+    // Claude Code reads the project's instruction files itself.
+    front: () => (session.ownRules ? undefined : { rules: [projectInstructions(cwd, homeDir()), memory ? memoryBlock(memory) : ""].filter(Boolean).join("\n\n"), files: projectOverview(cwd) }),
     start: async ({ model, messages, checkpointsFor, effort }) => {
       if (effort !== undefined) wanted = effort === null ? undefined : { level: effort, forced: false };
       const traceDir = newTraceDir();

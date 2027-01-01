@@ -103,8 +103,8 @@ turns it off until you set it back to `on`.
 
 A model can only read so much at once. When a conversation nears that limit, `keyser` has the model write notes on the work
 so far (what you asked, what was done, what was learned, what is next) and carries on from the notes in place of the full
-history. A line in the session says when this happens, and `keyser run` does the same. Your project's `AGENTS.md` is kept
-word for word. `/compact` does it on request, which also makes each later step cheaper.
+history. A line in the session says when this happens, and `keyser run` does the same. Your project's `AGENTS.md`, what
+was remembered and your last request are kept word for word. `/compact` does it on request, which also makes each later step cheaper.
 
 The limit comes from the model's profile (`contextWindow`). For a model whose limit `keyser` does not know, the notes are
 written the first time the provider refuses a request as too long, and the request is sent again.

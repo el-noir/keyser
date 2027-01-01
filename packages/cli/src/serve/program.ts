@@ -89,7 +89,7 @@ export const startProgram: StartChat = (args, folder, hears) => {
   const done = child.exited.then(() => Promise.race([printed, Bun.sleep(1000)])).then(() => {
     ended = true;
     const code = child.exitCode;
-    const why = killed || `The Keyser engine stopped${code ? ` (code ${code})` : ""}.${log.trim() ? ` It said: ${log.trim().split("\n").slice(-3).join(" ")}` : ""}`;
+    const why = killed || `The Keyser engine stopped${code ? ` (code ${code})` : ""}.${code && log.trim() ? ` It said: ${log.trim().split("\n").slice(-3).join(" ")}` : ""}`;
     line.end(why);
     // Its own account of why it cannot go on is the one to show, not the bare fact that it then stopped.
     if (!ending && !told) hears.stopped(why);

@@ -24,6 +24,7 @@ function serve(...scripts: Script[]): string {
     port: 0,
     idleTimeout: 0,
     fetch(req) {
+      if (req.method === "GET") return new Response("Not found", { status: 404 });
       const script = scripts[Math.min(n++, scripts.length - 1)]!;
       open++;
       req.signal.addEventListener("abort", () => open--);

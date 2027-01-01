@@ -57,7 +57,7 @@ export class ScriptedProvider implements Provider {
   }
 }
 
-/** Serves each queued response body once, as an SSE stream, and records request bodies. */
+/** Serves each queued response body once, as an SSE stream, and records request bodies. Questions about the server itself go unanswered. */
 export function sseServer(responses: (string[] | { status: number; body: string; headers?: Record<string, string> })[]) {
   const bodies: Record<string, unknown>[] = [];
   const headers: Headers[] = [];
@@ -66,6 +66,7 @@ export function sseServer(responses: (string[] | { status: number; body: string;
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
+      if (req.method === "GET") return new Response("Not found", { status: 404 });
       bodies.push((await req.json()) as Record<string, unknown>);
       headers.push(req.headers);
       paths.push(new URL(req.url).pathname + new URL(req.url).search);
