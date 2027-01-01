@@ -40,6 +40,10 @@ export interface MiniState {
   /** Opened by hand, so it stays whether or not the main window is in front. */
   /** The chat in front in the main window: where words typed in the small window go when nothing is running. */
   front?: { chat: string; title: string };
+  /** How many other chats of the window are working or asking. */
+  others?: number;
+  /** Whether another chat is as pressing as this one, so that the small window can be turned to it. */
+  next?: boolean;
   pinned: boolean;
   /** Comes up by itself while the main window is out of sight. */
   away: boolean;
@@ -142,6 +146,8 @@ export interface Methods {
   /** From the small window itself: bring the main window to the chat, or put the small one away. */
   miniFront: { params: undefined; result: null };
   miniClose: { params: undefined; result: null };
+  /** From the small window: show the next chat that is as pressing as the one on show. */
+  miniNext: { params: undefined; result: null };
   /** From the small window: the person's yes or no to the question it shows. */
   miniAnswer: { params: { /** The chat, the question and its words as the small window showed them. */ chat: string; id: number; body: string; yes: boolean }; result: null };
   /** Words typed in the small window while nothing is running, for the chat in front. */
@@ -193,6 +199,8 @@ export interface Events {
   mini: { state: MiniState };
   /** The small window was put away by the person. */
   miniClosed: Record<string, never>;
+  /** The person asked the small window for the next chat at work. */
+  miniNext: Record<string, never>;
   /** A yes or no given in the small window, for the page that has the chat to pass on. */
   miniAnswer: { chat: string; id: number; body: string; yes: boolean };
   /** Words typed in the small window, for the page to send in the chat in front. */

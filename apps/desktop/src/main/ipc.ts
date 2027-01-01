@@ -93,6 +93,7 @@ const handlers: Handlers = {
   // The ones below are asked by the small window, and `from` is then the window it speaks for.
   miniFront: (_, from) => done(miniFront(from)),
   miniClose: (_, from) => done(miniClose(from)),
+  miniNext: (_, from) => done(from.tell("miniNext", {})),
   miniAnswer: ({ chat, id, body, yes }, from) => done(miniAnswer(from, { chat: String(chat), id: Number(id), body: String(body) }, yes)),
   miniSay: ({ chat, text }, from) => done(miniSay(from, { chat: String(chat), text: String(text) })),
   chatOpen: ({ session }, from) => project(from).openChat(session),
@@ -139,8 +140,8 @@ export function answerWindows() {
     try {
       // The small window may ask for these things and nothing else. Only it may give an answer this way.
       const small = miniOwner(event.sender);
-      const from = small && (method === "miniFront" || method === "miniClose" || method === "miniAnswer" || method === "miniSay") ? small : AppWindow.of(event.sender);
-      if ((method === "miniAnswer" || method === "miniSay") && !small) throw new Error("This page may not use the app.");
+      const from = small && (method === "miniFront" || method === "miniClose" || method === "miniNext" || method === "miniAnswer" || method === "miniSay") ? small : AppWindow.of(event.sender);
+      if ((method === "miniAnswer" || method === "miniSay" || method === "miniNext") && !small) throw new Error("This page may not use the app.");
       if (!from || event.senderFrame !== event.sender.mainFrame || !isHome(event.senderFrame.url)) throw new Error("This page may not use the app.");
       if (!Object.hasOwn(handlers, method)) throw new Error(`There is no "${method}".`);
       return { result: await (handlers as unknown as Record<string, (p: unknown, from: AppWindow) => unknown>)[method]!(params, from) };

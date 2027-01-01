@@ -5,6 +5,7 @@ import type { Step } from "@protocol/messages.ts";
 import { Counts, DiffLines } from "@/components/DiffLines.tsx";
 import { FileIcon } from "@/components/FileIcon.tsx";
 import { Mark } from "@/components/Mark.tsx";
+import { Shine } from "@/components/Shine.tsx";
 import { folderOf, nameOf, printed } from "@/lib/words.ts";
 import { inProject } from "@/state/live.ts";
 import { setLook, useLook } from "@/state/look.ts";
@@ -31,7 +32,7 @@ export function Stage({ step, activity, answering, replay = false }: { step: Ste
     <section className={`now-stage k-${step ? kindOf(step.tool) : "think"}${running ? " running" : ""}${replay ? " replay" : ""}`} aria-label={replay ? "What Keyser did, played again" : "What Keyser is doing now"}>
       <header>
         <Mark state={running ? "doing" : "thinking"} size={17} />
-        <span className="doing"><span className="shine ambient">{headline}</span>{subject && <b className={path ? "cut" : "cut mono"}>{subject}</b>}</span>
+        <span className="doing"><Shine text={headline} />{subject && <b className={path ? "cut" : "cut mono"}>{subject}</b>}</span>
         <span className="space" />
         {!replay && <>
         <button className="follow pin" aria-pressed={pinned} aria-label="Small window" data-tip={pinned ? "Close the small window" : "Show this in a small window that stays above other apps"} onClick={() => setLook({ pinned: !pinned })}><PictureInPicture size={14} weight={pinned ? "fill" : "regular"} /></button>
