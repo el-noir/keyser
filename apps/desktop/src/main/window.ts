@@ -6,6 +6,7 @@ import type { AccountEvent, AccountMethods } from "@protocol/messages.ts";
 import type { Events } from "@shared/api.ts";
 import { isQuitting, stay, where } from "./background.ts";
 import { Engine } from "./engine.ts";
+import { log } from "./log.ts";
 import { hush, watchWindow } from "./mini.ts";
 import { AGENT_PARTITION } from "./pages.ts";
 import { Project } from "./project.ts";
@@ -30,6 +31,8 @@ export class AppWindow {
   unsaved = 0;
   /** True once closing has been decided, so the window is not asked about again on its way out. */
   #sure = false;
+  /** When the page in this window was last lost, so that one that is lost again and again is not loaded for ever. */
+  #lost: number[] = [];
   /** Keys, sign-ins and models before any folder is open, so a new person can connect a model first. */
   #lobby: Engine<AccountEvent> | undefined;
 
@@ -47,6 +50,7 @@ export class AppWindow {
     watchWindow(this);
     if (maximized) this.window.maximize();
     this.#guard();
+    this.#watchPage();
     this.window.once("ready-to-show", () => this.window.show());
     this.window.on("close", (event) => {
       // Closing the window is not the end of the work in it. Quitting Keyser is, and that has been asked about by then.
@@ -74,7 +78,69 @@ export class AppWindow {
   /** Shows the page, with a folder already open in it when one is given. */
   async load(folder?: string) {
     if (folder) await this.open(folder).catch(() => {});
-    await this.window.loadURL(HOME);
+    if (this.window.isDestroyed()) return;
+    const before = this.#lost.at(-1);
+    await this.window.loadURL(HOME).catch(async (e: { code?: string }) => {
+      // A page that crashed while it was loading is seen to below, which hears of it a moment later than this does. One
+      // that is being loaded again already is fine.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (this.window.isDestroyed() || this.#lost.at(-1) !== before || e.code === "ERR_ABORTED") return;
+      log("the page could not be loaded", e);
+      this.window.show();
+      void dialog.showMessageBox(this.window, { type: "error", message: "Keyser could not show its window", detail: "Some of its files may be missing. Start Keyser again, and if that does not help, install it again. Your chats and settings are kept." });
+    });
+  }
+
+  /** The window that has this folder open. */
+  static with = (root: string) => [...AppWindow.all].find((w) => !w.window.isDestroyed() && w.project?.root === root);
+
+  /** Opens a folder in a new window, or brings the window in front that has it open already. */
+  static async start(folder?: string) {
+    const root = folder && (await Project.root(folder).catch(() => undefined));
+    const there = root && AppWindow.with(root);
+    if (there) return there.reveal();
+    await new AppWindow().load(root || undefined);
+  }
+
+  /**
+   * The page is a program of its own and can crash or hang like any other. Nothing of the work is in it, so it is
+   * loaded again and told what is going on. Only what was typed in the last moment can be missing.
+   */
+  #watchPage() {
+    const page = this.window.webContents;
+    page.on("render-process-gone", (_, { reason, exitCode }) => {
+      if (reason === "clean-exit" || this.window.isDestroyed() || isQuitting()) return;
+      log(`the page was lost (${reason}, ${exitCode})`);
+      this.#waiting?.abort();
+      this.#lost = [...this.#lost.filter((at) => Date.now() - at < 60_000), Date.now()];
+      if (this.#lost.length <= 3) return void this.load();
+      void dialog.showMessageBox(this.window, {
+        type: "warning", message: "Keyser's window keeps stopping", detail: "Chats and files are kept, and work that is going on is not touched by this. Close other large programs if this computer is short of memory, then try again.",
+        buttons: ["Try again", "Close the window"], defaultId: 0, cancelId: 0, noLink: true,
+      }).then(({ response }) => {
+        if (this.window.isDestroyed()) return;
+        this.#lost = [];
+        if (response === 0) return this.load();
+        this.window.close();
+      });
+    });
+    page.on("unresponsive", () => void this.#notAnswering());
+    page.on("responsive", () => this.#waiting?.abort());
+  }
+
+  /** The question that is open about a page that does not answer. It goes away by itself when the page does answer. */
+  #waiting: AbortController | undefined;
+  async #notAnswering() {
+    if (this.#waiting || this.window.isDestroyed() || !this.window.isVisible()) return;
+    const asking = (this.#waiting = new AbortController());
+    log("the page does not answer");
+    const { response } = await dialog.showMessageBox(this.window, {
+      type: "question", message: "Keyser's window is not answering", detail: "Work that is going on is not touched by this. You can wait, or load the window again: chats are kept, and changes to files that are not saved are lost.",
+      buttons: ["Wait", "Load it again"], defaultId: 0, cancelId: 0, noLink: true, signal: asking.signal,
+    });
+    this.#waiting = undefined;
+    // Ending the page is what loads it again, above.
+    if (response === 1 && !asking.signal.aborted && !this.window.isDestroyed()) this.window.webContents.forcefullyCrashRenderer();
   }
 
   static of(contents: Electron.WebContents): AppWindow | undefined {
@@ -96,6 +162,11 @@ export class AppWindow {
   }
 
   async open(folder: string) {
+    const other = AppWindow.with(await Project.root(folder));
+    if (other && other !== this) {
+      other.reveal();
+      throw new Error("This folder is already open in another window, which is now in front.");
+    }
     const next = await Project.open(folder, this.tell);
     this.project?.close();
     this.#lobby?.close();

@@ -110,6 +110,10 @@ export interface Methods {
   pickFolder: { params: undefined; result: ProjectInfo | null };
   openFolder: { params: { root: string }; result: ProjectInfo };
   newWindow: { params: undefined; result: null };
+  /** Called once by a page for the project it shows: what was open in it, and the chats that are running in it already. */
+  layout: { params: undefined; result: { saved: unknown; running: { session: string; title: string }[] } };
+  /** Keeps what is open in the project. Called whenever it changes. */
+  saveLayout: { params: { root: string; layout: unknown }; result: null };
   forgetFolder: { params: { root: string }; result: ProjectInfo[] };
   openLink: { params: { url: string }; result: null };
   /** Shows a file of the project in the system's file manager. */

@@ -1,4 +1,5 @@
-// Remembers, for each project, what was open. Terminals are not brought back: what ran in them is gone.
+// Remembers, for each project, what was open and what was typed and not sent. Terminals are not brought back: what ran
+// in them is gone. The main process keeps it in a file, so that it is there after a crash or a power cut as well.
 import { normalizeWorkspaceModel } from "react-resizable-panels";
 import { useApp, type Dock } from "./app.ts";
 import { useChats } from "./chats.ts";
@@ -7,49 +8,85 @@ import { emptyTalk } from "./transcript.ts";
 
 interface Saved {
   dock: Dock;
-  chats: { session: string; title: string }[];
+  chats: { session?: string; title: string; /** Typed and not sent. */ draft?: string }[];
   active: number;
   panes: unknown;
 }
 
-const key = (root: string) => `project:${root}`;
+/** Writing it down takes the disk a moment, and while an answer is being written the changes never stop coming. */
+const EVERY_MS = 500;
+let made = 0;
 
-export function restore(root: string) {
-  let saved: Partial<Saved> = {};
+/** Where earlier versions kept it. Read once more, the first time a project is opened with this one. */
+function before(root: string): unknown {
+  const key = `project:${root}`;
   try {
-    saved = JSON.parse(localStorage.getItem(key(root)) ?? "{}") as Partial<Saved>;
+    return JSON.parse(localStorage.getItem(key) ?? "{}");
   } catch {
-    // Damaged. The project opens as if for the first time.
+    return {};
+  } finally {
+    localStorage.removeItem(key);
   }
+}
+
+const isText = (x: unknown): x is string => typeof x === "string";
+
+/** What was saved, as far as it makes sense. What is damaged is left out, and the rest still comes back. */
+function read(given: unknown): Partial<Saved> {
+  const saved = (typeof given === "object" && given !== null ? given : {}) as Partial<Saved>;
+  const chats = (Array.isArray(saved.chats) ? saved.chats : []).flatMap((c: Partial<Saved["chats"][number]> | null) => {
+    if (!c || (!isText(c.session) && !isText(c.draft))) return [];
+    return [{ title: isText(c.title) ? c.title : "New chat", ...(isText(c.session) ? { session: c.session } : {}), ...(isText(c.draft) ? { draft: c.draft } : {}) }];
+  });
+  return { ...(saved.dock === null || saved.dock === "files" || saved.dock === "history" ? { dock: saved.dock } : {}), chats, active: Number(saved.active) || 0, panes: saved.panes };
+}
+
+/** `running` are chats that an earlier page of this window was watching when it crashed or was loaded again. */
+export function restore(root: string, kept: unknown, running: { session: string; title: string }[]) {
+  const saved = read(kept ?? before(root));
   if (saved.dock !== undefined) useApp.setState({ dock: saved.dock });
-  const panes = normalizeWorkspaceModel<Pane>(saved.panes, { mapTab: (tab) => (tab.data?.kind && tab.data.kind !== "terminal" ? tab : null) });
-  if (panes && tabsOf(panes).length) usePanes.getState().reset(panes);
+  try {
+    const panes = normalizeWorkspaceModel<Pane>(saved.panes, { mapTab: (tab) => (tab.data?.kind && tab.data.kind !== "terminal" ? tab : null) });
+    if (panes && tabsOf(panes).length) usePanes.getState().reset(panes);
+  } catch {
+    // Damaged. The panes open as if for the first time.
+  }
   const chats = useChats.getState();
-  const old = saved.chats ?? [];
+  const old = [...saved.chats!, ...running.filter((r) => !saved.chats!.some((c) => c.session === r.session))];
   if (!old.length) return chats.open();
-  // Only the chat being looked at starts its program. The others wait until their tab is chosen.
-  const made = old.map(({ session, title }, i) => ({ key: `r${i}`, engine: null, session, title, draft: "" }));
-  useChats.setState({ chats: Object.fromEntries(made.map((c) => [c.key, { ...c, talk: emptyTalk() }])), order: made.map((c) => c.key) });
-  chats.select(made[Math.min(saved.active ?? 0, made.length - 1)]!.key);
+  // Only the chat being looked at starts its program. The others wait until their tab is chosen, unless they run already.
+  const opened = old.map(({ session, title, draft = "" }: Saved["chats"][number]) => ({ key: `r${++made}`, engine: null, ...(session ? { session } : {}), title, draft }));
+  useChats.setState({ chats: Object.fromEntries(opened.map((c) => [c.key, { ...c, talk: emptyTalk() }])), order: opened.map((c) => c.key) });
+  for (const c of opened) if (running.some((r) => r.session === c.session)) chats.select(c.key);
+  chats.select((opened[saved.active!] ?? opened[0]!).key);
 }
 
 export function watchLayout() {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = "";
   const save = () => {
     const { project, dock } = useApp.getState();
     if (!project) return;
     const { chats, order, active } = useChats.getState();
-    // A chat with nothing said in it has nothing to come back to.
-    const kept = order.map((k) => chats[k]!).filter((c) => (c.talk.state ? c.talk.turns.length : c.session));
-    const saved: Saved = { dock, chats: kept.map((c) => ({ session: c.talk.state?.id ?? c.session!, title: c.title })), active: Math.max(0, kept.findIndex((c) => c.key === active)), panes: usePanes.getState().layout };
-    localStorage.setItem(key(project.root), JSON.stringify(saved));
+    // A chat with nothing said or typed in it has nothing to come back to.
+    const open = order.map((k) => {
+      const c = chats[k]!;
+      const session = (c.talk.state ? c.talk.turns.length && c.talk.state.id : c.session) || undefined;
+      const draft = [c.early, c.draft].filter(Boolean).join("\n");
+      return { key: k, title: c.title, ...(session ? { session } : {}), ...(draft ? { draft } : {}) };
+    }).filter((c) => c.session || c.draft);
+    const layout: Saved = { dock, chats: open.map(({ key: _, ...c }) => c), active: Math.max(0, open.findIndex((c) => c.key === active)), panes: usePanes.getState().layout };
+    const now = JSON.stringify([project.root, layout]);
+    if (now === last) return;
+    last = now;
+    void window.keyser.call("saveLayout", { root: project.root, layout }).catch(() => {});
   };
-  // Not put off again by every change: while an answer is being written the changes never stop coming.
+  // Not put off again by every change, as it would never happen in the middle of work.
   const later = () => {
     timer ??= setTimeout(() => {
       timer = undefined;
       save();
-    }, 400);
+    }, EVERY_MS);
   };
   // Closing the window must not lose what changed in its last moments.
   addEventListener("pagehide", save);

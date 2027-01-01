@@ -193,12 +193,13 @@ function show(dark: boolean) {
   else spread(change);
 }
 
-function enter(project: ProjectInfo) {
+async function enter(project: ProjectInfo) {
+  const { saved, running } = await window.keyser.call("layout").catch(() => ({ saved: null, running: [] }));
   set({ project, setup: false, settings: false, dock: "files", cutOff: [] });
   useChats.getState().reset();
   usePanes.getState().reset();
   useFiles.getState().reset();
-  restore(project.root);
+  restore(project.root, saved, running);
   void offerCutOff(project.root, useApp.getState().boot?.cutOff ?? []);
   void refreshAccount().then(() => checkUpdate());
 }
@@ -213,14 +214,14 @@ function leaving(go: () => void) {
 
 const pick = async () => {
   const project = await attempt(window.keyser.call("pickFolder"));
-  if (project) enter(project);
+  if (project) await enter(project);
 };
 
 export const pickFolder = () => leaving(() => void pick());
 
 export const openFolder = (root: string) => leaving(async () => {
   const project = await attempt(window.keyser.call("openFolder", { root }));
-  if (project) enter(project);
+  if (project) await enter(project);
 });
 
 export async function forgetFolder(root: string) {
@@ -264,6 +265,6 @@ export async function start() {
   window.addEventListener("focus", () => useFiles.getState().refresh());
   watchLayout();
   setInterval(() => void checkUpdate(), 6 * 60 * 60 * 1000);
-  if (boot.project) enter(boot.project);
+  if (boot.project) await enter(boot.project);
   else void refreshAccount().then(() => checkUpdate());
 }

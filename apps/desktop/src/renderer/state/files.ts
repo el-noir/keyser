@@ -1,7 +1,8 @@
 // The project's files as the window knows them: the open folders, what changed in git, and edits not saved yet.
 import { create } from "zustand";
 import type { Entry, GitMark, GitState } from "@shared/api.ts";
-import { attempt } from "./app.ts";
+import { errorText } from "@/lib/words.ts";
+import { attempt, say } from "./app.ts";
 
 interface FilesState {
   /** The contents of every folder that has been opened, by path. The project itself is "". */
@@ -49,12 +50,14 @@ export const useFiles = create<FilesState>((set, get) => {
       try {
         const entries = await window.keyser.call("list", { folder });
         set((s) => ({ folders: { ...s.folders, [folder]: entries } }));
-      } catch {
+      } catch (e) {
+        // Of the project itself there is none above, and every chat in it is stuck until it is back.
+        if (!folder) return say(errorText(e));
         // The folder is gone. The one above it lists what is left.
         set((s) => {
           const { [folder]: _, ...folders } = s.folders;
           const { [folder]: __, ...open } = s.open;
-          return folder ? { folders, open } : s;
+          return { folders, open };
         });
       }
     },

@@ -19,11 +19,18 @@ export class Project {
   #account: Engine<AccountEvent> | undefined;
   #chats = new Set<string>();
   #closed = false;
+  /** Goes up when the page is loaded again, so that what the page before it asked for is not taken for the new one's. */
+  #page = 0;
 
   static async open(folder: string, tell: Tell): Promise<Project> {
+    return new Project(await Project.root(folder), tell);
+  }
+
+  /** The folder's own path, whichever way it was written. */
+  static async root(folder: string): Promise<string> {
     const root = await realpath(folder).catch(() => undefined);
     if (!root || !(await stat(root)).isDirectory()) throw new Error(`The folder ${folder} is not there any more.`);
-    return new Project(root, tell);
+    return root;
   }
 
   private constructor(readonly root: string, private tell: Tell) {
@@ -51,11 +58,31 @@ export class Project {
 
   async openChat(session?: string): Promise<string> {
     if (session !== undefined && !/^[\w.-]+$/.test(session)) throw new Error("That conversation has a name that cannot be opened.");
+    const page = this.#page;
     const chat = await hub.openChat(this.root, session, (chat, event) => this.#heard(chat, event));
-    // The window went away while the conversation was starting.
-    if (this.#closed) hub.closeChat(chat);
+    // The window, or the page in it, went away while the conversation was starting.
+    if (this.#closed || page !== this.#page) hub.closeChat(chat);
     else this.#chats.add(chat);
     return chat;
+  }
+
+  /**
+   * The page in this window starts from nothing. It may be the first one, or one that takes the place of a page that
+   * crashed or was loaded again. Work that the earlier page watched goes on meanwhile: what is returned here is that, for
+   * the new page to open again. What only the earlier page had a use for is ended.
+   */
+  async begin(): Promise<{ session: string; title: string }[]> {
+    this.#page++;
+    this.terminals.closeAll();
+    this.pages.close();
+    const mine = [...this.#chats];
+    this.#chats.clear();
+    const live = hub.liveChats().filter((c) => mine.includes(c.chat) && c.title && c.session);
+    for (const chat of mine) {
+      if (live.some((c) => c.chat === chat)) await hub.leaveChat(chat);
+      else hub.closeChat(chat);
+    }
+    return live.map(({ session, title }) => ({ session, title }));
   }
 
   /** Everything a conversation says passes through here on its way to the window. */
