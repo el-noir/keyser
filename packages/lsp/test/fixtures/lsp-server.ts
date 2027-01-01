@@ -51,6 +51,7 @@ process.stdin.on("data", (chunk: Buffer) => {
     else if (method === "initialized") send({ id: "cfg1", method: "workspace/configuration", params: { items: [{ section: "fake" }] } });
     else if (method === "textDocument/didOpen") { docs.set(params.textDocument.uri, params.textDocument.text); report(params.textDocument.uri); }
     else if (method === "textDocument/didChange") { docs.set(params.textDocument.uri, params.contentChanges[0].text); report(params.textDocument.uri); }
+    else if (method === "textDocument/didClose") docs.delete(params.textDocument.uri);
     else if (method === "textDocument/diagnostic") reply({ kind: "full", items: problems(docs.get(params.textDocument.uri) ?? "") });
     else if (method === "textDocument/definition") reply(find((w) => new RegExp(`\\bdef ${w}\\b`), wordAt(params.textDocument.uri, params.position)));
     else if (method === "textDocument/references") reply(find((w) => new RegExp(`\\b${w}\\b`), wordAt(params.textDocument.uri, params.position)));

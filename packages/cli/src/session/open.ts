@@ -482,7 +482,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       const lspUsable = privateOn ? confined : confined || settings.values.lsp === "on" || canAsk || lspTrusted(cwd);
       if (settings.values.lsp !== "off" && lspUsable && target.profile.tools.includes("lsp")) {
         const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
-        lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
+        lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")), watch: guard } : { allow: allowLsp, watch: guard });
       }
       const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox), undefined, opts.served ? "in the Keyser desktop app" : "") + (opts.served ? `\n\n${APP_NOTE}` : "") + (engagement ? `\n\n${scopePrompt(engagement, confined, Boolean(callbacks))}` : "") + (words === "plain" ? `\n\n${PLAIN_WORDS_NOTE}` : "");
       const shared = {

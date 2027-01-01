@@ -89,6 +89,31 @@ test("a missing server says how to get one, a server that dies does not break th
   expect(refused.running()).toEqual([]);
 }, 40_000);
 
+test("a server that says nothing holds up one edit for a moment, and no stop at all", async () => {
+  const p = project({ "a.fk": "one\n" });
+  const silent: ServerSpec = { language: "Silent", ids: { ".fk": "fake" }, commands: [["bun", "-e", "setInterval(() => {}, 1000)"]], install: "" };
+  const hub = p.hub({ specs: [silent] });
+  const edit = withProblems(ALL_TOOLS.edit!, hub, 600);
+  const took = async (work: Promise<unknown>) => { const began = performance.now(); await work.catch(() => {}); return performance.now() - began; };
+  expect(await took(edit.run({ path: "a.fk", old: "one", new: "two" }, p.ctx))).toBeGreaterThan(550);
+  expect(await took(edit.run({ path: "a.fk", old: "two", new: "three" }, p.ctx))).toBeLessThan(400);
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 50);
+  expect(await took(lspTool(hub).run({ action: "symbols", path: "a.fk" }, { ...p.ctx, signal: stop.signal }))).toBeLessThan(1000);
+});
+
+test("what commands did to open files reaches the server before the next question", async () => {
+  const p = project({ "a.fk": "def first\n", "b.fk": "def other\n" });
+  const lsp = lspTool(p.hub({ specs: [fake("--pull")] }));
+  const names = async () => { await lsp.run({ action: "symbols", path: "b.fk" }, p.ctx); return text(lsp.run({ action: "symbols", symbol: "s" }, p.ctx)); };
+  await lsp.run({ action: "symbols", path: "a.fk" }, p.ctx);
+  expect(await names()).toContain("first");
+  writeFileSync(join(p.dir, "a.fk"), "def second\n");
+  expect(await names()).toBe("function second  a.fk:1");
+  removeDir(join(p.dir, "a.fk"));
+  expect(await names()).toBe('Nothing named like "s" was found in the project.');
+}, 20_000);
+
 test("TypeScript 7 serves from its own tsc; an older tsc is passed over for typescript-language-server", () => {
   const p = project({});
   const ts = SERVERS.find((s) => s.language === "TypeScript")!;
