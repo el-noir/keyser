@@ -55,7 +55,7 @@ async function system(app: ElectronApplication, onClose: number) {
     visible: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible())),
     clickNote: (n: number) => app.evaluate((_, at) => (globalThis as unknown as { seen: { notes: { click: () => void }[] } }).seen.notes[at]!.click(), n),
     /** What starting Keyser a second time does. */
-    startAgain: () => app.evaluate(({ app: a }) => void a.emit("second-instance", {}, [process.argv[0]!, "."], process.cwd())),
+    startAgain: () => app.evaluate(({ app: a }) => void a.emit("second-instance", {}, [process.argv[0]!], process.cwd())),
   };
 }
 
@@ -211,18 +211,25 @@ test("closing can be set to keep working without asking, and an update waits for
   await expect(page.getByText(/^Working, /)).toBeVisible();
   await page.getByRole("button", { name: "Update", exact: true }).click();
   await shot(page, "update-while-working.png");
-  await page.getByRole("button", { name: "Update when the work is done" }).click();
-  await expect(page.getByText("Keyser will update to 99.0.0 as soon as the work is done.")).toBeVisible();
-  const opened = app.evaluate(({ shell }) => new Promise<string>((resolve) => {
-    shell.openExternal = (url) => {
-      resolve(url);
-      return Promise.resolve();
-    };
-  }));
+  await expect(page.getByRole("button", { name: "Update now" })).toBeVisible();
+  // Only a copy run from its source is taken further: an installed one would really replace itself.
+  const packaged = Boolean(process.env.KEYSER_APP_PROGRAM);
+  let opened: Promise<string> | undefined;
+  if (packaged) await page.getByRole("button", { name: "Not now" }).click();
+  else {
+    await page.getByRole("button", { name: "Update when the work is done" }).click();
+    await expect(page.getByText("Keyser will update to 99.0.0 as soon as the work is done.")).toBeVisible();
+    opened = app.evaluate(({ shell }) => new Promise<string>((resolve) => {
+      shell.openExternal = (url) => {
+        resolve(url);
+        return Promise.resolve();
+      };
+    }));
+  }
   await sys.closeWindow();
   await expect.poll(sys.visible).toEqual([false]);
   expect((await sys.seen()).asked).toEqual([]);
   // A copy run from its source cannot replace itself, so it opens the release's page: the update did start by itself.
-  if (!process.env.KEYSER_APP_PROGRAM) expect(await opened).toContain("v99.0.0");
+  if (opened) expect(await opened).toContain("v99.0.0");
   release.close();
 });
