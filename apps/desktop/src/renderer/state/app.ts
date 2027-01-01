@@ -244,6 +244,7 @@ export async function start() {
   document.documentElement.dataset.platform = boot.platform;
   easeInto(boot.accelerated);
   window.keyser.on("dark", ({ dark }) => show(dark));
+  window.keyser.on("sight", ({ seen }) => void document.documentElement.toggleAttribute("data-unseen", !seen));
   watchMini();
   window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
   window.keyser.on("show", ({ chat }) => {

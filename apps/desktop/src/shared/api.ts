@@ -199,6 +199,8 @@ export interface Events {
   terminal: { id: string; data: string };
   terminalEnd: { id: string; code: number };
   dark: { dark: boolean };
+  /** Whether the window can be seen at all. Out of sight, the page holds its movement still. */
+  sight: { seen: boolean };
   /** For the small window: what to show. */
   mini: { state: MiniState };
   /** The small window was put away by the person. */
