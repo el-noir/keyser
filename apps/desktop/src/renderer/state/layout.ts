@@ -96,6 +96,12 @@ export function watchLayout() {
   addEventListener("pagehide", () => save(true));
   edited.add(later);
   useApp.subscribe(later);
-  useChats.subscribe(later);
+  const said = (chats: ReturnType<typeof useChats.getState>["chats"]) => Object.values(chats).filter((c) => c.talk.turns.length).length;
+  useChats.subscribe((now, before) => {
+    // A tab that comes or goes, and a first message on its way, are written down at once: what was typed has become a
+    // conversation, and must not come back as words that were never sent.
+    if (now.order.length && (now.order !== before.order || (now.chats !== before.chats && said(now.chats) !== said(before.chats)))) save();
+    later();
+  });
   usePanes.subscribe(later);
 }
