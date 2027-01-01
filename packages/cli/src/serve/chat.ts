@@ -10,6 +10,7 @@ import { receiptRows, type Receipt } from "../proof/receipt.ts";
 import { UsageError } from "../io/usage.ts";
 import { titleOf } from "../session/store.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
+import { appPage } from "./page.ts";
 import { finish, stepFor, transcript } from "./transcript.ts";
 import { serve } from "./wire.ts";
 
@@ -205,6 +206,13 @@ function start(session: Session, version: string): Promise<number> {
     return "";
   };
 
+  // The agent's browser works in the app's Browser panel when the app has said it has one.
+  const page = appPage((event) => emit(event));
+  if (session.browser && session.browserPanel) {
+    session.browser.host = page;
+    session.browser.onWaiting = (on) => emit({ type: "activity", text: on ? "Waiting for you to hand the browser back" : "Using the browser" });
+  }
+
   const run = async (text: string) => {
     turn = new AbortController();
     steps = [];
@@ -317,10 +325,23 @@ function start(session: Session, version: string): Promise<number> {
       return host.redo?.() ?? null;
     },
     replay: ({ path }) => host.replay!(path),
+    pageReply: (answer) => {
+      page.reply(answer);
+      return null;
+    },
+    pageEvent: (event) => {
+      page.event(event);
+      return null;
+    },
+    pageHold: ({ held }) => {
+      session.browser?.hold(Boolean(held));
+      return null;
+    },
   });
   wire.emit({ type: "ready", state: state(), items: session.resumed ? transcript(session.agent.messages, session.resumed.said, session.resumed.title) : [] });
   return wire.closed.then(async () => {
     // Closing stops the work. What was said and done so far is saved, so the conversation can be opened again.
+    page.end();
     turn?.abort(new Error("the app closed"));
     for (const close of [...waiting.values()]) close(undefined);
     await running;

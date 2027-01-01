@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { AccountMethods, Params, ProviderRow, Result, UpdateState } from "@protocol/messages.ts";
 import type { Boot, ProjectInfo, Theme } from "@shared/api.ts";
 import { errorText } from "@/lib/words.ts";
+import { agentPage } from "@/features/browser/agent.ts";
 import { send, useChats } from "./chats.ts";
 import { useFiles } from "./files.ts";
 import { usePanes } from "./panes.ts";
@@ -174,7 +175,8 @@ export async function start() {
   window.keyser.on("dark", ({ dark }) => show(dark));
   window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
   window.keyser.on("disk", ({ folders }) => useFiles.getState().changed(folders));
-  window.keyser.on("popup", ({ url }) => usePanes.getState().openBrowser(url));
+  window.keyser.on("popup", ({ url }) => void usePanes.getState().openBrowser(url));
+  window.keyser.on("agentPage", ({ chat, show }) => agentPage(chat, show));
   window.keyser.on("account", ({ event }) => {
     if (event.type === "browser") {
       set({ signInUrl: event.url });

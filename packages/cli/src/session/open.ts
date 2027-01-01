@@ -70,6 +70,9 @@ export function unverifiedLine(reason: NonNullable<GateVerdict["reason"]>): stri
   return "Unverified: files were changed and nothing was run afterwards to prove they work.";
 }
 
+/** Said to the model when an app shows the session, so it does not speak of a terminal the person is not in. */
+const APP_NOTE = "The user reads this conversation in the Keyser desktop app, not in a terminal. The app shows your answers as formatted text with your steps above them, and it shows every picture a tool returns, such as a screenshot, so never doubt that the user can see one. Beside the conversation it has panels for the project's files, terminals, changes and a web browser.";
+
 /** What a session needs from whatever does the work: keyser's own agent, or a stand-in that runs another program. */
 export type SessionAgent = Pick<Agent, "messages" | "run" | "steer"> & { undo: () => ReturnType<Agent["undo"]>; steerHint?: string; compact?: Agent["compact"]; rewindTo?: Agent["rewindTo"] };
 
@@ -129,6 +132,10 @@ export interface Session {
   effortNote: string | undefined;
   /** True once a web search or a web page has entered the conversation. Text from the web can carry instructions, so the interface is more careful with commands after it. */
   webSeen: boolean;
+  /** The agent's browser, where it has one. A program that shows the session can lend it a page the person sees. */
+  browser: BrowserSession | undefined;
+  /** True when the app that shows the session said it has a Browser panel for that browser to work in. */
+  browserPanel: boolean;
   /** One line per MCP server, starting them if they have not started yet. Empty when none is set up. */
   mcpStatus: () => Promise<string[]>;
   /** The skills the agent can load, as "name: description". */
@@ -214,6 +221,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       "no-memory": { type: "boolean", default: false },
       private: { type: "boolean", default: false },
       "no-scope": { type: "boolean", default: false },
+      "browser-panel": { type: "boolean", default: false },
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
@@ -298,7 +306,10 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   let scopeLocked = false;
   // The browser is started only when the agent first uses it. Without one installed the tool is not offered.
   // A browser makes requests of its own in the background, which nothing here could hold, so private mode has none.
-  const browser = !privateOn && findBrowser() ? new BrowserSession(scopeProxy ? { proxy: `http://127.0.0.1:${scopeProxy.port}` } : {}) : undefined;
+  // An app with a Browser panel lends the agent a page there, which the person watches. An engagement keeps its own
+  // browser, because only that one is held to the targets.
+  const panel = Boolean(opts.served) && values["browser-panel"] && !privateOn && !scopeProxy;
+  const browser = !privateOn && (panel || findBrowser()) ? new BrowserSession(scopeProxy ? { proxy: `http://127.0.0.1:${scopeProxy.port}` } : {}) : undefined;
   if (browser) process.on("exit", () => browser.kill());
   // Language servers, started the first time a file of their language is edited or asked about.
   let lsp: LspHub | undefined;
@@ -453,7 +464,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
         lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
       }
-      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox)) + (engagement ? `\n\n${scopePrompt(engagement, confined, Boolean(callbacks))}` : "") + (words === "plain" ? `\n\n${PLAIN_WORDS_NOTE}` : "");
+      const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox), undefined, opts.served ? "in the Keyser desktop app" : "") + (opts.served ? `\n\n${APP_NOTE}` : "") + (engagement ? `\n\n${scopePrompt(engagement, confined, Boolean(callbacks))}` : "") + (words === "plain" ? `\n\n${PLAIN_WORDS_NOTE}` : "");
       const shared = {
         web, target, creds, jobs, skills,
         ...(lsp ? { lsp } : {}),
@@ -511,7 +522,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
               onSaved: (about: About, added: Added) => ui.onNotice?.(`Remembered about ${about === "user" ? "you" : "this project"}: ${added.note.replace(/^\d{4}-\d{2}-\d{2}: /, "")}`),
             } } : {}),
             ...(mcp ? { mcp } : {}),
-            ...(browser ? { browser } : {}),
+            ...(browser ? { browser, panel } : {}),
             onTodos: (items) => ui.onTodos?.(items),
             ...(canAsk ? { ask: (question: string, options: string[]) => ui.ask?.(question, options) ?? Promise.resolve(undefined) } : {}),
           })),
@@ -618,6 +629,8 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     efforts: first.efforts,
     effortNote: undefined,
     webSeen: false,
+    browser,
+    browserPanel: Boolean(panel),
     mcpStatus: async () => [...(mcp ? await mcp.status() : []), ...mcpConfig.notes],
     skillList: skills.map((s) => `${s.name}: ${s.description}`),
     ui,

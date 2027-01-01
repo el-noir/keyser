@@ -1,5 +1,5 @@
 // The area beside the chat: files, terminals, web pages and changes, side by side, moved about by dragging their tabs.
-import { ArrowsIn, ArrowsOut, GitDiff, GlobeSimple, Plus, TerminalWindow, X } from "@phosphor-icons/react";
+import { ArrowsIn, ArrowsOut, CursorClick, GitDiff, GlobeSimple, Plus, TerminalWindow, X } from "@phosphor-icons/react";
 import { useCallback, type ReactNode } from "react";
 import { Separator, TabCloseButton, TabsetMaximizeButton, Workspace, type Orientation, type TabNode, type TabRenderProps, type TabsetNode, type WorkspaceImperativeHandle } from "react-resizable-panels";
 import { FileIcon } from "@/components/FileIcon.tsx";
@@ -28,7 +28,7 @@ export function closePane(id: string) {
 function Tab({ tab, props }: { tab: TabNode<Pane>; props: TabRenderProps }) {
   const { data } = tab;
   const unsaved = useFiles((s) => data.kind === "file" && Boolean(s.unsaved[data.path]));
-  const icon: Record<Pane["kind"], ReactNode> = { file: <FileIcon name={tab.title ?? ""} />, terminal: <TerminalWindow size={14} />, browser: <GlobeSimple size={14} />, changes: <GitDiff size={14} /> };
+  const icon: Record<Pane["kind"], ReactNode> = { file: <FileIcon name={tab.title ?? ""} />, terminal: <TerminalWindow size={14} />, browser: data.kind === "browser" && data.agent ? <CursorClick size={14} /> : <GlobeSimple size={14} />, changes: <GitDiff size={14} /> };
   return (
     <div {...props} className={`pane-tab ${data.kind} ${props.className ?? ""}`} data-tip={data.kind === "file" ? data.path : undefined} onAuxClick={(e) => e.button === 1 && closePane(tab.id)}>
       {icon[data.kind]}
@@ -60,7 +60,7 @@ const content = ({ id, data }: TabNode<Pane>) => {
   switch (data.kind) {
     case "file": return <FilePane path={data.path} changes={data.changes} />;
     case "terminal": return <TerminalPane id={id} />;
-    case "browser": return <BrowserPane id={id} url={data.url} />;
+    case "browser": return <BrowserPane id={id} url={data.url} agent={data.agent} />;
     case "changes": return <ChangesPane />;
   }
 };

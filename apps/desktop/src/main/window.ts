@@ -5,6 +5,7 @@ import { BrowserWindow, dialog, nativeTheme, session, shell, type TitleBarOverla
 import type { AccountEvent, AccountMethods } from "@protocol/messages.ts";
 import type { Events } from "@shared/api.ts";
 import { Engine } from "./engine.ts";
+import { AGENT_PARTITION } from "./pages.ts";
 import { Project } from "./project.ts";
 import { HOME, isHome } from "./page.ts";
 import * as store from "./store.ts";
@@ -112,7 +113,7 @@ export class AppWindow {
     page.on("will-attach-webview", (event, preferences, params) => {
       delete preferences.preload;
       Object.assign(preferences, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false });
-      if (params.partition !== BROWSER_PARTITION || !/^(https?:\/\/|about:blank$)/i.test(params.src ?? "")) event.preventDefault();
+      if ((params.partition !== BROWSER_PARTITION && params.partition !== AGENT_PARTITION) || !/^(https?:\/\/|about:blank$)/i.test(params.src ?? "")) event.preventDefault();
     });
     page.on("did-attach-webview", (_, web) => {
       const allowed = (url: string) => /^(https?:\/\/|about:blank$)/i.test(url);
@@ -123,7 +124,10 @@ export class AppWindow {
         if (!allowed(event.url)) event.preventDefault();
       });
       web.setWindowOpenHandler(({ url }) => {
-        if (/^https?:\/\//i.test(url)) this.tell("popup", { url });
+        if (!/^https?:\/\//i.test(url)) return { action: "deny" };
+        // The agent has one page. A link that asks for a new window opens in it, so the agent can follow where it leads.
+        if (web.session === session.fromPartition(AGENT_PARTITION)) void web.loadURL(url).catch(() => {});
+        else this.tell("popup", { url });
         return { action: "deny" };
       });
     });
