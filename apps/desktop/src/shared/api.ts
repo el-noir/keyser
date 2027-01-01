@@ -135,6 +135,8 @@ export interface Methods {
   miniClose: { params: undefined; result: null };
   /** From the small window: the person's yes or no to the question it shows. */
   miniAnswer: { params: { /** The chat, the question and its words as the small window showed them. */ chat: string; id: number; body: string; yes: boolean }; result: null };
+  /** Words typed in the small window while nothing is running, for the chat in front. */
+  miniSay: { params: { text: string }; result: null };
 
   chatOpen: { params: { session?: string }; result: string };
   chatCall: { params: { chat: string; method: keyof ChatMethods; params?: unknown }; result: unknown };
@@ -181,6 +183,8 @@ export interface Events {
   miniClosed: Record<string, never>;
   /** A yes or no given in the small window, for the page that has the chat to pass on. */
   miniAnswer: { chat: string; id: number; body: string; yes: boolean };
+  /** Words typed in the small window, for the page to send in the chat in front. */
+  miniSay: { text: string };
   /** The person asked to see this conversation, from a notification or the icon by the clock. */
   show: { chat: string };
   /** Something about phones changed: one asks to be let in, connected or left. */

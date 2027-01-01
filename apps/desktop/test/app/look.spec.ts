@@ -130,3 +130,28 @@ test("finished work can be played again step by step, and the time strip points 
   await expect(chat.getByRole("button", { name: "Replay" })).toBeVisible();
   expect(desk.read("src/cart.ts")).toContain("price * 1.2;");
 });
+
+test("the small window can be shown and closed at any time from the search box", async ({ desk }) => {
+  desk.file("readme.md", "# shop\n");
+  desk.model.will({ say: "Hello from the small window." });
+  const { app, page } = await desk.start();
+  await expect(page.getByRole("tree")).toBeVisible();
+  const pick = async (words: string) => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type(words);
+    await expect(page.getByRole("dialog", { name: "Search files and actions" }).getByRole("option").first()).toContainText(words);
+    await page.keyboard.press("Enter");
+  };
+  await pick("Show the small window");
+  const small = await smallWindow(app);
+  const view = small.getByRole("main", { name: "What Keyser is doing now" });
+  await expect(view).toContainText("Ready");
+  await expect(view).toContainText("shop");
+  // With nothing running, the next piece of work can be asked for right there.
+  await view.getByLabel("Ask Keyser").fill("say hello");
+  await view.getByLabel("Ask Keyser").press("Enter");
+  await expect(page.getByText("Hello from the small window.")).toBeVisible();
+  await expect(view).toContainText("Done");
+  await pick("Close the small window");
+  await expect.poll(() => app.windows().filter((w) => !w.isClosed()).length).toBe(1);
+});

@@ -1,5 +1,6 @@
 // One box for everything: a few letters find a file, a chat, or something the app can do.
-import { ArrowsClockwise, ChatCircle, ClockCounterClockwise, DeviceMobile, FolderOpen, FolderSimple, GearSix, GitDiff, GlobeSimple, MagnifyingGlass, Moon, Plus, Robot, Sun, TerminalWindow, AppWindow, type Icon } from "@phosphor-icons/react";
+import { ArrowsClockwise, ChatCircle, ClockCounterClockwise, DeviceMobile, FolderOpen, FolderSimple, GearSix, GitDiff, GlobeSimple, MagnifyingGlass, Moon, PictureInPicture, Plus, Robot, Sun, TerminalWindow, AppWindow, type Icon } from "@phosphor-icons/react";
+import { setLook, useLook } from "@/state/look.ts";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { FileIcon } from "@/components/FileIcon.tsx";
 import { Keys } from "@/components/Tips.tsx";
@@ -25,6 +26,7 @@ interface Row {
 function actions(): Row[] {
   const app = useApp.getState();
   const panes = usePanes.getState();
+  const { pinned } = useLook.getState();
   const one = (label: string, I: Icon, act: () => void, keys = "", detail = ""): Row => ({ key: `do:${label}`, group: "Actions", icon: <I size={15} />, label, act, ...(keys ? { keys } : {}), ...(detail ? { detail } : {}) });
   return [
     one("New chat", Plus, () => useChats.getState().open(), shortcut("T")),
@@ -34,6 +36,7 @@ function actions(): Row[] {
     one(app.dock === "files" ? "Hide files" : "Show files", FolderSimple, () => toggleDock("files"), shortcut("B")),
     one(app.dock === "history" ? "Hide history" : "Show history", ClockCounterClockwise, () => toggleDock("history"), "", "go back to an earlier message"),
     one("Settings", GearSix, () => useApp.setState({ settings: true }), shortcut(",")),
+    ...(app.project ? [one(pinned ? "Close the small window" : "Show the small window", PictureInPicture, () => setLook({ pinned: !pinned }), "", "Keyser in a corner, above other apps")] : []),
     one("Use from phone", DeviceMobile, () => useApp.setState({ phone: true }), "", "watch and answer Keyser from your phone"),
     one("Choose a model", Robot, () => useApp.setState({ settings: false, setup: true })),
     one("Open folder…", FolderOpen, pickFolder),

@@ -62,6 +62,8 @@ While Keyser works, the chat shows it as it happens:
 - When Keyser asks before a command or a site, the small window shows all of it with **Yes** and **No**, and your
   answer there counts. If the command is too long to read in full, or the question is about a change to a file, it
   offers **Answer in Keyser** and nothing else.
+- **Show the small window** in the search box (Ctrl+K) brings it up at any time. With nothing running it has a box to
+  type in, and what you type there is sent in the chat that is in front.
 
 **Settings > Look** has the accent colour, how much moves in the window (full, calm or off), and the same Follow
 switch. These are kept on this computer.

@@ -3,7 +3,7 @@
 import type { MiniState } from "@shared/api.ts";
 import { duration, nameOf, printed } from "@/lib/words.ts";
 import { useApp } from "./app.ts";
-import { answer, useChats, type Chat } from "./chats.ts";
+import { answer, chatNow, send, useChats, type Chat } from "./chats.ts";
 import { inProject } from "./live.ts";
 import { setLook, useLook } from "./look.ts";
 import { kindOf } from "./transcript.ts";
@@ -97,6 +97,11 @@ export function watchMini() {
     if (now.project !== was.project || now.dark !== was.dark) soon();
   });
   window.keyser.on("miniClosed", () => setLook({ pinned: false }));
+  window.keyser.on("miniSay", ({ text }) => {
+    // For the chat in front, and only when it is free: with a question open the words would be taken as its answer.
+    const chat = chatNow();
+    if (chat && chat.talk.status !== "opening" && !chat.talk.asks.length && chat.talk.since === null) void send(chat, text);
+  });
   window.keyser.on("miniAnswer", ({ chat, id, body, yes }) => {
     // The question may have been answered in the main window meanwhile. Then there is nothing to pass on.
     const found = Object.values(useChats.getState().chats).find((c) => c.engine === chat);
