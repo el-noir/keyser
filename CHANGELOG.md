@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A model on your own computer that writes its tool calls into the answer as text, as Qwen 2.5 Coder often does through
+  Ollama, now gets them carried out. Before, the call was shown and nothing happened.
 - A sign-in server that does not answer no longer holds up the work for good, and two programs that renew the same
   sign-in at once no longer get in each other's way.
 - In the desktop app a terminal starts at the size it keeps, so the first lines of its output are not drawn over.

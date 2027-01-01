@@ -5,6 +5,7 @@ import { cutShort, refusalIn, trouble } from "./errors.ts";
 import { isLocal, streamSse } from "./http.ts";
 import { argsToSend, parseArgs, tokens } from "./parts.ts";
 import { NoRoom, type Room, roomOn } from "./room.ts";
+import { sayable, writtenCalls } from "./written.ts";
 
 type WireMessage = Record<string, unknown>;
 
@@ -181,6 +182,13 @@ export class OpenAiProvider implements Provider {
     let model = this.model;
     let usage: Usage = zeroUsage();
     const calls: { index?: number; id: string; name: string; args: string }[] = [];
+    const local = isLocal(new URL(this.opts.baseUrl).hostname);
+    let shown = 0;
+    const show = (upTo: number) => {
+      if (upTo > shown) opts.onText?.(text.slice(shown, upTo));
+      else if (upTo < text.length) opts.onActivity?.({ kind: "tool", name: "" });
+      shown = Math.max(shown, upTo);
+    };
     const body = buildOpenAiBody(this.model, this.profile, req, from, way);
     const sizes = await this.fit(body, opts.signal);
     const done = await streamSse(
@@ -208,7 +216,7 @@ export class OpenAiProvider implements Provider {
         const said = textIn(choice.delta?.content);
         if (said) {
           text += said;
-          opts.onText?.(said);
+          show(local ? sayable(text) : text.length);
         } else if (choice.delta?.reasoning_content || choice.delta?.reasoning) opts.onActivity?.({ kind: "thinking" });
         for (const tc of choice.delta?.tool_calls ?? []) {
           // A piece belongs to the call with its index. Some servers leave the index out, or give every call the same
@@ -231,6 +239,10 @@ export class OpenAiProvider implements Provider {
     // A few servers end with their last word and no reason.
     if (!finish && !(done && (text || calls.length))) throw cutShort();
     let stop = STOP[finish ?? "stop"] ?? "end";
+    const written = local && !calls.length && stop === "end" ? writtenCalls(text, new Set(req.tools.map((t) => t.name))) : undefined;
+    text = written?.text ?? text;
+    calls.push(...(written?.calls ?? []).map((call) => ({ id: "", ...call })));
+    show(text.length);
     // Some servers report "stop" even when the turn carries tool calls.
     if (stop === "end" && calls.length) stop = "tool_use";
     const ids = new Set<string>();
