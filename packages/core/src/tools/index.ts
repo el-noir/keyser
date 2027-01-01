@@ -5,9 +5,9 @@ import { bashTool } from "./bash.ts";
 import { editTool, readTool, writeTool } from "./files.ts";
 import { capOutput } from "./output.ts";
 import { searchTool } from "./search.ts";
-import { ToolError, type Tool, type ToolContext, type ToolOutput } from "./types.ts";
+import { Interrupted, ToolError, type Tool, type ToolContext, type ToolOutput } from "./types.ts";
 
-export { ToolError, type Tool, type ToolContext, type ToolOutput };
+export { Interrupted, ToolError, type Tool, type ToolContext, type ToolOutput };
 
 export const ALL_TOOLS: Record<string, Tool> = {
   read: readTool,
@@ -32,8 +32,22 @@ export function toolsFor(profile: Profile, registry: Record<string, Tool | undef
   });
 }
 
+/** What was plainly meant: "60" where a number belongs, "true" where a yes or no does, 5 where text does. Smaller models mix these up, and sending the call back costs a whole round. */
+export function tidyInput(schema: JsonSchema, input: Record<string, unknown>): Record<string, unknown> {
+  const tidy = (type: string | undefined, value: unknown) =>
+    type === "integer" && typeof value === "string" && /^\s*-?\d+(\.0+)?\s*$/.test(value) ? Number(value)
+    : type === "boolean" && typeof value === "string" && /^(true|false)$/i.test(value.trim()) ? value.trim().toLowerCase() === "true"
+    : type === "string" && (typeof value === "number" || typeof value === "boolean") ? String(value)
+    : value;
+  return Object.fromEntries(Object.entries(input).map(([key, value]) => [key, tidy(schema.properties[key]?.type, value)]));
+}
+
 export function validateInput(schema: JsonSchema, input: Record<string, unknown>): string | undefined {
-  if ("__invalid_json" in input) return "The arguments were not valid JSON. Send the call again with a valid JSON object.";
+  if (typeof input.__invalid_json === "string") {
+    const sent = input.__invalid_json;
+    // The call goes back to the model without them, as a strict server wants, so this is where it sees what it wrote.
+    return `The arguments were not valid JSON. Send the call again with a valid JSON object. You sent: ${sent.length > 300 ? `${sent.slice(0, 300)} [... ${sent.length - 300} more characters]` : sent}`;
+  }
   for (const key of schema.required) {
     if (input[key] === undefined || input[key] === null) return `Missing required argument "${key}".`;
   }
@@ -50,14 +64,19 @@ export function validateInput(schema: JsonSchema, input: Record<string, unknown>
   return undefined;
 }
 
+const CUT_SHORT = "Interrupted before it finished.";
+const NOT_RUN = "Not run: the work was interrupted before this call.";
+
 async function runOne(call: ToolCall, tools: Map<string, Tool>, ctx: ToolContext): Promise<ToolResult> {
   const base = { id: call.id, name: call.name };
   const tool = tools.get(call.name);
   if (!tool) return { ...base, output: `Unknown tool "${call.name}". Available: ${[...tools.keys()].join(", ")}.`, isError: true };
-  const invalid = validateInput(tool.spec.schema, call.input);
+  if (ctx.signal?.aborted) return { ...base, output: NOT_RUN, isError: true };
+  const input = tidyInput(tool.spec.schema, call.input);
+  const invalid = validateInput(tool.spec.schema, input);
   if (invalid) return { ...base, output: invalid, isError: true };
   try {
-    const ran = await tool.run(call.input, ctx);
+    const ran = await tool.run(input, ctx);
     const out = typeof ran === "string" ? { text: ran } : ran;
     const images = out.images?.length ? out.images : undefined;
     // A model that cannot see is told so, instead of being sent a picture its provider would reject.
@@ -65,13 +84,14 @@ async function runOne(call: ToolCall, tools: Map<string, Tool>, ctx: ToolContext
     const output = capOutput(out.text + blind, ctx.profile.toolOutputCap, ctx.spillDir, call.name) || "(no output)";
     return { ...base, output, isError: false, ...(images ? (blind ? { shown: images } : { images }) : {}) };
   } catch (err) {
-    if (ctx.signal?.aborted) throw err;
+    // What a stopped command had printed is often why it was stopped, so the model gets to see it.
+    if (ctx.signal?.aborted) return { ...base, output: err instanceof Interrupted && err.output.trim() ? `${err.output.trimEnd()}\n\n[${CUT_SHORT}]` : CUT_SHORT, isError: true };
     const message = err instanceof ToolError ? err.message : `Tool crashed: ${err instanceof Error ? err.message : String(err)}`;
     return { ...base, output: capOutput(message, ctx.profile.toolOutputCap, ctx.spillDir, call.name), isError: true };
   }
 }
 
-/** Runs calls in order. Each unbroken run of read-only calls goes in parallel; anything that changes state runs alone. */
+/** Runs calls in order, and gives every one a result, also when the work is stopped in between. Each unbroken run of read-only calls goes in parallel; anything that changes state runs alone. */
 export async function executeCalls(calls: ToolCall[], toolList: Tool[], ctx: ToolContext): Promise<ToolResult[]> {
   const tools = new Map(toolList.map((t) => [t.spec.name, t]));
   const results: ToolResult[] = [];

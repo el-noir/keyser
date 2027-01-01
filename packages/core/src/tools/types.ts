@@ -11,6 +11,8 @@ export interface ToolContext {
   sandbox?: Sandbox;
   /** Called with a file's path just before the write or edit tool changes it. */
   checkpoint?: (path: string) => void;
+  /** What each file held when the model last read or wrote it, by path. Kept for the whole conversation. */
+  seen?: Map<string, string>;
   signal?: AbortSignal;
 }
 
@@ -30,3 +32,10 @@ export interface ToolOutput {
 }
 
 export class ToolError extends Error {}
+
+/** The work was stopped in the middle. Carries what there is to show for it. */
+export class Interrupted extends Error {
+  constructor(readonly output: string) {
+    super("interrupted");
+  }
+}

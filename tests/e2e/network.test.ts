@@ -82,7 +82,7 @@ for (const wire of WIRES) {
     const long = await run(wire, (nth) => (nth === 2 ? { status: 429, headers: { "retry-after": "86400" } } : undefined));
     expect(long.code).not.toBe(0);
     expect(long.stderr).toContain("The provider asks to wait 24 hours");
-    expect(d.model.requests.length).toBe(2);
+    expect(d.model.requests.length).toBe(4);
   }, 30_000);
 
   test(`an empty answer (${wire}) is not taken for the end of the work`, async () => {
@@ -91,8 +91,8 @@ for (const wire of WIRES) {
     d.close();
     const always = await run(wire, () => "empty");
     expect(always.code).not.toBe(0);
-    expect(always.stderr).toContain("The model sent an empty answer twice");
-    expect(d.model.requests.length).toBe(2);
+    expect(always.stderr).toContain("The model sent an empty answer 4 times in a row");
+    expect(d.model.requests.length).toBe(4);
   }, 30_000);
 
   test(`what waiting cannot fix (${wire}) ends at once and says what it was`, async () => {

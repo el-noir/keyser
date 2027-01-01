@@ -1,7 +1,9 @@
 // read, write and edit.
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { canWrite } from "../sandbox/sandbox.ts";
+import { looseMatch } from "./match.ts";
+import { decode, encode, MARK, put, type Letters } from "./text.ts";
 import { ToolError, type Tool, type ToolContext, type ToolOutput } from "./types.ts";
 
 const MAX_READ_LINES = 2000;
@@ -15,7 +17,10 @@ function guardWrite(ctx: ToolContext, path: string, shown: string): void {
   }
 }
 
-async function loadText(path: string, shown: string): Promise<string> {
+/** Remembers what a file held when the model last saw it or wrote it. */
+const saw = (ctx: ToolContext, path: string, data: Buffer) => void ctx.seen?.set(path, String(Bun.hash(data)));
+
+async function loadText(path: string, shown: string, ctx: ToolContext): Promise<{ text: string; letters: Letters }> {
   let info;
   try {
     info = await stat(path);
@@ -25,8 +30,10 @@ async function loadText(path: string, shown: string): Promise<string> {
   if (info.isDirectory()) throw new ToolError(`${shown} is a directory. Use search with mode "files" to list it.`);
   if (info.size > MAX_FILE_BYTES) throw new ToolError(`${shown} is ${info.size} bytes, too large to load. Use search, or bash with head/tail/sed.`);
   const buf = await readFile(path);
-  if (buf.subarray(0, 8192).includes(0)) throw new ToolError(`${shown} is a binary file.`);
-  return buf.toString("utf8");
+  const file = decode(buf);
+  if (!file) throw new ToolError(`${shown} is a binary file.`);
+  saw(ctx, path, buf);
+  return file;
 }
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -71,10 +78,10 @@ export const readTool: Tool = {
     const shown = String(input.path);
     const image = await loadImage(abs(ctx.cwd, shown), shown);
     if (image) return image;
-    const text = await loadText(abs(ctx.cwd, shown), shown);
+    const { text, letters } = await loadText(abs(ctx.cwd, shown), shown, ctx);
     if (text === "") return "(empty file)";
-    // Windows line endings are hidden from the model; edit puts them back.
-    const lines = text.split(/\r?\n/);
+    // Windows line endings and the mark some files start with are hidden from the model; edit keeps them.
+    const lines = text.replace(MARK, "").split(/\r?\n/);
     if (lines[lines.length - 1] === "") lines.pop();
     const offset = Math.max(1, Number(input.offset ?? 1));
     const limit = Math.min(MAX_READ_LINES, Math.max(1, Number(input.limit ?? MAX_READ_LINES)));
@@ -82,7 +89,8 @@ export const readTool: Tool = {
     const slice = lines.slice(offset - 1, offset - 1 + limit);
     const end = offset - 1 + slice.length;
     const more = end < lines.length ? `\n[lines ${offset}-${end} of ${lines.length}. Read more with offset=${end + 1}.]` : "";
-    return slice.join("\n") + more;
+    const old = letters === "bytes" && /[\x80-\xff]/.test(slice.join("")) ? "\n[This file is not UTF-8, so letters outside plain English may look wrong here. edit leaves them as they are.]" : "";
+    return slice.join("\n") + more + old;
   },
 };
 
@@ -102,15 +110,26 @@ export const writeTool: Tool = {
     },
   },
   async run(input, ctx) {
-    const path = abs(ctx.cwd, String(input.path));
+    const shown = String(input.path);
+    const path = abs(ctx.cwd, shown);
     let content = String(input.content);
-    guardWrite(ctx, path, String(input.path));
-    // Replacing a file that has Windows line endings keeps them, so the diff shows only what changed.
-    const before = content.includes("\r") ? "" : await readFile(path, "utf8").catch(() => "");
-    if (before.includes("\r\n")) content = content.replaceAll("\n", "\r\n");
+    guardWrite(ctx, path, shown);
+    const before = await readFile(path).catch(() => undefined);
+    // What the user or a command changed since the model last looked would be lost without a word. Said once: the model may mean it.
+    const seen = ctx.seen?.get(path);
+    if (before && seen && seen !== String(Bun.hash(before))) {
+      ctx.seen?.delete(path);
+      throw new ToolError(`${shown} has changed since you last read it, by the user or by a command, so it was not replaced. Read it again and keep those changes, or use edit.`);
+    }
+    // Replacing a file keeps its line endings and its kind of letters, so the diff shows only what changed.
+    const was = before && decode(before);
+    if (was?.text.includes("\r\n") && !content.includes("\r")) content = content.replaceAll("\n", "\r\n");
+    if (was?.text.startsWith(MARK) && !content.startsWith(MARK)) content = MARK + content;
+    const data = encode(content, was?.letters ?? "utf8") ?? Buffer.from(content);
     ctx.checkpoint?.(path);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, content);
+    await put(path, shown, data);
+    saw(ctx, path, data);
     return `Wrote ${input.path} (${content.split("\n").length} lines).`;
   },
 };
@@ -152,22 +171,27 @@ export const editTool: Tool = {
     if (old === "") throw new ToolError("`old` is empty. Use write to create a file.");
     if (old === next) throw new ToolError("`old` and `new` are the same; nothing to change.");
     guardWrite(ctx, path, shown);
-    const text = await loadText(path, shown);
+    const { text, letters } = await loadText(path, shown, ctx);
     // A file with Windows line endings keeps them: read shows it without \r, so the model's text has none.
     if (text.includes("\r\n") && !old.includes("\r")) {
       old = old.replaceAll("\n", "\r\n");
       next = next.replace(/\r?\n/g, "\r\n");
     }
     const count = text.split(old).length - 1;
-    if (count === 0) throw new ToolError(`\`old\` was not found in ${shown}.${nearMissHint(text, old)}`);
     if (count > 1 && input.all !== true) {
       throw new ToolError(`\`old\` matches ${count} places in ${shown}. Add surrounding lines to make it unique, or set all=true.`);
     }
+    const near = count === 0 ? looseMatch(text, old, next) : undefined;
+    if (count === 0 && !near) throw new ToolError(`\`old\` was not found in ${shown}.${nearMissHint(text, old)}`);
     // Function form so `$` sequences in the replacement are taken literally.
-    const updated = input.all === true ? text.split(old).join(next) : text.replace(old, () => next);
+    const updated = near ? text.slice(0, near.start) + near.next + text.slice(near.end) : input.all === true ? text.split(old).join(next) : text.replace(old, () => next);
+    if (updated === text) throw new ToolError(`${shown} already reads like that; nothing to change.`);
+    const data = encode(updated, letters);
+    if (!data) throw new ToolError(`${shown} is not UTF-8 and cannot hold some of the letters in \`new\`. Use plain letters, or convert the file first with a command.`);
     ctx.checkpoint?.(path);
-    await writeFile(path, updated);
-    const line = text.slice(0, text.indexOf(old)).split("\n").length;
-    return `Edited ${shown}: ${count} replacement${count > 1 ? "s" : ""}, first at line ${line}.`;
+    await put(path, shown, data);
+    saw(ctx, path, data);
+    const line = text.slice(0, near ? near.start : text.indexOf(old)).split("\n").length;
+    return `Edited ${shown}: ${Math.max(1, count)} replacement${count > 1 ? "s" : ""}, first at line ${line}.${near ? " Only the spacing of `old` differed from the file, so the file's own spacing was kept." : ""}`;
   },
 };

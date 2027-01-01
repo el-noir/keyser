@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { shellTool } from "../../src/tools/bash.ts";
 import { detectShell, shellArgv } from "../../src/sandbox/shell.ts";
-import { ALL_TOOLS, executeCalls, toolsFor, validateInput, type Tool, type ToolContext } from "../../src/tools/index.ts";
-import { capOutput } from "../../src/tools/output.ts";
+import { ALL_TOOLS, executeCalls, tidyInput, toolsFor, validateInput, type Tool, type ToolContext } from "../../src/tools/index.ts";
+import { capOutput, Output } from "../../src/tools/output.ts";
 import { scan } from "../../src/tools/search.ts";
 import { profile, tmp } from "../helpers.ts";
 
@@ -69,11 +70,124 @@ describe("write and edit", () => {
   test("a failed match says what probably went wrong", async () => {
     const { cwd, call } = setup();
     writeFileSync(join(cwd, "f.txt"), "function go() {\n\treturn compute(1);\n}\n");
-    const ws = await call("edit", { path: "f.txt", old: "function go() {\n    return compute(1);", new: "z" });
+    const ws = await call("edit", { path: "f.txt", old: "function go() { return\ncompute(1);", new: "z" });
     expect(ws.output).toContain("different whitespace");
     const near = await call("edit", { path: "f.txt", old: "return compute(1);\n  // gone", new: "z" });
     expect(near.output).toContain("appears at line 2");
     expect((await call("edit", { path: "f.txt", old: "", new: "z" })).output).toContain("Use write");
+  });
+});
+
+describe("edit, when only the spacing of `old` is wrong", () => {
+  const edit = async (before: string, old: string, next: string) => {
+    const { cwd, call } = setup();
+    writeFileSync(join(cwd, "f"), before);
+    const r = await call("edit", { path: "f", old, new: next });
+    return { ...r, text: readFileSync(join(cwd, "f"), "utf8") };
+  };
+
+  test("spaces for tabs: the change goes in with tabs, also on lines further in than any that was there", async () => {
+    const r = await edit("func go() {\n\tif a {\n\t\tb()\n\t}\n}\n", "    if a {\n        b()\n    }", "    if a {\n        for {\n            b()\n        }\n    }");
+    expect(r.isError).toBe(false);
+    expect(r.output).toContain("the file's own spacing was kept");
+    expect(r.text).toBe("func go() {\n\tif a {\n\t\tfor {\n\t\t\tb()\n\t\t}\n\t}\n}\n");
+  });
+
+  test("a block copied too far to the left is put back where it belongs", async () => {
+    const r = await edit("class A:\n    def go(self):\n        return 1\n", "def go(self):\n    return 1\n", "def go(self):\n    # two\n    return 2\n\ndef stop(self):\n    pass\n");
+    expect(r.text).toBe("class A:\n    def go(self):\n        # two\n        return 2\n\n    def stop(self):\n        pass\n");
+  });
+
+  test("a space left over at the end of a line, in a file with Windows line endings", async () => {
+    expect((await edit("a = 1  \r\nb = 2\r\nc = 3\r\n", "a = 1\nb = 2", "a = 1\nb = 5")).text).toBe("a = 1\r\nb = 5\r\nc = 3\r\n");
+  });
+
+  test("taking lines out takes their line breaks along", async () => {
+    expect((await edit("x {\n\tone()\n\ttwo()\n}\n", "  one()\n", "")).text).toBe("x {\n\ttwo()\n}\n");
+  });
+
+  test("it is refused where it could mean two places, where the structure is another one, and where the words differ", async () => {
+    for (const [text, old] of [
+      ["\tgo();\n\tstop();\n  go();\n  stop();\n", "    go();\n    stop();"],
+      ["if a:\n    b()\nc()\n", "if a:\n    b()\n    c()"],
+      ["\tgo(1);\n", "  go(2);"],
+    ] as const) {
+      const r = await edit(text, old, "z");
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe(text);
+    }
+  });
+});
+
+describe("files that are not plain UTF-8", () => {
+  test("a file in an older way of writing letters keeps every byte that was not changed", async () => {
+    const { cwd, call } = setup();
+    writeFileSync(join(cwd, "old.txt"), Buffer.from("caf\u00e9 = 1\nna\u00efve = 2\n", "latin1"));
+    expect((await call("read", { path: "old.txt" })).output).toBe("caf\u00e9 = 1\nna\u00efve = 2\n[This file is not UTF-8, so letters outside plain English may look wrong here. edit leaves them as they are.]");
+    expect((await call("edit", { path: "old.txt", old: "= 1", new: "= 7" })).isError).toBe(false);
+    expect(readFileSync(join(cwd, "old.txt"))).toEqual(Buffer.from("caf\u00e9 = 7\nna\u00efve = 2\n", "latin1"));
+    const no = await call("edit", { path: "old.txt", old: "= 7", new: "= \u4f60" });
+    expect(no.output).toContain("cannot hold some of the letters");
+    expect((await call("write", { path: "old.txt", content: "caf\u00e9\n" })).isError).toBe(false);
+    expect(readFileSync(join(cwd, "old.txt"))).toEqual(Buffer.from("caf\u00e9\n", "latin1"));
+  });
+
+  test("the two-byte files of Windows PowerShell can be read and changed, and stay what they are", async () => {
+    const { cwd, call } = setup();
+    writeFileSync(join(cwd, "ps.txt"), Buffer.from("\uFEFFone\r\ntwo\r\n", "utf16le"));
+    expect((await call("read", { path: "ps.txt" })).output).toBe("one\ntwo");
+    await call("edit", { path: "ps.txt", old: "two", new: "zw\u00f6lf" });
+    expect(readFileSync(join(cwd, "ps.txt"), "utf16le")).toBe("\uFEFFone\r\nzw\u00f6lf\r\n");
+  });
+
+  test("the mark some files start with is hidden from the model and kept in the file", async () => {
+    const { cwd, call } = setup();
+    writeFileSync(join(cwd, "a.cs"), "\uFEFFusing A;\n");
+    expect((await call("read", { path: "a.cs" })).output).toBe("using A;");
+    await call("write", { path: "a.cs", content: "using B;\n" });
+    expect(readFileSync(join(cwd, "a.cs"), "utf8")).toBe("\uFEFFusing B;\n");
+  });
+});
+
+describe("what is in a file is not lost", () => {
+  test("write does not replace what someone else changed since the model read it, until it has looked again", async () => {
+    const { cwd, ctx } = setup();
+    const seen = new Map<string, string>();
+    const call = async (name: string, input: Record<string, unknown>) => (await executeCalls([{ id: "1", name, input }], toolsFor(ctx.profile), { ...ctx, seen }))[0]!;
+    writeFileSync(join(cwd, "f.txt"), "mine\n");
+    await call("read", { path: "f.txt" });
+    writeFileSync(join(cwd, "f.txt"), "yours\n");
+    const r = await call("write", { path: "f.txt", content: "new\n" });
+    expect(r.isError).toBe(true);
+    expect(r.output).toContain("has changed since you last read it");
+    expect(readFileSync(join(cwd, "f.txt"), "utf8")).toBe("yours\n");
+    await call("read", { path: "f.txt" });
+    expect((await call("write", { path: "f.txt", content: "both\n" })).isError).toBe(false);
+    // Its own writes and edits are not someone else's.
+    expect((await call("edit", { path: "f.txt", old: "both", new: "all" })).isError).toBe(false);
+    expect((await call("write", { path: "f.txt", content: "again\n" })).isError).toBe(false);
+  });
+
+  test("a full disk leaves a file as it was, and no empty one behind", async () => {
+    const { cwd, call } = setup();
+    writeFileSync(join(cwd, "f.txt"), "all of it\n");
+    const some = await open(join(cwd, "f.txt"));
+    const handle = Object.getPrototypeOf(some) as { write: (bytes: Buffer, at: number, length: number, to: number) => Promise<{ bytesWritten: number }> };
+    await some.close();
+    const real = handle.write;
+    let room = 1;
+    const full = spyOn(handle, "write").mockImplementation(async function (this: unknown, bytes, at, length, to) {
+      if (room-- > 0) return real.call(this, bytes, at, Math.min(3, length), to);
+      room = 9;
+      throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    });
+    try {
+      const r = await call("edit", { path: "f.txt", old: "all", new: "nothing" });
+      expect(r).toMatchObject({ isError: true, output: "The disk is full, so f.txt was left as it was. Free some space, or tell the user." });
+    } finally {
+      full.mockRestore();
+    }
+    expect(readFileSync(join(cwd, "f.txt"), "utf8")).toBe("all of it\n");
   });
 });
 
@@ -187,12 +301,58 @@ describe("bash", () => {
     expect(readFileSync(path, "utf8").split("\n").filter(Boolean)).toHaveLength(20000);
   });
 
-  test("stops when the run is aborted", async () => {
-    const { ctx } = setup();
+  test("when the run is stopped, what the command had printed is kept, and what was not begun says so", async () => {
+    const { cwd, ctx } = setup();
     const abort = new AbortController();
-    setTimeout(() => abort.abort(new Error("stop")), 200);
-    const p = executeCalls([{ id: "1", name: "bash", input: { command: "sleep 30" } }], toolsFor(ctx.profile), { ...ctx, signal: abort.signal });
-    await expect(p).rejects.toThrow("stop");
+    const calls = [
+      { id: "1", name: "bash", input: { command: "echo first" } },
+      { id: "2", name: "bash", input: { command: "echo so far; touch begun; sleep 30" } },
+      { id: "3", name: "bash", input: { command: "touch never" } },
+    ];
+    const p = executeCalls(calls, toolsFor(ctx.profile), { ...ctx, signal: abort.signal });
+    while (!existsSync(join(cwd, "begun"))) await Bun.sleep(10);
+    await Bun.sleep(50);
+    abort.abort();
+    expect((await p).map((r) => r.output)).toEqual(["first", "so far\n\n[Interrupted before it finished.]", "Not run: the work was interrupted before this call."]);
+    expect(existsSync(join(cwd, "never"))).toBe(false);
+  });
+
+  test("a letter that arrives in two pieces stays whole", async () => {
+    const { call } = setup();
+    expect((await call("bash", { command: "printf '\\xe2\\x82'; sleep 0.3; printf '\\xac 5'" })).output).toBe("\u20ac 5");
+  });
+
+  test("says so when the folder it works in is gone", async () => {
+    const { ctx } = setup();
+    const r = (await executeCalls([{ id: "1", name: "bash", input: { command: "ls" } }], toolsFor(ctx.profile), { ...ctx, cwd: join(ctx.cwd, "gone") }))[0]!;
+    expect(r.output).toContain("no longer exists");
+  });
+});
+
+describe("what a command prints", () => {
+  const print = (out: Output, pieces: string[]) => {
+    const take = out.from();
+    for (const p of pieces) take(Buffer.from(p));
+    return out.end();
+  };
+
+  test("the file stops growing at its limit, and the result says how much of it is there", () => {
+    const dir = tmp();
+    const piece = "0123456789abcde\n".repeat(64 * 1024);
+    const shown = print(new Output(2000, dir), [...Array(130).fill(piece), "the end\n"]);
+    const path = /The first 100 MB: (\S+)/.exec(shown)![1]!;
+    expect(statSync(path).size).toBe(100 * 1024 * 1024);
+    expect(shown.length).toBeLessThan(2400);
+    expect(shown.endsWith("the end\n")).toBe(true);
+    rmSync(dir, { recursive: true });
+  });
+
+  test("without a place for the file the start and the end are still there", () => {
+    const nowhere = join(tmp(), "file");
+    writeFileSync(nowhere, "");
+    const shown = print(new Output(20, nowhere), ["start-----", "middle".repeat(10), "-------end"]);
+    expect(shown).toBe("start-----\n\n[... 60 characters omitted. ...]\n-------end");
+    expect(capOutput("start".repeat(20), 20, nowhere, "x")).toContain("80 characters omitted. ...]");
   });
 });
 
@@ -203,7 +363,14 @@ describe("registry", () => {
     expect(validateInput(schema, {})).toContain('Missing required argument "path"');
     expect(validateInput(schema, { path: "a", offset: "3" })).toContain("must be an integer");
     expect(validateInput(schema, { path: "a", lines: 3 })).toContain('Unknown argument "lines"');
-    expect(validateInput(schema, { __invalid_json: "{" })).toContain("not valid JSON");
+    expect(validateInput(schema, { __invalid_json: "{" })).toContain("not valid JSON. Send the call again with a valid JSON object. You sent: {");
+  });
+
+  test("a number, a yes or no and a text in the wrong kind of quotes are taken as what they plainly are", () => {
+    const schema = ALL_TOOLS.read!.spec.schema;
+    expect(tidyInput(schema, { path: 5, offset: "3", limit: " 20 " })).toEqual({ path: "5", offset: 3, limit: 20 });
+    expect(tidyInput(ALL_TOOLS.edit!.spec.schema, { all: "True", old: "3" })).toEqual({ all: true, old: "3" });
+    expect(tidyInput(schema, { offset: "three", limit: "1.5", other: "1" })).toEqual({ offset: "three", limit: "1.5", other: "1" });
   });
 
   test("unknown tools and crashes become error results", async () => {
