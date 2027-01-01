@@ -203,10 +203,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     });
 
   /** Takes something that was shown off the screen again. */
-  const remove = (c: Component) => {
-    tui.removeChild(c);
-    transcript = transcript.filter((t) => t !== c);
-  };
+  const remove = (c: Component) => transcript.removeChild(c);
   // What the agent shows and asks goes through these.
   session.ui.onRetry = (retry) => {
     if (block && retry.takeBack) {
