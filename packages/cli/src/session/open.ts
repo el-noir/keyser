@@ -8,6 +8,7 @@ import { CLAUDE_CODE_EFFORTS, ClaudeCodeAgent, isClaudeCode } from "../providers
 import { loadAllowed } from "../config/allowed.ts";
 import { tokenFor } from "../providers/auth.ts";
 import { effortLevels, loadBuiltinProfiles, parseProfile } from "@agent-harness/core/model/profile.ts";
+import { projectOverview } from "@agent-harness/core/loop/overview.ts";
 import { buildSystemPrompt, projectInstructions } from "@agent-harness/core/loop/prompt.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { homeDir, loadProviders, resolveCredentials, resolveModel } from "@agent-harness/core/providers/registry.ts";
@@ -736,7 +737,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     withInstructions: (task) => {
       // Claude Code reads the project's instruction files itself.
       if (session.ownRules) return task;
-      const front = [projectInstructions(cwd, homeDir()), memory ? memoryBlock(memory) : ""].filter(Boolean).join("\n\n");
+      const front = [projectInstructions(cwd, homeDir()), projectOverview(cwd), memory ? memoryBlock(memory) : ""].filter(Boolean).join("\n\n");
       const sent = front ? `${front}\n\n${task}` : task;
       typed.set(sent, task);
       return sent;
