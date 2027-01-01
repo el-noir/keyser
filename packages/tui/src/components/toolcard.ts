@@ -151,12 +151,17 @@ export class ToolCard implements Component {
   private declined = false;
   private started = Date.now();
   private took = 0;
+  /** What an edit or write changes, worked out once: a file can be long. */
+  private readonly diff: ReturnType<typeof diffLines>;
   /** A finished card does not change, and a long session holds thousands. Each is drawn once per width and style. */
   private drawn: { width: number; style: DiffStyle; rows: string[] } | undefined;
 
-  constructor(readonly name: string, readonly input: Record<string, unknown>) {}
+  constructor(readonly name: string, readonly input: Record<string, unknown>) {
+    this.diff = diffLines(name, input);
+  }
 
   finish(result: ToolResult): void {
+    this.drawn = undefined;
     this.result = result;
     this.took = Date.now() - this.started;
     this.declined = result.isError && result.output.startsWith("The user declined");
@@ -177,11 +182,10 @@ export class ToolCard implements Component {
 
   /** The few words at the right end of the first row: how big the change was, or how long it took. */
   private note(): string {
-    const diff = diffLines(this.name, this.input);
-    const added = diff.filter((d) => d.sign === "+").length;
-    const removed = diff.length - added;
+    const added = this.diff.filter((d) => d.sign === "+").length;
+    const removed = this.diff.length - added;
     if (this.name === "todo") return "";
-    if (diff.length) return [added ? green(`+${added}`) : "", removed ? red(`-${removed}`) : ""].filter(Boolean).join(" ");
+    if (this.diff.length) return [added ? green(`+${added}`) : "", removed ? red(`-${removed}`) : ""].filter(Boolean).join(" ");
     if (!this.result || this.result.isError) return "";
     if (this.name === "bash") return dim(seconds(this.took));
     const lines = this.result.output.trim() ? this.result.output.trim().split("\n").length : 0;
@@ -189,20 +193,24 @@ export class ToolCard implements Component {
   }
 
   render(width: number): string[] {
-    if (this.drawn?.width === width && this.drawn.style === diffStyle) return this.drawn.rows;
-    const rows = this.draw(width);
-    if (this.result) this.drawn = { width, style: diffStyle, rows };
-    return rows;
+    if (this.drawn?.width !== width || this.drawn.style !== diffStyle) this.drawn = { width, style: diffStyle, rows: [this.head(width), ...this.body(width)] };
+    // Of a call that is still going on, only the mark at the front moves.
+    else if (!this.result) this.drawn.rows = [this.head(width), ...this.drawn.rows.slice(1)];
+    return this.drawn.rows;
   }
 
-  private draw(width: number): string[] {
+  private head(width: number): string {
     const room = Math.max(20, width - 2);
-    const body = room - 5;
     const mark = !this.result ? cyan(pulse()) : this.declined ? dim("⊘") : this.result.isError ? red("●") : green("●");
     const [verb, what] = callParts(this.name, this.input);
     const note = this.declined ? dim("declined") : this.note();
-    const head = `${mark} ${bold(verb.padEnd(6))} ${truncateToWidth(what, Math.max(8, room - 12 - note.replace(/\x1b\[[0-9;]*m/g, "").length))}`;
-    const rows = [` ${spread(head, note, room)}`];
+    const left = `${mark} ${bold(verb.padEnd(6))} ${truncateToWidth(what, Math.max(8, room - 12 - note.replace(/\x1b\[[0-9;]*m/g, "").length))}`;
+    return ` ${spread(left, note, room)}`;
+  }
+
+  private body(width: number): string[] {
+    const body = Math.max(20, width - 2) - 5;
+    const rows: string[] = [];
     const gutter = (row: string) => rows.push(`   ${dim("│")} ${row}`);
     const fit = (text: string) => truncateToWidth(text.replace(/\t/g, "  "), body);
     if (this.declined) return rows;
@@ -210,9 +218,9 @@ export class ToolCard implements Component {
       for (const row of clip(todoRows(this.input.items).map((s) => (s.mark === "x" ? dim(fit(`✓ ${s.text}`)) : s.mark === "~" ? bold(fit(`▸ ${s.text}`)) : fit(`○ ${s.text}`))), 20, (n) => dim(`… ${n} more steps`))) gutter(row);
     }
     // Side by side only helps when both sides can be read whole; a long line is better off with the full width.
-    const widest = diffLines(this.name, this.input).reduce((n, d) => Math.max(n, visibleWidth(d.text.replace(/\t/g, "  "))), 0);
-    const split = diffStyle === "split" || (diffStyle === "auto" && room >= SPLIT_FROM && widest <= Math.floor((body - 3) / 2) - 2);
-    const diff = this.name === "edit" ? editRows(this.input, body, split) : diffLines(this.name, this.input).map((d) => green(fit(`${d.sign} ${d.text}`)));
+    const widest = this.diff.reduce((n, d) => Math.max(n, visibleWidth(d.text.replace(/\t/g, "  "))), 0);
+    const split = diffStyle === "split" || (diffStyle === "auto" && width - 2 >= SPLIT_FROM && widest <= Math.floor((body - 3) / 2) - 2);
+    const diff = this.name === "edit" ? editRows(this.input, body, split) : this.diff.map((d) => green(fit(`${d.sign} ${d.text}`)));
     for (const row of clip(diff, MAX_LINES, (n) => dim(`… ${n} more lines`))) gutter(row);
     if (this.result?.isError) {
       for (const row of clip(clean(this.result.output).trim().split("\n"), MAX_LINES, (n) => `… ${n} more lines`)) gutter(red(fit(row)));

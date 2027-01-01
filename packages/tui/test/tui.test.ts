@@ -884,6 +884,11 @@ test("what is finished is drawn once, however long the conversation, and again i
   // The very same rows, which is how the screen knows that nothing above the typing box moved.
   expect(card.render(120)).toBe(card.render(120));
   expect(card.render(40)).not.toBe(card.render(120));
+  // A call that is still going on moves only its mark, and shows its end when that comes.
+  const going = new ToolCard("write", { path: "b.ts", content: "one\ntwo" });
+  expect(plain(going.render(60)).slice(1)).toEqual(plain(going.render(60)).slice(1));
+  going.finish({ id: "2", name: "write", output: "No room.", isError: true });
+  expect(plain(going.render(60)).at(-1)).toBe("   │ No room.");
 
   const t = fakeTerminal();
   const styles = ["inline", "split"].map((value) => ({ value, description: "" }));
@@ -892,8 +897,8 @@ test("what is finished is drawn once, however long the conversation, and again i
   let draws = 0;
   agent.run = async () => {
     for (let i = 0; i < 300; i++) {
-      // Each time a card looks up what it holds, it is being drawn.
-      host.session.ui.onToolCall("write", { path: `f${i}.txt`, get content() { draws++; return "x"; } });
+      // Each time a card looks up its file, it is being drawn.
+      host.session.ui.onToolCall("write", { get path() { draws++; return `f${i}.txt`; }, content: "x" });
       host.session.ui.onToolResult({ id: String(i), name: "write", output: "ok", isError: false });
       if (i % 30 === 0) await new Promise((r) => setTimeout(r, 20));
     }
