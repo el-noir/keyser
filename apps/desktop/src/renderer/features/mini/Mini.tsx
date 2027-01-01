@@ -158,6 +158,7 @@ export function Mini() {
       <footer>
         <span className="cut">{state.project}{state.title ? ` · ${state.title}` : ""}</span>
         <span className="space" />
+        {!!state.others && <span className="others">+{state.others} more at work</span>}
         {state.steps > 0 && <span>{state.steps === 1 ? "1 step" : `${state.steps} steps`}</span>}
       </footer>
       <i className="sweep ambient" aria-hidden />

@@ -121,9 +121,11 @@ test("finished work can be played again step by step, and the time strip points 
   // Pointing at a step's piece of the strip lights that step in the list.
   await chat.locator(".tape .strip i.k-edit").hover();
   await expect(chat.locator(".step-item.pointed")).toContainText("Edit");
-  await chat.getByRole("button", { name: "Replay" }).click();
   const again = chat.getByRole("region", { name: "What Keyser did, played again" });
-  await expect(again).toContainText("Reading");
+  // The first step is on show for little more than a second, so it is looked for from before the click.
+  const first = expect(again).toContainText("Reading");
+  await chat.getByRole("button", { name: "Replay" }).click();
+  await first;
   await expect(again.locator(".code-line.plus")).toContainText("price * 1.2");
   // It ends by itself after the last step, and nothing was run a second time.
   await expect(again).toHaveCount(0);
@@ -154,4 +156,24 @@ test("the small window can be shown and closed at any time from the search box",
   await expect(view).toContainText("Done");
   await pick("Close the small window");
   await expect.poll(() => app.windows().filter((w) => !w.isClosed()).length).toBe(1);
+});
+
+test("the small window says how many other chats are at work", async ({ desk }) => {
+  desk.file("readme.md", "# shop\n");
+  for (const name of ["alpha", "beta", "gamma"]) desk.model.when(`make ${name}`, { wait: 6000, say: `Made ${name}.` });
+  const { app, page } = await desk.start(process.env.KEYSER_SHOTS ? { args: ["--force-device-scale-factor=2"] } : undefined);
+  await say(page, "make alpha");
+  for (const name of ["beta", "gamma"]) {
+    await page.getByRole("button", { name: "New chat", exact: true }).click();
+    await expect(page.getByText("What are we doing in shop?")).toBeVisible();
+    await say(page, `make ${name}`);
+  }
+  await page.getByRole("main", { name: "Chat" }).getByRole("button", { name: "Small window" }).click();
+  const small = await smallWindow(app);
+  const view = small.getByRole("main", { name: "What Keyser is doing now" });
+  // The chat in front is the one shown, and the other two are counted.
+  await expect(view).toContainText("make gamma");
+  await expect(view).toContainText("+2 more at work");
+  if (process.env.KEYSER_SHOTS) { await small.waitForTimeout(900); await small.screenshot({ path: `${process.env.KEYSER_SHOTS}/others.png` }); }
+  await expect(view).not.toContainText("more at work", { timeout: 15000 });
 });

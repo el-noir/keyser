@@ -54,3 +54,4 @@
 .mini .say button:disabled { opacity: 0.35; }
 .mini .say button:not(:disabled):active { transform: scale(0.94); }
 .mini .say p { flex-basis: 100%; }
+.mini footer .others { color: var(--accent); font-weight: 550; }

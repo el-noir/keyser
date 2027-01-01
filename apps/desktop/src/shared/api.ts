@@ -40,6 +40,8 @@ export interface MiniState {
   /** Opened by hand, so it stays whether or not the main window is in front. */
   /** The chat in front in the main window: where words typed in the small window go when nothing is running. */
   front?: { chat: string; title: string };
+  /** How many other chats of the window are working or asking. */
+  others?: number;
   pinned: boolean;
   /** Comes up by itself while the main window is out of sight. */
   away: boolean;
