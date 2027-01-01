@@ -20,7 +20,7 @@ import { chatNow, useChats } from "./state/chats.ts";
 import { usePanes } from "./state/panes.ts";
 import "./features/shell/shell.css";
 
-const seam = <Separator className="columns-seam" style={{ width: 1 }} />;
+const seam = <Separator className="columns-seam" style={{ width: 6 }} />;
 
 export function App() {
   const { boot, project, dock, settings, setup, finder, onboarding, account, accountTrouble, phone } = useApp();

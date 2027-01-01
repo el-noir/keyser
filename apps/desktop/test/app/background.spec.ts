@@ -21,7 +21,7 @@ async function open(desk: Desk) {
   mkdirSync(desk.env.KEYSER_APP_DATA!, { recursive: true });
   if (!existsSync(join(desk.env.KEYSER_APP_DATA!, "app.json"))) writeFileSync(join(desk.env.KEYSER_APP_DATA!, "app.json"), JSON.stringify({ theme: "dark" }));
   const started = await desk.start({ args: ["--force-device-scale-factor=2"] });
-  await started.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1560, 930));
+  await started.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop())[0]!.setSize(1560, 930));
   return started;
 }
 
@@ -52,8 +52,8 @@ async function system(app: ElectronApplication, onClose: number) {
   type Seen = { asked: string[]; notes: { title: string; body: string }[]; tip: string; menu: string[]; tray: number };
   return {
     seen: () => app.evaluate(() => JSON.parse(JSON.stringify((globalThis as unknown as { seen: Seen }).seen)) as Seen),
-    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close()),
-    visible: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible())),
+    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop())[0]!.close()),
+    visible: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop()).map((w) => w.isVisible())),
     clickNote: (n: number) => app.evaluate((_, at) => (globalThis as unknown as { seen: { notes: { click: () => void }[] } }).seen.notes[at]!.click(), n),
     /** What starting Keyser a second time does. */
     startAgain: () => app.evaluate(({ app: a }) => void a.emit("second-instance", {}, [process.argv[0]!], process.cwd())),
@@ -108,7 +108,9 @@ test("the agent carries on with the window closed, says when it is done, and eve
 test("a question asked while the window is closed waits, and a click on its notification leads to it", async ({ desk }) => {
   desk.file("readme.md", "# shop\n");
   desk.settings({ model: "lab/small", gate: "off", sandbox: "off", approvals: "ask" });
-  desk.model.when("first job", { tool: { name: "bash", input: { command: "echo hi > made.txt" } }, wait: 1500 }, { say: "Made it." });
+  // The question must come after the window is closed, however slow the machine: one asked while the person looks at
+  // the window is not announced.
+  desk.model.when("first job", { tool: { name: "bash", input: { command: "echo hi > made.txt" } }, wait: 6000 }, { say: "Made it." });
   desk.model.when("second job", { say: "Nothing to do here." });
   const { app, page } = await open(desk);
   const sys = await system(app, 0);
@@ -177,8 +179,15 @@ test("work cut off by a computer that goes off is offered again", async ({ desk 
   // Everything goes at once, as it does when the power is cut: on Windows that means the app's helper programs too,
   // which otherwise live a moment longer and make the next start think Keyser is still open.
   const gone = new Promise((resolve) => first.app.process().once("exit", resolve));
-  if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(first.app.process().pid), "/T", "/F"], { stdio: "ignore" });
-  else first.app.process().kill("SIGKILL");
+  // taskkill reports a failure when one of the helpers has ended by the time it gets to it. The app itself going is what counts,
+  // and that is waited for below.
+  if (process.platform === "win32") {
+    try {
+      execFileSync("taskkill", ["/pid", String(first.app.process().pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {
+      first.app.process().kill();
+    }
+  } else first.app.process().kill("SIGKILL");
   await gone;
 
   desk.model.will({ say: "Picked up where I was and finished." });

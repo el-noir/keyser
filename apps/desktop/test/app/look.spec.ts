@@ -1,0 +1,116 @@
+import { expect, say, test } from "./support/app.ts";
+
+test("the work is shown live, the file being changed is marked and opened, and following can be turned off", async ({ desk }) => {
+  desk.file("src/cart.ts", "export const total = (price: number) => price;\n");
+  desk.file("src/tax.ts", "export const TAX = 0.2;\n");
+  desk.commit();
+  const edit = (path: string, old: string, text: string) => ({ tool: { name: "edit", input: { path, old, new: text } } });
+  desk.model.will({ wait: 1500, ...edit("src/cart.ts", "=> price;", "=> price * 1.2;") }, { wait: 800, say: "Added the tax." });
+  const { page } = await desk.start();
+  const chat = page.getByRole("main", { name: "Chat" });
+  await say(page, "add the tax");
+  const live = chat.getByRole("region", { name: "What Keyser is doing now" });
+  await expect(live).toBeVisible();
+  // The change is written out in the live view, and the file opens beside the chat with the change marked.
+  await expect(live.locator(".code-line.plus")).toContainText("price * 1.2");
+  await expect(page.locator(".monaco-diff-editor .view-lines").last()).toContainText("price * 1.2");
+  await expect(page.getByRole("treeitem", { name: /cart\.ts/ })).toBeVisible();
+  await expect(chat.getByText("Added the tax.")).toBeVisible();
+  // When the work is over the live view goes, and the strip that shows where the time went stays.
+  await expect(live).toHaveCount(0);
+  await expect(chat.getByRole("img", { name: /The model took .+, the steps / })).toBeVisible();
+
+  // With following off, a changed file is not opened.
+  await page.keyboard.press("ControlOrMeta+,");
+  await page.getByRole("switch", { name: "Follow Keyser's work" }).click();
+  await page.keyboard.press("ControlOrMeta+,");
+  desk.model.will(edit("src/tax.ts", "0.2", "0.25"), { say: "Raised it." });
+  await say(page, "raise the tax");
+  await expect(chat.getByText("Raised it.")).toBeVisible();
+  await expect(page.getByRole("tab", { name: /tax\.ts/ })).toHaveCount(0);
+  expect(desk.read("src/tax.ts")).toContain("0.25");
+});
+
+test("an empty chat offers things to start with, and the accent and movement can be chosen", async ({ desk }) => {
+  desk.file("readme.md", "# shop\n");
+  desk.model.will({ say: "It is a shop." });
+  const { page } = await desk.start();
+  await page.getByRole("button", { name: "Show me around this project" }).click();
+  await expect(page.getByText("It is a shop.")).toBeVisible();
+
+  await page.keyboard.press("ControlOrMeta+,");
+  await page.getByRole("radio", { name: "ocean" }).click();
+  await page.getByRole("radiogroup", { name: "Movement" }).getByRole("radio", { name: "Off" }).click();
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-accent", "ocean");
+  await expect(root).toHaveAttribute("data-motion", "off");
+  // The choice is still there when the window is loaded again.
+  await page.reload();
+  await expect(root).toHaveAttribute("data-accent", "ocean");
+  await expect(root).toHaveAttribute("data-motion", "off");
+});
+
+test("a small window shows the work above other apps, by hand or when Keyser's window goes out of sight", async ({ desk }) => {
+  desk.file("src/cart.ts", "export const total = (price: number) => price;\n");
+  desk.commit();
+  const edit = { tool: { name: "edit", input: { path: "src/cart.ts", old: "=> price;", new: "=> price * 1.2;" } } };
+  desk.model.will({ wait: 2500, ...edit }, { wait: 1500, say: "Added the tax." });
+  const { app, page } = await desk.start();
+  const chat = page.getByRole("main", { name: "Chat" });
+  await say(page, "add the tax");
+  const opened = app.waitForEvent("window");
+  await chat.getByRole("button", { name: "Small window" }).click();
+  const small = await opened;
+  const view = small.getByRole("main", { name: "What Keyser is doing now" });
+  await expect(view).toBeVisible();
+  await expect(view).toContainText("shop");
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isAlwaysOnTop()).length)).toBe(1);
+  await expect(chat.getByText("Added the tax.")).toBeVisible();
+  await expect(view).toContainText("Done");
+  // Its own button puts it away, and the main window knows.
+  // The click ends the page it was made on, so its own end is not waited for.
+  await Promise.all([small.waitForEvent("close"), small.getByRole("button", { name: "Close the small window" }).click().catch(() => {})]);
+  await expect.poll(() => app.windows().length).toBe(1);
+
+  // With the main window out of sight the small one comes by itself, shows a question, and leads back to it.
+  desk.settings({ model: "lab/small", gate: "off", sandbox: "off", approvals: "ask" });
+  desk.model.will({ wait: 1200, tool: { name: "bash", input: { command: "echo hi > made.txt" } } }, { say: "Made it." });
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await say(page, "make the file");
+  await expect(page.getByText(/^Working, /)).toBeVisible();
+  const again = app.waitForEvent("window");
+  // A test screen does not say which window is in front, so the person being in the main window is said for it.
+  await app.evaluate(({ BrowserWindow }) => {
+    const main = BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!;
+    main.emit("focus");
+    main.hide();
+  });
+  const second = await again;
+  await expect(second.getByText("Keyser needs your yes")).toBeVisible();
+  await second.getByRole("button", { name: "Answer in Keyser" }).click();
+  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.isAlwaysOnTop())!.isVisible())).toBe(true);
+  await page.getByRole("group", { name: "Run this command?" }).getByRole("button", { name: /Run it/ }).click();
+  await expect(page.getByText("Made it.")).toBeVisible();
+});
+
+test("finished work can be played again step by step, and the time strip points at its steps", async ({ desk }) => {
+  desk.file("src/cart.ts", "export const total = (price: number) => price;\n");
+  desk.commit();
+  desk.model.will({ wait: 300, tool: { name: "read", input: { path: "src/cart.ts" } } }, { wait: 300, tool: { name: "edit", input: { path: "src/cart.ts", old: "=> price;", new: "=> price * 1.2;" } } }, { wait: 300, say: "Added the tax." });
+  const { page } = await desk.start();
+  const chat = page.getByRole("main", { name: "Chat" });
+  await say(page, "add the tax");
+  await expect(chat.getByText("Added the tax.")).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  // Pointing at a step's piece of the strip lights that step in the list.
+  await chat.locator(".tape .strip i.k-edit").hover();
+  await expect(chat.locator(".step-item.pointed")).toContainText("Edit");
+  await chat.getByRole("button", { name: "Replay" }).click();
+  const again = chat.getByRole("region", { name: "What Keyser did, played again" });
+  await expect(again).toContainText("Reading");
+  await expect(again.locator(".code-line.plus")).toContainText("price * 1.2");
+  // It ends by itself after the last step, and nothing was run a second time.
+  await expect(again).toHaveCount(0);
+  await expect(chat.getByRole("button", { name: "Replay" })).toBeVisible();
+  expect(desk.read("src/cart.ts")).toContain("price * 1.2;");
+});

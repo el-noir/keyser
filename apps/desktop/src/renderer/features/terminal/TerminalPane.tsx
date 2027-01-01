@@ -11,12 +11,12 @@ import { onCommand } from "./command.ts";
 import "./terminal.css";
 
 const DARK: ITheme = {
-  background: "#131313", foreground: "#d6d6d4", cursor: "#b3b3b1", cursorAccent: "#131313", selectionBackground: "#5b86b566",
+  background: "#0b0b0d", foreground: "#d9d9de", cursor: "#b5b5bd", cursorAccent: "#0b0b0d", selectionBackground: "#5b86b566",
   black: "#2c2c2c", red: "#e2918b", green: "#8ccb92", yellow: "#dcbf83", blue: "#7fb6ea", magenta: "#c69be0", cyan: "#79c8bd", white: "#d6d6d4",
   brightBlack: "#858583", brightRed: "#efaaa5", brightGreen: "#a5dcab", brightYellow: "#ebd3a0", brightBlue: "#a0caf2", brightMagenta: "#d8b6ec", brightCyan: "#98d9d0", brightWhite: "#ffffff",
 };
 const LIGHT: ITheme = {
-  background: "#f6f6f4", foreground: "#2a2a28", cursor: "#4e4e4c", cursorAccent: "#f6f6f4", selectionBackground: "#5b86b544",
+  background: "#f6f6f8", foreground: "#2a2a2e", cursor: "#4d4d56", cursorAccent: "#f6f6f8", selectionBackground: "#5b86b544",
   black: "#1c1c1b", red: "#b3362e", green: "#22763a", yellow: "#8a5a00", blue: "#1f63b5", magenta: "#8431b0", cyan: "#0b766c", white: "#74746f",
   brightBlack: "#74746f", brightRed: "#c9483f", brightGreen: "#2f8b49", brightYellow: "#a06d10", brightBlue: "#3377c9", brightMagenta: "#9646c1", brightCyan: "#1a897f", brightWhite: "#1c1c1b",
 };

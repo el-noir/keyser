@@ -1,0 +1,17 @@
+.k-mark { display: inline-grid; place-items: center; flex: none; position: relative; color: var(--text); }
+.k-mark svg { overflow: visible; }
+.k-mark .bar { fill: currentColor; transform-box: fill-box; transform-origin: center; }
+.k-mark .chevron { fill: none; stroke: currentColor; stroke-width: 15; stroke-linejoin: miter; stroke-dasharray: 100; }
+.k-mark:is(.thinking, .doing) { color: var(--accent); }
+/* A soft light behind it while Keyser is at work. */
+.k-mark:is(.thinking, .doing)::before { content: ""; position: absolute; inset: -55%; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--accent) 38%, transparent), transparent 66%); animation: mark-glow 2.4s ease-in-out infinite; pointer-events: none; }
+.k-mark.thinking .bar { animation: mark-blink 1.05s steps(1) infinite; }
+.k-mark.thinking .chevron { animation: mark-breathe 2.1s ease-in-out infinite; }
+.k-mark.doing .chevron { animation: mark-draw 1.25s var(--ease) infinite; }
+.k-mark.doing .bar { animation: mark-beat 1.25s var(--ease) infinite; }
+.k-mark.done { animation: pop var(--slow) var(--spring); }
+@keyframes mark-blink { 50% { opacity: 0.18; } }
+@keyframes mark-breathe { 50% { opacity: 0.45; } }
+@keyframes mark-draw { 0% { stroke-dashoffset: 100; } 55%, 100% { stroke-dashoffset: 0; } 100% { opacity: 0.35; } }
+@keyframes mark-beat { 0%, 100% { transform: scaleY(1); } 30% { transform: scaleY(0.72); } }
+@keyframes mark-glow { 50% { opacity: 0.45; transform: scale(0.86); } }

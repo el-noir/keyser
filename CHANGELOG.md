@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
+  one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
+  piece of the time strip lights the step it stands for.
+- The desktop app has a small window that stays above other apps and shows what Keyser is doing: the step under way,
+  the lines being written, a question that waits for you. It comes up by itself while Keyser works and its own window
+  is closed, made small or behind another app, and goes when you come back. The button on the live view opens it by
+  hand. Settings > Look turns it off.
+- On a computer that draws windows without a graphics card, the desktop app starts with movement set to Calm, because
+  movement that never ends costs processor time there. Settings > Look changes it. Calm and Off now stop every loop.
+- More of the desktop app moves: panels arrive one after another, a light runs up the chat when the work ends, and a
+  new accent or theme spreads out from where you picked it.
+- The desktop app has a new look. The chat, the panes and the files each float on a panel of their own, and one
+  accent colour marks what is alive in the window. Settings > Look has six accents, and a choice of how much moves:
+  full, calm or off.
+- The desktop app shows Keyser working as it happens. A live view under the steps says what it is doing this moment,
+  writes out a change line by line and shows what a command printed. Each kind of step has a colour of its own, and a
+  strip under "Working" shows where the time went: the model, or the steps.
+- Follow Keyser's work: the file it is reading or editing is marked in the files list, and a file it changes opens
+  beside the chat with the change marked. The "Following" button on the live view, or Settings > Look, turns it off.
+- An empty chat in the desktop app offers three things to start with.
 - The desktop app keeps working when you close its window. Closing while Keyser is busy asks whether to keep
   working or stop. If it keeps working, a Keyser icon by the clock (the menu bar on a Mac) shows what it is doing,
   opens the window again and can stop the work. You get a notification when the work is done, and when Keyser has a

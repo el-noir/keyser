@@ -1,8 +1,9 @@
 .button { height: 30px; padding: 0 12px; border-radius: var(--r-2); display: inline-flex; align-items: center; gap: 9px; background: var(--selected); box-shadow: inset 0 0 0 1px var(--ring); font-weight: 500; white-space: nowrap; flex: none; transition: filter var(--quick), transform var(--quick); }
 .button:hover { filter: brightness(1.12); }
 .button:active { transform: scale(0.98); }
-.button.main { background: var(--button); color: var(--button-text); box-shadow: none; }
-.button.main:hover { filter: brightness(0.93); }
+.button.main { background: var(--beam); color: var(--accent-ink); font-weight: 600; box-shadow: inset 0 1px 0 #ffffff59, 0 4px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
+.button.main:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.button.main:hover { filter: brightness(1.07); }
 .button:disabled { opacity: 0.45; filter: none; transform: none; }
 .icon-button { width: 24px; height: 24px; border-radius: var(--r-1); display: grid; place-items: center; color: var(--text-3); flex: none; transition: background var(--quick), color var(--quick); }
 .icon-button:hover, .icon-button[aria-pressed="true"], .icon-button[aria-haspopup][aria-expanded="true"] { background: var(--selected); color: var(--text); }
@@ -39,7 +40,8 @@
 /* A switch says on or off at a glance, where a menu would make people open it to see. */
 .switch { width: 34px; height: 20px; border-radius: 10px; background: var(--line-strong); position: relative; flex: none; transition: background var(--calm); }
 .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--chat); transition: translate var(--calm) var(--ease); }
-.switch[aria-checked="true"] { background: var(--button); }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { background: var(--accent-ink); }
 .switch[aria-checked="true"]::after { translate: 14px 0; }
 .segments { display: inline-flex; padding: 2px; border-radius: var(--r-2); background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); flex: none; }
 .segments button { height: 26px; padding: 0 11px; border-radius: var(--r-1); color: var(--text-2); display: flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; }

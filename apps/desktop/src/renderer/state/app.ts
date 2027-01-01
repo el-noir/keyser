@@ -9,6 +9,8 @@ import { send, useChats } from "./chats.ts";
 import { useFiles } from "./files.ts";
 import { usePanes } from "./panes.ts";
 import { restore, watchLayout } from "./layout.ts";
+import { easeInto, spread } from "./look.ts";
+import { watchMini } from "./mini.ts";
 
 export type Dock = "files" | "history" | null;
 
@@ -172,9 +174,21 @@ export function finishOnboarding(task = "") {
   if (task && chats[active]) void send(chats[active], task);
 }
 
+/** The theme the window should have. A change that is still spreading shows whatever this is when it lands. */
+let wanted: boolean | undefined;
+
 function show(dark: boolean) {
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  set({ dark });
+  const root = document.documentElement;
+  const first = wanted === undefined;
+  const same = wanted === dark;
+  wanted = dark;
+  const change = () => {
+    root.dataset.theme = wanted ? "dark" : "light";
+    set({ dark: !!wanted });
+  };
+  // The first time there is nothing to change from.
+  if (first || same) change();
+  else spread(change);
 }
 
 function enter(project: ProjectInfo) {
@@ -224,7 +238,9 @@ export async function start() {
   show(boot.dark);
   set({ boot, theme: boot.theme, recent: boot.recent, onClose: boot.onClose });
   document.documentElement.dataset.platform = boot.platform;
+  easeInto(boot.accelerated);
   window.keyser.on("dark", ({ dark }) => show(dark));
+  watchMini();
   window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
   window.keyser.on("show", ({ chat }) => {
     const found = Object.values(useChats.getState().chats).find((c) => c.engine === chat);

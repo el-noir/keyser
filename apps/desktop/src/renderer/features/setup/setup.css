@@ -1,11 +1,11 @@
 /* Choosing a model beside an open project. */
-.setup { height: 100%; overflow: auto; background: var(--chat); display: grid; justify-items: center; align-content: safe center; padding: 40px 24px; }
+.setup { height: 100%; overflow: auto; background: var(--chat); border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); display: grid; justify-items: center; align-content: safe center; padding: 40px 24px; }
 .setup > .connect { width: min(500px, 100%); }
 
 /* The first start: the steps down one side, the step itself in the middle. */
-.onboarding { min-height: 0; display: grid; grid-template-columns: 264px 1fr; gap: 1px; background: var(--seam); }
+.onboarding { min-height: 0; display: grid; grid-template-columns: 264px 1fr; gap: var(--gap); padding: 0 var(--gap) var(--gap); }
 .onboarding.plain { grid-template-columns: 1fr; }
-.onboarding nav { background: var(--bar); padding: 26px 14px 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; overflow: auto; }
+.onboarding nav { background: var(--bar); border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); padding: 26px 14px 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; overflow: auto; }
 .onboarding nav ol { list-style: none; padding: 0; display: grid; gap: 2px; }
 .onboarding nav li button { width: 100%; display: flex; gap: 11px; align-items: flex-start; padding: 8px 10px; border-radius: 7px; color: var(--text-3); }
 .onboarding nav li button:not(:disabled):hover { background: var(--hover); }
@@ -14,12 +14,12 @@
 .onboarding nav .chose { font-size: 12.3px; overflow-wrap: anywhere; }
 .onboarding nav .mark { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-strong); display: grid; place-items: center; font-size: 11.5px; font-weight: 600; flex: none; }
 .onboarding nav li.now button { color: var(--text); background: var(--selected); }
-.onboarding nav li.now .mark { background: var(--button); color: var(--button-text); border-color: var(--button); }
+.onboarding nav li.now .mark { background: var(--beam); color: var(--accent-ink); border-color: transparent; box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent); }
 .onboarding nav li.done button { color: var(--text-2); }
 .onboarding nav li.done .mark { color: var(--added); border-color: currentColor; }
 .onboarding nav p { font-size: 12.3px; line-height: 1.5; padding: 0 10px; }
 /* Every step starts at the same height, so the heading does not jump from one to the next. */
-.onboarding .stage { background: var(--chat); overflow: auto; display: grid; justify-items: center; align-content: start; padding: max(44px, 11vh) 28px 44px; }
+.onboarding .stage { background: radial-gradient(ellipse 70% 46% at 50% 108%, color-mix(in srgb, var(--accent) 13%, transparent), transparent), var(--chat); border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); overflow: auto; display: grid; justify-items: center; align-content: start; padding: max(44px, 11vh) 28px 44px; }
 .onboarding.plain .stage { align-content: safe center; }
 .onboarding .stage > div { width: min(520px, 100%); }
 @media (max-width: 860px) {
@@ -30,8 +30,8 @@
 }
 
 /* What every step is made of. */
-.step-in { animation: step-in 0.2s ease-out; }
-@keyframes step-in { from { opacity: 0; transform: translateY(6px); } }
+.step-in { animation: step-in 0.36s var(--ease); }
+@keyframes step-in { from { opacity: 0; transform: translateY(10px); } }
 :is(.setup, .onboarding) h1 { font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
 :is(.setup, .onboarding) h1.big { font-size: 24px; letter-spacing: -0.022em; margin-top: 18px; }
 :is(.setup, .onboarding) p { color: var(--text-2); margin: 6px 0 18px; line-height: 1.5; }
@@ -41,11 +41,11 @@
 .button + .groups { margin-top: 26px; }
 .groups h2 { font-size: 12.3px; font-weight: 500; color: var(--text-3); margin: 0 0 6px 2px; }
 .groups .field { margin-bottom: 8px; }
-.choices { border: 1px solid var(--line); border-radius: 8px; padding: 4px; display: grid; gap: 1px; }
+.choices { border: 1px solid var(--line); border-radius: var(--r-4); padding: 4px; display: grid; gap: 1px; background: color-mix(in srgb, var(--raised) 40%, transparent); }
 .choices.list { max-height: 236px; overflow: auto; }
-.choice { width: 100%; min-height: 36px; border-radius: 5px; padding: 6px 10px; display: flex; align-items: center; gap: 10px; }
+.choice { width: 100%; min-height: 36px; border-radius: var(--r-2); transition: background var(--quick), transform var(--calm) var(--ease); padding: 6px 10px; display: flex; align-items: center; gap: 10px; }
 .choice:hover:not(:disabled) { background: var(--hover); }
-.choice:focus { background: var(--selected); outline: none; }
+.choice:focus { background: var(--selected); outline: none; box-shadow: inset 2px 0 var(--accent); }
 .choice:disabled { opacity: 0.6; }
 .choice .hint { margin-left: auto; font-size: 12.3px; display: inline-flex; gap: 8px; align-items: center; }
 .choice .go { opacity: 0; }
