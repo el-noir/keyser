@@ -109,6 +109,27 @@ word for word. `/compact` does it on request, which also makes each later step c
 The limit comes from the model's profile (`contextWindow`). For a model whose limit `keyser` does not know, the notes are
 written the first time the provider refuses a request as too long, and the request is sent again.
 
+## When the connection drops
+
+An answer that is cut off is thrown away and asked for again, and the work carries on from there. Nothing of the
+half answer stays in the conversation, and a file is never written from a change that arrived only in part. One
+line says what happened and when the next try is due:
+
+```
+↻ The connection dropped. Trying again in 4 seconds.
+```
+
+The waits grow from a second to a minute. Keyser keeps trying for 6 hours in a session you have open, and for
+15 minutes in `keyser run`. Only time the computer is awake counts, so you can close a laptop in the middle of a
+task and carry on later. Press Esc, or Stop in the app, to stop waiting.
+
+The same happens when the provider is overloaded, sends an error in the middle of an answer, or goes quiet. When it
+says how long to wait, Keyser waits that long. A wrong key, an unknown model or an empty account ends the task at
+once, because waiting does not fix those.
+
+A model on your own computer is given longer before Keyser takes it for stuck: an hour to start its answer, and
+15 minutes between two words.
+
 ## Undo
 
 `/undo` puts the whole folder back to before the agent's most recent step, including what its commands changed. Run

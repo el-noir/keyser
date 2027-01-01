@@ -30,7 +30,7 @@ Before a task starts, the whole folder is recorded. Then:
 | The task... | What Keyser does |
 | --- | --- |
 | finishes | Keeps the changes and writes its receipt: `PROVED, test first`, `CHECKED` or `NOT PROVED` |
-| fails because the connection or the provider failed | Puts the folder back, waits (15 seconds, a minute, then five), and starts the task again. After three retries it is marked `failed` |
+| fails because the connection or the provider failed, and 15 minutes of trying again did not help | Puts the folder back, waits (15 seconds, a minute, then five), and starts the task again. After three retries it is marked `failed` |
 | is refused because of a rate or plan limit | Puts the folder back and waits for the limit to lift: five minutes, a quarter of an hour, then half an hour at a time, for up to eight hours in all |
 | is still going after 45 minutes | Stops it, puts the folder back and marks it `stuck`. The next task starts |
 | reaches its budget or its limit on model calls | Puts the folder back and marks it `over budget` or `out of steps` |
