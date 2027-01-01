@@ -97,7 +97,7 @@ describe("openai wire", () => {
     const sent = (n: number) => (server!.bodies[n]!.messages as Record<string, unknown>[]).filter((m) => m.role === "assistant");
 
     server = sseServer([refuses("The `reasoning_content` in the thinking mode must be passed back to the API."), ok]);
-    const elsewhere = { role: "assistant", text: "from another model", toolCalls: [] } as const;
+    const elsewhere: Message = { role: "assistant", text: "from another model", toolCalls: [] };
     await new OpenAiProvider("m", profile(), { baseUrl: server.url }).complete(request([{ role: "user", text: "a" }, elsewhere, { role: "user", text: "b" }]), {});
     expect(sent(1)).toEqual([own("from another model", { reasoning_content: "" })]);
     server.stop();
