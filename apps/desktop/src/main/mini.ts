@@ -83,11 +83,12 @@ function settle() {
   }
   owner = next[0];
   const state = next[1].state!;
-  if (!mini || mini.isDestroyed()) open(state);
+  if (!mini || mini.isDestroyed()) raise(state);
   else if (loaded) mini.webContents.send("event", "mini", { state });
 }
 
-function open(first: MiniState) {
+/** Makes the small window and shows it once its page is there. */
+function raise(first: MiniState) {
   const area = screen.getPrimaryDisplay().workArea;
   // Where it was last left, as long as a screen is still there.
   const onScreen = place && screen.getAllDisplays().some(({ workArea: a }) => place!.x + WIDTH > a.x && place!.x < a.x + a.width && place!.y + HEIGHT > a.y && place!.y < a.y + a.height);
