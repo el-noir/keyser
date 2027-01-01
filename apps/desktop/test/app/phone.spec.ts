@@ -50,6 +50,17 @@ test("a phone scans the code, is let in with a yes, answers the agent and is rem
   const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" })).catch(() => chromium.launch({ channel: "msedge" }));
   const phone = await (await browser.newContext({ ...devices["Pixel 7"], colorScheme: "dark" })).newPage();
   phone.on("pageerror", (e) => console.log("phone page error:", e.message));
+  // What went over the phone's link, for when it does not come back: sizes and times only.
+  const link: string[] = [];
+  const began = Date.now();
+  phone.on("websocket", (ws) => {
+    const note = (what: string) => void link.push(`${Date.now() - began} ${what}`);
+    note("opened");
+    ws.on("framesent", (f) => note(`sent ${f.payload.length}`));
+    ws.on("framereceived", (f) => note(`got ${f.payload.length}`));
+    ws.on("socketerror", (e) => note(`error ${e}`));
+    ws.on("close", () => note("closed"));
+  });
   const link = new URL(state.invite!.link);
   link.hostname = "127.0.0.1";
   await phone.goto(link.href);
@@ -92,7 +103,7 @@ test("a phone scans the code, is let in with a yes, answers the agent and is rem
   await phone.goto(`http://127.0.0.1:${state.port}/`);
   // When the phone does not come back, what it shows instead says how far it got.
   await expect(phone.getByRole("button", { name: /first job/ })).toBeVisible().catch(async (e: Error) => {
-    throw new Error(`${e.message}\nThe phone shows: ${await phone.locator("body").innerText()}\nThe computer knows these phones: ${JSON.stringify((await phones(page)).devices)}`);
+    throw new Error(`${e.message}\nThe phone shows: ${await phone.locator("body").innerText()}\nThe computer knows these phones: ${JSON.stringify((await phones(page)).devices)}\nThe link, in milliseconds: ${link.slice(-40).join(", ")}`);
   });
 
   // Removed on the computer, it is out at once and stays out.
