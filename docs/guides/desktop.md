@@ -66,6 +66,7 @@ While Keyser works, the chat shows it as it happens:
   type in, and what you type there is sent in the chat that is in front.
 - With several chats at work it shows one and says how many more there are. Press that count to see the next one.
   A chat with a question for you is always shown first.
+- In the main window, the search box (Ctrl+K) lists the other chats at work first, with what each is doing.
 
 **Settings > Look** has the accent colour, how much moves in the window (full, calm or off), and the same Follow
 switch. These are kept on this computer.

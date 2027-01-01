@@ -27,6 +27,8 @@
 - In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
   one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
   piece of the time strip lights the step it stands for.
+- The desktop app's search box (Ctrl+K) lists the other chats that are at work first, each with what it is doing now
+  or that it waits for your answer. Picking one goes to it.
 - In the small window, the count of other chats at work is a button. It turns the window to the next chat at work,
   and round again, so each can be looked at without going back to Keyser. A question still comes before everything.
 - The light that runs over "Working" in the desktop app is drawn without painting the page again for it.

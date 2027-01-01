@@ -100,7 +100,12 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   // The whole command can be read there, so the yes can be given there too, without going back to Keyser.
   await expect(second.getByText("Run this command?")).toBeVisible();
   await expect(second.getByText("echo hi > made.txt")).toBeVisible();
-  await second.getByRole("button", { name: "Yes", exact: true }).click();
+  const yes = second.getByRole("button", { name: "Yes", exact: true });
+  // When the yes is not offered, what both windows show says which of them fell behind.
+  await expect(yes).toBeVisible().catch(async (e: Error) => {
+    throw new Error(`${e.message}\nThe small window shows: ${await second.locator("body").innerText().catch(() => "nothing, it is gone")}\nThe chat shows: ${await chat.innerText()}`);
+  });
+  await yes.click();
   await expect.poll(() => existsSync(join(desk.root, "made.txt"))).toBe(true);
   await expect(second.getByText(/^Done/)).toBeVisible();
   // The small window goes once Keyser is back in front, which can be before the click has been answered.
@@ -170,6 +175,15 @@ test("the small window says how many other chats are at work", async ({ desk }) 
     await expect(page.getByText("What are we doing in shop?")).toBeVisible();
     await say(page, `make ${name}`);
   }
+  // The search box puts the other chats at work first, each with what it is doing, and goes to the one picked.
+  await page.keyboard.press("ControlOrMeta+K");
+  const found = page.getByRole("dialog", { name: "Search files and actions" }).getByRole("option");
+  await expect(found.nth(0)).toContainText(/make alpha.*(Waiting|Thinking)/);
+  await expect(found.nth(1)).toContainText(/make beta.*(Waiting|Thinking)/);
+  if (process.env.KEYSER_SHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.KEYSER_SHOTS}/at-work.png` }); }
+  await found.nth(1).click();
+  await expect(page.getByRole("tab", { name: /make beta/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: /make gamma/ }).click();
   await chat.getByRole("button", { name: "Small window" }).click();
   const small = await smallWindow(app);
   const view = small.getByRole("main", { name: "What Keyser is doing now" });
