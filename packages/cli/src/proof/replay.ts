@@ -91,6 +91,10 @@ export function replaySteps(events: TraceEvent[]): ReplayStep[] {
       steps.push({ at, kind: "check", title: e.pass ? "Proof check passed" : `Proof check: not done (${String(e.reason ?? "").replaceAll("_", " ")})`, ...(ran ? { body: ran.command, output: cut(ran.tail) } : {}), failed: !e.pass });
     } else if (e.type === "undo" || e.type === "rewind" || e.type === "compact") {
       steps.push({ at, kind: "note", title: e.type === "undo" ? "You undid the last step" : e.type === "rewind" ? "You went back to an earlier message" : "The earlier conversation was summarised to make room" });
+    } else if (e.type === "retry") {
+      const wait = Math.round(Number(e.wait_ms ?? 0) / 1000);
+      const why = e.trouble === "empty" ? "The model answered with nothing" : "No whole answer came";
+      steps.push({ at, kind: "note", title: `${why}. Asked again${wait ? ` after ${wait} s` : ""}`, ...(e.error ? { body: cut(String(e.error)) } : {}) });
     } else if (e.type === "end") {
       const cost = typeof e.cost_usd === "number" ? ` · $${e.cost_usd.toFixed(4)} so far` : "";
       steps.push({ at, kind: "end", title: `${e.status === "done" ? (e.unverified ? "Finished, not proved" : "Finished") : `Stopped: ${String(e.status).replace("_", " ")}`}${cost}`, failed: e.status !== "done" || Boolean(e.unverified), ...(e.error ? { body: String(e.error) } : {}) });

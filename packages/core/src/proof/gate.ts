@@ -146,8 +146,7 @@ export class CompletionGate {
     if (verdict.pass && this.missingProof()) {
       verdict = {
         ...verdict,
-        pass: false,
-        reason: "no_failing_test",
+        pass: false, reason: "no_failing_test",
         message: `Before you finish: this task is to be proved test-first, and no command has yet failed before your change and passed after it.\n\n1. Write a test that reproduces the problem (or shows the missing behaviour).\n2. Run it and see it fail. If it passes, it does not test the problem.\n3. Make the change.\n4. Run the very same command again and see it pass.\n\nIf your change is already in place, undo it for step 2 or write the test so that the old behaviour fails it. Do not weaken a test to get there. If no test can be written for this, say plainly why in your final reply.`,
       };
     }
@@ -194,8 +193,7 @@ export class CompletionGate {
     }
     const how = ran.timedOut ? `timed out after ${timeoutSec}s` : `failed with exit code ${ran.exitCode}`;
     return {
-      pass: false,
-      reason: "check_failed",
+      pass: false, reason: "check_failed",
       ran,
       message: `You are not finished. The project's check command \`${check}\` ${how}:\n\n${ran.tail}\n\nFix the cause and finish again. Do not weaken the check. If the failure has nothing to do with your change and you cannot fix it, say so plainly in your final reply.`,
     };
@@ -208,8 +206,7 @@ export class CompletionGate {
       this.unverified.clear();
       this.failed = undefined;
       return {
-        pass: false,
-        reason: "unverified_changes",
+        pass: false, reason: "unverified_changes",
         message: `Before you finish: you changed these files and ran nothing afterwards that could show the change works.\n${files}\n\nRun the tests, the build or the program now, and fix what it shows. If nothing here can run it, say plainly in your final reply that the change is unverified and why.`,
       };
     }
@@ -217,8 +214,7 @@ export class CompletionGate {
       const command = this.failed;
       this.failed = undefined;
       return {
-        pass: false,
-        reason: "failed_command",
+        pass: false, reason: "failed_command",
         message: `Before you finish: your last command failed and nothing has succeeded since.\n${command}\n\nFix the cause and run it again. If the failure does not matter for the task, say why in your final reply.`,
       };
     }

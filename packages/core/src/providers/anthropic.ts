@@ -31,9 +31,8 @@ export function toAnthropicMessages(messages: Message[]): WireMessage[] {
     else out.push({ role: "user", content: blocks });
   };
   for (const m of messages) {
-    if (m.role === "user") {
-      pushUser([{ type: "text", text: m.text }]);
-    } else if (m.role === "tool") {
+    if (m.role === "user") pushUser([{ type: "text", text: m.text }]);
+    else if (m.role === "tool") {
       pushUser(m.results.map((r) => ({
         type: "tool_result",
         tool_use_id: r.id,
@@ -41,11 +40,10 @@ export function toAnthropicMessages(messages: Message[]): WireMessage[] {
         is_error: r.isError,
       })));
     } else {
-      let blocks = m.raw?.wire === "anthropic" ? (m.raw.content as Block[]) : undefined;
-      if (!blocks) {
-        blocks = m.text.trim() ? [{ type: "text", text: m.text }] : [];
-        for (const c of m.toolCalls) blocks.push({ type: "tool_use", id: c.id, name: c.name, input: c.input });
-      }
+      const blocks = m.raw?.wire === "anthropic" ? (m.raw.content as Block[]) : [
+        ...(m.text.trim() ? [{ type: "text", text: m.text }] : []),
+        ...m.toolCalls.map((c) => ({ type: "tool_use", id: c.id, name: c.name, input: c.input })),
+      ];
       // A turn with nothing in it is refused, and it would be on every later call too.
       if (blocks.length) out.push({ role: "assistant", content: blocks });
     }
@@ -117,12 +115,19 @@ class Assembly {
   /** The arguments of each tool call as they were sent. They are read when the call is complete, and half a call never passes for a whole one. */
   private json = new Map<Block, string>();
 
-  constructor(private notes: boolean) {}
+  /** What the model has said so far, the block it spoke in last, and where that began. */
+  private said = "";
+  private told: { block?: Block; from: number } = { from: 0 };
 
-  /** What the model has said so far. A note between two steps comes as a thought, and is a paragraph of its own. */
-  said(): string {
-    const spoken = this.content.filter((b) => String(b?.text ?? "").trim() || (this.notes && b?.thinking));
-    return spoken.map((b, i) => `${i && (b.thinking || spoken[i - 1]!.thinking) ? "\n\n" : ""}${String(b.text ?? b.thinking)}`).join("");
+  constructor(private notes: boolean, private onText?: (text: string) => void) {}
+
+  /** A note between two steps comes as a thought, and is a paragraph of its own. */
+  private say(block: Block, words = ""): void {
+    if (!words || (block.type === "thinking" && !this.notes)) return;
+    const apart = this.said && block !== this.told.block && (block.type === "thinking" || this.told.block?.type === "thinking");
+    if (block !== this.told.block) this.told = { block, from: this.said.length };
+    this.said += apart ? `\n\n${words}` : words;
+    this.onText?.(apart ? `\n\n${words}` : words);
   }
 
   take(ev: StreamEvent): void {
@@ -136,16 +141,22 @@ class Assembly {
       this.stop = d.stop_reason;
       this.category = d.stop_details?.category ?? undefined;
     } else if (ev.type === "content_block_start" && ev.content_block) {
-      this.content[ev.index ?? this.content.length] = { ...ev.content_block };
+      const begun = (this.content[ev.index ?? this.content.length] = { ...ev.content_block });
+      // A few servers send the first words, or all of them, with the start.
+      this.say(begun, (begun.text ?? begun.thinking) as string | undefined);
       // Names the model that took over the answer.
       if (ev.content_block.type === "fallback") this.model = (ev.content_block.to as { model?: string } | undefined)?.model ?? this.model;
     } else if (ev.type === "content_block_delta" && block && d) {
+      this.say(block, d.text ?? d.thinking);
       if (d.type === "text_delta") block.text = String(block.text ?? "") + (d.text ?? "");
       else if (d.type === "input_json_delta") this.json.set(block, (this.json.get(block) ?? "") + (d.partial_json ?? ""));
       else if (d.type === "thinking_delta") block.thinking = String(block.thinking ?? "") + (d.thinking ?? "");
       else if (d.type === "signature_delta") block.signature = d.signature;
       else if (d.type === "citations_delta") block.citations = [...((block.citations as unknown[] | undefined) ?? []), d.citation];
-    } else if (ev.type === "content_block_stop" && ev.incomplete && block) this.content.splice(ev.index!, 1);
+    } else if (ev.type === "content_block_stop" && ev.incomplete && block) {
+      this.content.splice(ev.index!, 1);
+      if (this.told.block === block) this.said = this.said.slice(0, this.told.from);
+    }
   }
 
   usage() {
@@ -160,7 +171,7 @@ class Assembly {
     // An empty piece of text is refused when it is sent back.
     const content = this.content.filter((b) => b && !(b.type === "text" && !String(b.text ?? "").trim()));
     const toolCalls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: String(b.name), input: (b.input ?? {}) as Record<string, unknown> }));
-    return { message: { role: "assistant", text: this.said(), toolCalls, raw: { wire: "anthropic", content } }, stop, model: this.model ?? asked, usage: this.usage(), ...(this.category ? { detail: `refusal category: ${this.category}` } : {}) };
+    return { message: { role: "assistant", text: this.said, toolCalls, raw: { wire: "anthropic", content } }, stop, model: this.model ?? asked, usage: this.usage(), ...(this.category ? { detail: `refusal category: ${this.category}` } : {}) };
   }
 }
 
@@ -189,7 +200,7 @@ export class AnthropicProvider implements Provider {
       const own = typeof body.system === "string" && body.system ? [{ type: "text", text: body.system }] : [];
       body.system = [{ type: "text", text: CLAUDE_CODE_IDENTITY }, ...own];
     }
-    const answer = new Assembly((body.betas as string[] | undefined)?.includes(NOTES_BETA) ?? false);
+    const answer = new Assembly((body.betas as string[] | undefined)?.includes(NOTES_BETA) ?? false, opts.onText);
     let pings = false;
     try {
       await readStream(this.client.baseURL, { ...opts, secondMs: this.opts.secondMs }, async (signal) => {
@@ -201,10 +212,8 @@ export class AnthropicProvider implements Provider {
       }, (data) => {
         const ev = data as unknown as StreamEvent;
         if (ev.type === "error" || ev.error) throw refusalIn(ev.error ?? ev, "Anthropic API error");
-        const before = answer.said().length;
         answer.take(ev);
         const kind = ev.content_block?.type;
-        if (answer.said().length > before) opts.onText?.(answer.said().slice(before));
         // A block is announced when it starts, long before a thought ends or a file's contents have all arrived.
         if (ev.type === "content_block_start" && kind === "thinking") opts.onActivity?.({ kind: "thinking" });
         else if (ev.type === "content_block_start" && kind === "tool_use") opts.onActivity?.({ kind: "tool", name: String(ev.content_block!.name) });

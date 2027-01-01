@@ -4,6 +4,7 @@
 
 - The newest Claude models (Opus and Sonnet from 5.5, Fable) say between their steps what they found and what comes next.
   Keyser did not ask for these notes, so long work was silent. Now it shows them.
+- The replay page shows where an answer was lost and asked for again.
 - A model on your own computer that writes its tool calls into the answer as text, as Qwen 2.5 Coder often does through
   Ollama, now gets them carried out. Before, the call was shown and nothing happened.
 - A saved conversation goes on after an update of Keyser, a change of its settings or another sign-in. Anthropic's newest
