@@ -34,20 +34,7 @@ app.on("session-created", (s) => {
 // Windows shows a notification only for an app it can name, and this is the name the installer gave the shortcut.
 if (process.platform === "win32") app.setAppUserModelId("dev.keyser.desktop");
 
-/**
- * True when no other Keyser is open. On Windows one that was killed a moment ago still counts for as long as its helper
- * programs take to end, and whoever starts it again right away would see nothing happen. Asking again is harmless where
- * there is another: it only comes to the front.
- */
-function alone(): boolean {
-  for (let tries = process.platform === "win32" ? 6 : 1; ; tries--) {
-    if (app.requestSingleInstanceLock()) return true;
-    if (tries <= 1) return false;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-  }
-}
-
-if (!alone()) app.quit();
+if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", (_, argv, cwd) => {
     const folder = folderIn(argv);

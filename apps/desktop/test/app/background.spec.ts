@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { ElectronApplication } from "@playwright/test";
-import { expect, say, test, type Desk } from "./support/app.ts";
+import { expect, pullThePlug, say, test, type Desk } from "./support/app.ts";
 
 const SHOTS = process.env.KEYSER_SHOTS;
 const shot = async (page: import("@playwright/test").Page, name: string) => {
@@ -176,19 +176,8 @@ test("work cut off by a computer that goes off is offered again", async ({ desk 
   await expect(first.page.locator(".step", { hasText: "notes.txt" })).toBeVisible();
   await expect.poll(() => sessions(desk).length).toBe(1);
   await expect.poll(() => (existsSync(join(desk.env.KEYSER_APP_DATA!, "app.json")) ? readFileSync(join(desk.env.KEYSER_APP_DATA!, "app.json"), "utf8") : "")).toContain('"title": "write the notes"');
-  // Everything goes at once, as it does when the power is cut: on Windows that means the app's helper programs too,
-  // which otherwise live a moment longer and make the next start think Keyser is still open.
-  const gone = new Promise((resolve) => first.app.process().once("exit", resolve));
-  // taskkill reports a failure when one of the helpers has ended by the time it gets to it. The app itself going is what counts,
-  // and that is waited for below.
-  if (process.platform === "win32") {
-    try {
-      execFileSync("taskkill", ["/pid", String(first.app.process().pid), "/T", "/F"], { stdio: "ignore" });
-    } catch {
-      first.app.process().kill();
-    }
-  } else first.app.process().kill("SIGKILL");
-  await gone;
+  // Everything goes at once, as it does when the power is cut.
+  await pullThePlug(first.app);
 
   desk.model.will({ say: "Picked up where I was and finished." });
   // The system may need a moment to let go of what the ended app held.

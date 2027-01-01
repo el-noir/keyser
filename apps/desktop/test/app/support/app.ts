@@ -88,6 +88,24 @@ export const test = base.extend<{ desk: Desk }>({
 
 export { expect };
 
+/**
+ * Ends the app and everything it started at once, as a power cut does. On Windows the program a test starts is the
+ * command prompt that starts Keyser, so ending only that one would leave Keyser open.
+ */
+export async function pullThePlug(app: ElectronApplication) {
+  const child = app.process();
+  const gone = new Promise((resolve) => child.once("exit", resolve));
+  if (process.platform === "win32") {
+    // It reports a failure when one of the programs has ended by the time it gets there. The app going is what counts.
+    try {
+      execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {
+      child.kill();
+    }
+  } else child.kill("SIGKILL");
+  await gone;
+}
+
 export async function say(page: Page, text: string) {
   // By its role: a chat's tab is named after its first message, which may hold the word "message" too.
   const box = page.getByRole("textbox", { name: "Message" });

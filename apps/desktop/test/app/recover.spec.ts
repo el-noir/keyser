@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
-import { expect, say, test, type Desk } from "./support/app.ts";
+import { expect, pullThePlug, say, test, type Desk } from "./support/app.ts";
 
 const WINDOWS = process.platform === "win32";
 const NEEDS_PGREP = "finds the program by its command line";
@@ -119,10 +119,7 @@ test("when everything goes at once, the tabs, the panes and the words not sent a
   await expect(first.page.getByRole("tab", { name: "readme.md" })).toBeVisible();
   await first.page.getByRole("textbox", { name: "Message" }).fill("a long message that is not finished");
   await first.page.waitForTimeout(1200);
-  const gone = new Promise((resolve) => first.app.process().once("exit", resolve));
-  if (WINDOWS) execFileSync("taskkill", ["/pid", String(first.app.process().pid), "/T", "/F"], { stdio: "ignore" });
-  else first.app.process().kill("SIGKILL");
-  await gone;
+  await pullThePlug(first.app);
 
   const { page } = await desk.start();
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("a long message that is not finished");
@@ -214,9 +211,7 @@ test("what was typed in a file and not saved is back after the window was lost",
   await first.page.locator(".monaco-editor .view-lines").click();
   await first.page.keyboard.type("Words not saved. ");
   await first.page.waitForTimeout(1200);
-  const gone = new Promise((resolve) => first.app.process().once("exit", resolve));
-  first.app.process().kill("SIGKILL");
-  await gone;
+  await pullThePlug(first.app);
 
   const second = await desk.start();
   await expect(second.page.locator(".monaco-editor")).toContainText("Words not saved.");
