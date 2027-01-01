@@ -87,7 +87,9 @@ test("a page that crashes comes back by itself, with the work still going on", a
 });
 
 test("a page that crashes again and again asks before it is loaded once more", async ({ desk }) => {
-  const { app } = await desk.start();
+  const { app, page } = await desk.start();
+  // Each crash waits until the page is quiet: one while the test runner still talks to it fails the test, not the app.
+  await page.getByRole("textbox", { name: "Message" }).waitFor();
   await app.evaluate(({ BrowserWindow, dialog }) => {
     const seen: string[] = [];
     (globalThis as unknown as { asked: string[] }).asked = seen;
@@ -95,9 +97,10 @@ test("a page that crashes again and again asks before it is loaded once more", a
       seen.push(message);
       return new Promise(() => {});
     }) as unknown as typeof dialog.showMessageBox;
-    const page = BrowserWindow.getAllWindows()[0]!.webContents;
-    page.on("did-finish-load", () => page.forcefullyCrashRenderer());
-    page.forcefullyCrashRenderer();
+    const shown = BrowserWindow.getAllWindows()[0]!.webContents;
+    const crash = () => setTimeout(() => shown.forcefullyCrashRenderer(), 400);
+    shown.on("did-finish-load", crash);
+    crash();
   });
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as { asked: string[] }).asked)).toEqual(["Keyser's window keeps stopping"]);
 });
