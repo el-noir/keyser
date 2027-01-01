@@ -142,7 +142,11 @@ export class Hub {
     if (!state || failed !== null || Date.now() - running.again < this.limits.again || !existsSync(running.folder)) return this.#heard(running, { type: "failed", message: why });
     running.again = Date.now();
     if (since !== null) running.cut = why;
-    running.program = this.#launch(running, items.length ? state.id : undefined);
+    try {
+      running.program = this.#launch(running, items.length ? state.id : undefined);
+    } catch (e) {
+      this.#heard(running, { type: "failed", message: e instanceof Error ? e.message : String(e) });
+    }
   }
 
   /** A program that owes an answer does not give one. */

@@ -26,7 +26,9 @@ function setup() {
     saving: Promise<void>;
   }
   const programs: Fake[] = [];
+  const disk = { missing: false };
   const hub = new Hub((args, _, hears) => {
+    if (disk.missing) throw new Error("Keyser's own program is not where it was.");
     const program: Fake = { args, say: hears.event, dies: hears.stopped, quiet: hears.quiet, calls: [], open: [], ended: false, killed: "", hangs: false, saving: Promise.resolve() };
     programs.push(program);
     return {
@@ -64,7 +66,7 @@ function setup() {
       leave: s.leave,
     };
   };
-  return { hub, programs, screen };
+  return { hub, programs, screen, disk };
 }
 const state = (id: string, title = "") => ({ id, title }) as ChatState;
 
@@ -187,6 +189,21 @@ test("a chat nothing was said in starts fresh when its program stops, without a 
   programs[2]!.dies("The Keyser engine stopped (code 1).");
   expect(programs).toHaveLength(3);
   expect(b.chat()).toEqual([{ type: "failed", message: "The Keyser engine stopped (code 1)." }]);
+});
+
+test("a program that cannot be started again says so, and can be tried once more", async () => {
+  const { programs, screen, disk } = setup();
+  const a = screen();
+  await a.call("open", { folder });
+  programs[0]!.say({ type: "ready", state: state("s1", "fix it"), items: [] });
+  // An update that has taken the old program away and not put the new one in its place yet.
+  disk.missing = true;
+  programs[0]!.dies("The Keyser engine stopped.");
+  expect(a.chat().at(-1)).toEqual({ type: "failed", message: "Keyser's own program is not where it was." });
+  expect(await a.call("open", { folder, session: "s1" }).catch((e: Error) => e.message)).toContain("not where it was");
+  disk.missing = false;
+  await a.call("open", { folder, session: "s1" });
+  expect(programs.at(-1)!.args).toEqual(["--cwd", folder, "--session", "s1"]);
 });
 
 test("stop ends a program that takes no notice of it, and one that says yes and carries on", async () => {

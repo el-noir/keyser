@@ -1,5 +1,6 @@
 // Starts one `keyser serve chat` and speaks its lines: the hub's side of a conversation's own program.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { calls } from "@agent-harness/protocol/calls.ts";
 import type { ChatEvent } from "@agent-harness/protocol/messages.ts";
 import { selfCommand } from "@agent-harness/security/bridge.ts";
@@ -46,8 +47,19 @@ function endTree(pid: number) {
   }
 }
 
+function spawn(args: string[], cwd: string) {
+  const command = selfCommand();
+  try {
+    return Bun.spawn([...command, "serve", "chat", ...args], { cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
+  } catch (e) {
+    // An update that is putting a new program in its place, or one that was removed while this one still runs.
+    if (command.every((file) => existsSync(file))) throw e;
+    throw new Error("Keyser's own program is not where it was. It may be in the middle of an update. Start Keyser again, and if that does not help, install it again.");
+  }
+}
+
 export const startProgram: StartChat = (args, folder, hears) => {
-  const child = Bun.spawn([...selfCommand(), "serve", "chat", ...args], { cwd: folder, stdin: "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true });
+  const child = spawn(args, folder);
   let log = "";
   let told = false;
   let ending = false;
