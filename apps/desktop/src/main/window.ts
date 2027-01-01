@@ -215,6 +215,13 @@ export class AppWindow {
         else this.tell("popup", { url });
         return { action: "deny" };
       });
+      // A page that crashes leaves an empty pane. It is loaded again, unless it has only just been.
+      let lost = 0;
+      web.on("render-process-gone", (_, { reason }) => {
+        const again = reason !== "clean-exit" && Date.now() - lost > 30_000;
+        lost = Date.now();
+        if (again) setTimeout(() => !web.isDestroyed() && web.reload(), 100);
+      });
     });
   }
 
