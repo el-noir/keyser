@@ -8,6 +8,8 @@
 - In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
   one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
   piece of the time strip lights the step it stands for.
+- The phone page no longer sits on "Connecting" after it is opened again. A computer that answered before the page
+  had finished its first drawing was not noticed, so the page stayed as it was with the connection made.
 - With several chats at work, the small window says how many more there are beside the one it shows, and a question
   in any of them comes up in it.
 - Words typed in the small window always go to the chat named under its box, are kept while that chat is still
