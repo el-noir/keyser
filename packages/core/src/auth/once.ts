@@ -1,11 +1,18 @@
 // What both sign-ins need to refresh a token that changes each time it is used.
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { writeWhole } from "../write.ts";
 
 /** Most time for one answer of a sign-in server. Shorter than a lock lives, so that one that hangs is never asked twice at once. */
 export const SIGN_IN_MS = 20_000;
 /** A lock older than this belongs to a program that died. */
 const DEAD_MS = 30_000;
+
+/** Replaces a file of keys that only its owner may read. */
+export function writePrivate(path: string, data: unknown): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeWhole(path, JSON.stringify(data, null, 2) + "\n", 0o600);
+}
 
 /** Removes a lock, and puts it back where it turns out to be one that has to stay. */
 function moveAway(lock: string, aside: string, goes: (aside: string) => boolean): void {

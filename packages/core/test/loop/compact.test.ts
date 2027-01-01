@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { Agent, type CompactResult } from "../../src/loop/agent.ts";
 import { isOverflow, renderTranscript } from "../../src/loop/compact.ts";
+import { AnthropicProvider } from "../../src/providers/anthropic.ts";
+import { ResponsesProvider } from "../../src/providers/responses.ts";
 import { toolsFor } from "../../src/tools/index.ts";
 import type { Message, ModelRequest, ModelResponse, Provider } from "../../src/types.ts";
 import { profile, tmp } from "../helpers.ts";
@@ -181,4 +183,36 @@ test("where a summary leaves little room, the work goes on for a few steps befor
   const { agent, seen } = make(provider, 8500);
   expect((await agent.run("go")).status).toBe("done");
   expect(seen.filter((r) => r !== "working").length).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  ["Anthropic", "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.", [{ type: "thinking", thinking: "", signature: "OLD" }, { type: "text", text: "Done." }]],
+  ["OpenAI", "The encrypted content for item rs_1 could not be verified. Reason: Encrypted content organization_id did not match the target organization.", [{ type: "reasoning", id: "rs_1", encrypted_content: "OLD", summary: [] }, { type: "message", role: "assistant", content: [{ type: "output_text", text: "Done." }] }]],
+])("a saved conversation that %s refuses for the thoughts in it goes on without them", async (maker, words, content) => {
+  const bodies: string[] = [];
+  const sse = (events: [string, object][]) => events.map(([type, more]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`).join("");
+  const answer = maker === "OpenAI"
+    ? sse([["response.completed", { response: { model: "m", status: "completed", usage: {}, output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Still here." }] }] } }]])
+    : sse([["message_start", { message: { model: "m", usage: {} } }], ["content_block_start", { index: 0, content_block: { type: "text", text: "Still here." } }], ["message_delta", { delta: { stop_reason: "end_turn" } }], ["message_stop", {}]]);
+  const http = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      bodies.push(await req.text());
+      if (bodies.at(-1)!.includes("OLD")) return Response.json({ error: { type: "invalid_request_error", message: words } }, { status: 400 });
+      return new Response(answer, { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  try {
+    const baseUrl = `http://127.0.0.1:${http.port}`;
+    const { agent } = make(maker === "OpenAI" ? new ResponsesProvider("m", profile(), { baseUrl, token: "t" }) : new AnthropicProvider("m", profile(), { baseUrl, apiKey: "sk-test" }));
+    agent.messages.push({ role: "user", text: "first" }, { role: "assistant", text: "Done.", toolCalls: [], raw: { wire: maker === "OpenAI" ? "responses" : "anthropic", content } });
+    expect(await agent.run("more")).toMatchObject({ status: "done", text: "Still here." });
+    // What was said is all still there, and the next request is not refused again.
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toContain("Done.");
+    await agent.run("and more");
+    expect(bodies).toHaveLength(3);
+  } finally {
+    http.stop(true);
+  }
 });

@@ -2,10 +2,10 @@
 // https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 // A loopback redirect with PKCE, a client id issued on first sign-in, and rotating refresh tokens.
 import { createHash, createPublicKey, randomBytes, randomUUID, verify, type JsonWebKeyInput } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { homeDir } from "../providers/registry.ts";
-import { oneAtATime, SIGN_IN_MS } from "./once.ts";
+import { oneAtATime, SIGN_IN_MS, writePrivate } from "./once.ts";
 
 const SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const PLAN_SCOPE = "chatgpt.tokens.use.direct";
@@ -38,13 +38,7 @@ export function loadSession(env: Env = process.env): Session {
   return { hostId: `urn:uuid:${randomUUID()}` };
 }
 
-function saveSession(session: Session, env: Env): void {
-  const path = sessionFile(env);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(session, null, 2) + "\n", { mode: 0o600 });
-  renameSync(tmp, path);
-}
+const saveSession = (session: Session, env: Env) => writePrivate(sessionFile(env), session);
 
 const b64url = (buf: Buffer | Uint8Array) => Buffer.from(buf).toString("base64url");
 

@@ -4,11 +4,11 @@
 // expire, so the harness's own engine can call the Anthropic API on the user's plan. If keyser has no sign-in of its own
 // but Claude Code is installed and signed in, its stored credentials (~/.claude/.credentials.json) are used instead.
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { homeDir } from "../providers/registry.ts";
-import { oneAtATime, SIGN_IN_MS } from "./once.ts";
+import { oneAtATime, SIGN_IN_MS, writePrivate } from "./once.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -78,17 +78,7 @@ export function loadSession(env: Env = process.env): Session | undefined {
   return loadNative(env) ?? loadClaudeCode(env);
 }
 
-/** Writes keyser's own session, readable only by its owner. */
-function saveNative(session: Session, env: Env): string {
-  const path = sessionFile(env);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  const { accessToken, refreshToken, expiresAt, scopes, subscriptionType } = session;
-  writeFileSync(tmp, JSON.stringify({ accessToken, refreshToken, expiresAt, scopes, subscriptionType }, null, 2) + "\n", { mode: 0o600 });
-  renameSync(tmp, path);
-  chmodSync(path, 0o600);
-  return path;
-}
+const saveNative = ({ source: _, ...session }: Session, env: Env) => writePrivate(sessionFile(env), session);
 
 /** Writes refreshed tokens back into Claude Code's credentials file without touching other keys. */
 function saveRefreshedClaudeCode(session: Session, env: Env): void {
@@ -100,9 +90,7 @@ function saveRefreshedClaudeCode(session: Session, env: Env): void {
     data.claudeAiOauth.accessToken = session.accessToken;
     data.claudeAiOauth.refreshToken = session.refreshToken;
     data.claudeAiOauth.expiresAt = session.expiresAt;
-    const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data) + "\n");
-    renameSync(tmp, path);
+    writePrivate(path, data);
   } catch {
     // Best effort: a failed write leaves the existing file untouched.
   }

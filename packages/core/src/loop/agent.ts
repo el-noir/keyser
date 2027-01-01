@@ -1,7 +1,7 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
 import type { CheckpointStore, UndoResult } from "../proof/checkpoint.ts";
 import { askModel, type Patience, type Retry } from "./ask.ts";
-import { COMPACT_REQUEST, COMPACT_SYSTEM, compacted, isOverflow, renderTranscript } from "./compact.ts";
+import { COMPACT_REQUEST, COMPACT_SYSTEM, compacted, forgetThoughts, isOverflow, renderTranscript } from "./compact.ts";
 import { FAIL_FIRST_NOTE, type CompletionGate, type GateVerdict } from "../proof/gate.ts";
 import { costOf, type Profile } from "../model/profile.ts";
 import type { Sandbox } from "../sandbox/sandbox.ts";
@@ -366,7 +366,7 @@ export class Agent {
           opts.onActivity?.({ kind: "waiting" });
           response = await send().catch(async (err) => {
             // Refused as too long, where the size was not known or was guessed too high: summarise and ask once more.
-            if (opts.signal?.aborted || !isOverflow(err) || !(await this.compact(opts.signal)).done) throw err;
+            if (opts.signal?.aborted || !(forgetThoughts(err, this.messages) || (isOverflow(err) && (await this.compact(opts.signal)).done))) throw err;
             return send();
           });
         } catch (err) {

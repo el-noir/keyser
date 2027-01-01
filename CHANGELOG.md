@@ -4,6 +4,8 @@
 
 - A model on your own computer that writes its tool calls into the answer as text, as Qwen 2.5 Coder often does through
   Ollama, now gets them carried out. Before, the call was shown and nothing happened.
+- A saved conversation goes on after an update of Keyser, a change of its settings or another sign-in. Anthropic's newest
+  models and OpenAI refuse the model's earlier thoughts then, and the conversation is carried on without them.
 - A connected tool server (MCP) that ended is started again when it is next needed, one that was started anew is greeted
   anew, and tools it adds later are found. Before, it was lost for the rest of the session.
 - Tool servers and language servers no longer stay behind when Keyser ends. Pressing stop while one starts ends the wait,
