@@ -18,10 +18,10 @@ afterEach(() => {
 
 function setup(home = mkdtempSync(join(tmpdir(), "keyser-phone-home-"))) {
   const programs: { say: (event: ChatEvent) => void; calls: [string, unknown][] }[] = [];
-  const hub = new Hub((_, __, onEvent) => {
-    const program = { say: onEvent, calls: [] as [string, unknown][] };
+  const hub = new Hub((_, __, { event }) => {
+    const program = { say: event, calls: [] as [string, unknown][] };
     programs.push(program);
-    return { call: async (method, params) => void program.calls.push([method, params]), end: async () => {} };
+    return { call: async (method, params) => void program.calls.push([method, params]), end: async () => {}, busy: () => {}, open: () => [], kill: () => {} };
   });
   const told: PhoneState[] = [];
   const door = new PhoneDoor(hub, home, "1.2.3", (state) => told.push(state), "127.0.0.1");
