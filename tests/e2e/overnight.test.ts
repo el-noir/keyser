@@ -170,3 +170,23 @@ test("the budget for the night is kept: a task that would pass it is stopped and
   expect(state().tasks.map((t) => t.outcome)).toEqual(["done", "not started"]);
   expect(blind.stderr).toContain("the price of this model is not known, so the budget cannot be kept");
 }, 60_000);
+
+test.skipIf(process.platform === "win32")("closing the terminal does not end the night, and it can be stopped from another one", async () => {
+  await start();
+  d.file("wait.js", `require("fs").writeFileSync("waiting.txt", "");\nawait Bun.sleep(600000);\n`);
+  d.file("tasks.md", item("ONE write slowly", [{ name: "write", input: { path: "half.txt", content: "half\n" } }, { name: "bash", input: { command: "bun wait.js" } }, "Done."]) + item("TWO write b", [{ name: "write", input: { path: "b.txt", content: "b\n" } }, "Done."]));
+  expect((await d.keyser(["overnight", "stop"])).stderr).toContain("No overnight run is going on in this folder.");
+  const night = d.spawn(["overnight", "tasks.md", ...RUN_COMMANDS], FAST);
+  for (let i = 0; i < 600 && !existsSync(join(d.project, "waiting.txt")); i++) await Bun.sleep(50);
+  night.kill("SIGHUP");
+  await Bun.sleep(500);
+  expect(night.exitCode).toBeNull();
+
+  const stop = await d.keyser(["overnight", "stop"]);
+  expect(stop.stderr).toContain("Stopped. Run `keyser overnight` here to carry on with the rest.");
+  expect(stop.code).toBe(0);
+  await night.exited;
+  expect(state().ended).toBeUndefined();
+  expect(state().tasks.map((t) => t.outcome)).toEqual(["pending", "pending"]);
+  expect(existsSync(join(d.project, "half.txt"))).toBe(false);
+}, 120_000);

@@ -5,6 +5,9 @@
 - With a model on your own computer, Keyser asks Ollama, LM Studio, llama.cpp or vLLM how much the model can read at
   once. Ollama cuts a longer conversation off without a word, so the agent forgot its instructions or its work. Now a
   summary is written in time, and where there is too little room to work at all, Keyser says how to get more.
+- The agent knows from the start which files and scripts a project has, so it gets to work in fewer steps.
+- After a summary of a long conversation your last request is still there word for word, and so is what was remembered.
+- `keyser overnight` goes on when you close the terminal, on Linux and macOS. `keyser overnight stop` stops it.
 - `keyser -p` and `keyser run` save their conversation, so one that was cut off can be carried on with: `keyser -c`, or
   `keyser -p "..." -c`. `--no-save` turns that off for one task.
 - When you interrupt a command, the agent sees what it had printed so far, and what it had not started.

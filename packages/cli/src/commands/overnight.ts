@@ -237,7 +237,7 @@ export async function overnight(args: string[]): Promise<number> {
     },
   });
   const cwd = resolve(values.cwd ?? process.cwd());
-  const say = (text: string) => process.stderr.write(text + "\n");
+  const say = (text: string) => void process.stderr.write(text + "\n");
   const previous = nights(cwd);
 
   if (positionals[0] === "status" || positionals[0] === "report") {
@@ -245,6 +245,19 @@ export async function overnight(args: string[]): Promise<number> {
     if (!last) throw new UsageError("No overnight run has been recorded for this folder.");
     process.stdout.write(reportMarkdown(last.night, last.dir));
     return last.night.tasks.every((t) => t.outcome === "done") ? 0 : 1;
+  }
+
+  if (positionals[0] === "stop") {
+    const going = previous.find((p) => !p.night.ended && alive(p.night.pid));
+    if (!going) throw new UsageError("No overnight run is going on in this folder.");
+    const pid = going.night.pid!;
+    process.kill(pid, "SIGTERM");
+    for (let i = 0; i < 100 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100));
+    // On Windows a program is ended without being asked, and the try it had started goes on.
+    const task = going.night.tasks.find((t) => t.outcome === "running");
+    if (process.platform === "win32" && task && alive(task.pid)) killTree(task.pid!);
+    say(alive(pid) ? `The run has not stopped yet (process ${pid}).` : "Stopped. Run `keyser overnight` here to carry on with the rest.");
+    return alive(pid) ? 1 : 0;
   }
 
   const dollars = (flag: "budget" | "task-budget") => {
@@ -330,6 +343,12 @@ export async function overnight(args: string[]): Promise<number> {
   };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
+  // Closing the terminal is no wish to stop: the list was given to be worked through while nobody is there. What is
+  // said from then on has nowhere to go, and is in the report anyway. Windows ends the program a moment later all the
+  // same, so there the work is stopped properly.
+  process.on("SIGHUP", process.platform === "win32" ? onSignal : () => {});
+  process.stderr.on("error", () => {});
+  process.stdout.on("error", () => {});
   /** Waits until a moment on the clock, so a machine that slept through it carries straight on. */
   const waitUntil = async (deadline: number) => {
     while (!interrupted && Date.now() < deadline) await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(10, deadline - Date.now()))));
@@ -379,6 +398,7 @@ export async function overnight(args: string[]): Promise<number> {
 
   say(`${night.tasks.filter((t) => t.outcome === "pending").length} tasks to work through, one after another.${options.budgetUsd !== undefined ? ` Budget for all of them: ${money(options.budgetUsd)}.` : ""}${options.taskBudgetUsd !== undefined ? ` Each task: at most ${money(options.taskBudgetUsd)}.` : ""} Each task: at most ${span(options.taskTimeoutMs / 1000)}.`);
   say(`A step your permission setting would ask about is not taken: nobody is here to answer.`);
+  if (process.platform !== "win32") say("You can close this terminal: the work goes on. `keyser overnight stop` in this folder stops it.");
   let waited = 0;
   for (const task of night.tasks) {
     if (task.outcome !== "pending") continue;
