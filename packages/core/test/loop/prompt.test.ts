@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -58,4 +59,22 @@ diary.txt  package.json
 Scripts in package.json:
 test: node --test
 </project-files>`);
+});
+
+test("what git leaves out is not listed, and neither is a home folder whose settings are kept in git", () => {
+  const home = tmp();
+  mkdirSync(join(home, ".git"));
+  writeFileSync(join(home, "letter.txt"), "");
+  mkdirSync(join(home, "Documents"));
+  writeFileSync(join(home, "Documents", "bill.txt"), "");
+  expect(projectOverview(home, home)).toBe("");
+  expect(projectOverview(join(home, "Documents"), home)).toBe("");
+
+  const dir = tmp();
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  writeFileSync(join(dir, ".gitignore"), "secrets/\n*.csv\n/src/made.ts\n");
+  for (const folder of ["src", "secrets", "data"]) mkdirSync(join(dir, folder));
+  for (const file of ["a.ts", "customers.csv", "src/b.ts", "src/made.ts", "secrets/key.pem"]) writeFileSync(join(dir, file), "");
+  for (let i = 0; i < 1100; i++) writeFileSync(join(dir, "data", `${i}`), "");
+  expect(projectOverview(dir, home)).toBe("<project-files>\ndata/\nsrc/: b.ts\na.ts\n</project-files>");
 });

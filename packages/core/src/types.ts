@@ -28,6 +28,12 @@ export interface ToolResult {
 export interface UserMessage {
   role: "user";
   text: string;
+  /** What the person wrote, where `text` holds more than that. Notes the agent's own program writes for the model have none. */
+  typed?: string;
+  /** Set when it was typed while the agent was at work, so it belongs to the message before it. */
+  during?: boolean;
+  /** The start of `text` that holds for the whole conversation: the project's instructions and what was remembered. */
+  rules?: string;
 }
 
 export interface AssistantMessage {

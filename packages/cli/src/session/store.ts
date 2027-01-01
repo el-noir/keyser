@@ -351,7 +351,7 @@ export function readSession(cwd: string, id: string, env: Env = process.env): Op
     session.updated = new Date(statSync(steps).mtimeMs).toISOString();
   }
   const changed = answerOpenCalls(session.messages);
-  for (const typed of waiting) session.messages.push({ role: "user", text: typed });
+  for (const typed of waiting) session.messages.push({ role: "user", text: typed, typed, during: true });
   // Only a conversation that is in memory just as it is in the file can be added to. Any other is written whole first.
   const same = own && !stepsNow && !changed && session.said !== undefined;
   known.set(path, { file, updated: base, steps: stepsNow, ours: false, base: same ? base : "", messages: session.messages.length, last: session.messages.at(-1), said: session.said?.length ?? 0, title: session.title, model: session.model, damaged: !own });

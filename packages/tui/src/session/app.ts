@@ -425,7 +425,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const agent = session.agent;
     let ended: "ok" | "bad" | "work" = "work";
     try {
-      const run = agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      const run = agent.run(text, turn.signal, fresh ? session.front() : undefined);
       // The message is in the conversation from here on, so nothing typed is lost whatever happens next.
       keep(true);
       const result = await run;
@@ -652,7 +652,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
 export function recap(messages: Message[], last = 6): string[] {
   const lines: string[] = [];
   for (const m of messages) {
-    if (m.role === "user") lines.push(`${accent("▌")} ${brief(m.text.split("\n\n").pop() ?? m.text)}`);
+    if (m.role === "user") lines.push(`${accent("▌")} ${brief(m.typed && m.text.endsWith(m.typed) ? m.typed : (m.text.split("\n\n").pop() ?? m.text))}`);
     else if (m.role === "assistant" && m.text.trim()) lines.push(`  ${dim(brief(m.text))}`);
   }
   return lines.slice(-last);

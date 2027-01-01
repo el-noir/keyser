@@ -74,7 +74,7 @@ export function replaySteps(events: TraceEvent[]): ReplayStep[] {
       const text = String(e.text);
       if (e.gate) steps.push({ at, kind: "check", title: "Sent back to finish the work", body: cut(text) });
       else if (e.steering && text.startsWith("The user ")) steps.push({ at, kind: "note", title: text.split("\n")[0]!.replace(/^The user /, "You ").replace(/\. These files.*$/, "") });
-      else steps.push({ at, kind: "user", title: e.steering ? "You (while it worked)" : "You", body: cut(text.split("\n\n").pop() ?? "") });
+      else steps.push({ at, kind: "user", title: e.steering ? "You (while it worked)" : "You", body: cut(typeof e.typed === "string" ? e.typed : (text.split("\n\n").pop() ?? "")) });
     } else if (e.type === "model") {
       const usage = e.usage as { input?: number; output?: number } | undefined;
       const tokens = (usage?.input ?? 0) + (usage?.output ?? 0);

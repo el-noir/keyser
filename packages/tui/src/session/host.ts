@@ -42,7 +42,7 @@ export interface HostSession {
     onNotice?: (text: string) => void;
     ask?: (question: string, options: string[]) => Promise<string | undefined>;
   };
-  withInstructions: (task: string) => string;
+  front: () => import("@agent-harness/core/loop/agent.ts").Front | undefined;
 }
 
 /** What going back did to the folder. */

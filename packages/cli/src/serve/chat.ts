@@ -292,7 +292,7 @@ function start(session: Session, version: string): Promise<number> {
     const agent = session.agent;
     let status = "error";
     try {
-      const work = agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      const work = agent.run(text, turn.signal, fresh ? session.front() : undefined);
       // From its first moment: what was asked is not lost with the answer to it.
       keep();
       const result = await work;

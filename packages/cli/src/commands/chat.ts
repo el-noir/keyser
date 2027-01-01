@@ -66,7 +66,7 @@ export function chat(args: string[], version = ""): Promise<number> {
 export function conversationMarkdown(title: string, model: string, messages: Message[]): string {
   const parts = [`# ${title}`, `Model: ${model}`];
   for (const m of messages) {
-    if (m.role === "user") parts.push(`## You\n\n${m.text}`);
+    if (m.role === "user") parts.push(`## You\n\n${m.typed && m.text.endsWith(m.typed) ? m.typed : m.text.slice(m.rules?.length ?? 0).trim()}`);
     else if (m.role === "assistant") {
       const used = m.toolCalls.map((c) => `- used \`${c.name}\`${typeof c.input.path === "string" ? ` on ${c.input.path}` : typeof c.input.command === "string" ? `: \`${c.input.command.split("\n")[0]}\`` : ""}`);
       if (m.text.trim() || used.length) parts.push(`## keyser\n\n${[m.text.trim(), used.join("\n")].filter(Boolean).join("\n\n")}`);
@@ -320,7 +320,7 @@ export async function effort(args: string[]): Promise<number> {
 }
 
 async function plain(session: Session): Promise<number> {
-  const { cwd, resumed, quiet, err, endLine, withInstructions } = session;
+  const { cwd, resumed, quiet, err, endLine } = session;
   const saver = new Saver(session);
   const { kept } = saver;
   let running: Promise<unknown> | undefined;
@@ -335,7 +335,7 @@ async function plain(session: Session): Promise<number> {
     const work = async () => {
       saver.task = text;
       // The agent is read from the session each time: /model and /effort replace it.
-      const run = session.agent.run(first ? withInstructions(text) : text);
+      const run = session.agent.run(text, undefined, first ? session.front() : undefined);
       saver.save(true);
       const result = await run;
       first = false;

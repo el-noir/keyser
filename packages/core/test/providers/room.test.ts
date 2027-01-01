@@ -1,18 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Agent } from "../../src/loop/agent.ts";
 import { OpenAiProvider } from "../../src/providers/openai.ts";
+import { isLocal } from "../../src/providers/http.ts";
 import { roomOn } from "../../src/providers/room.ts";
 import { toolsFor } from "../../src/tools/index.ts";
 import type { Message } from "../../src/types.ts";
 import { data, profile, tmp } from "../helpers.ts";
 
 /** A model server of some kind: what it answers about itself, and "ok" to every message. */
-function server(about: Record<string, unknown>, loads?: (model: string) => void) {
+function server(about: Record<string, unknown>, loads?: (model: string) => void, dense = false) {
+  const keys = new Set<string | null>();
   const sent: { messages: { role: string; content: string }[]; max_tokens: number }[] = [];
   const s = Bun.serve({
     port: 0,
     async fetch(req) {
       const { pathname } = new URL(req.url);
+      keys.add(req.headers.get("authorization"));
       if (req.method === "GET") return pathname in about ? Response.json(about[pathname]) : new Response("no", { status: 404 });
       const body = (await req.json()) as (typeof sent)[number] & { model: string };
       if (pathname === "/api/generate") {
@@ -20,12 +23,13 @@ function server(about: Record<string, unknown>, loads?: (model: string) => void)
         return Response.json({ done: true });
       }
       sent.push(body);
-      const letters = JSON.stringify(body.messages).length;
+      const all = JSON.stringify(body.messages);
+      const letters = all.length + (dense ? 3 * (all.match(/读/g) ?? []).length : 0);
       const text = body.messages[0]!.content.includes("hand-over notes") ? "What was asked for: a lot of reading. Next: go on." : "ok";
       return new Response(data({ choices: [{ delta: { content: text }, finish_reason: "stop" }], usage: { prompt_tokens: Math.ceil(letters / 4), completion_tokens: 2 } }), { headers: { "content-type": "text/event-stream" } });
     },
   });
-  return { url: `http://127.0.0.1:${s.port}/v1`, sent, about, stop: () => s.stop(true) };
+  return { url: `http://127.0.0.1:${s.port}/v1`, sent, about, keys, stop: () => s.stop(true) };
 }
 
 let s: ReturnType<typeof server>;
@@ -85,9 +89,22 @@ describe("how much a server on this machine lets the model read", () => {
     expect((await p.complete({ system: "S", tools: [], messages }, {})).message.text).toBe("ok");
   });
 
-  test("a model that is somewhere else is not asked", async () => {
-    s = server({ "/props": { default_generation_settings: { n_ctx: 100 } } });
-    const p = new OpenAiProvider("m", profile({ contextWindow: 200_000 }), { baseUrl: s.url });
-    expect((await p.complete(ask("hi"), {})).window).toBeUndefined();
+  test("what the server says counts more than what is known about the model, and the key goes along", async () => {
+    s = server({ "/v1/models": { data: [{ id: "Gpt-Big", max_model_len: 16_384 }] } });
+    const p = new OpenAiProvider("gpt-big", profile({ contextWindow: 200_000 }), { baseUrl: s.url, apiKey: "k" });
+    expect((await p.complete(ask("hi"), {})).window).toBe(16_384);
+    expect([...s.keys]).toEqual(["Bearer k"]);
+  });
+
+  test("a conversation in a script that takes more tokens does not make Keyser's own instructions look too long", async () => {
+    s = server({ "/props": { default_generation_settings: { n_ctx: 8192 } } }, undefined, true);
+    const p = new OpenAiProvider("m", profile(), { baseUrl: s.url });
+    const agent = new Agent({ provider: p, profile: profile(), model: "local/m", system: "rule ".repeat(2000), tools: [], cwd: tmp(), spillDir: tmp() });
+    for (let i = 0; i < 6; i++) expect(await agent.run("读".repeat(1500))).toMatchObject({ status: "done" });
+  });
+
+  test("names and addresses of this machine and its network are told from those elsewhere", () => {
+    for (const host of ["localhost", "ollama", "gpu-box", "0.0.0.0", "127.0.0.1", "192.168.1.5", "172.20.0.2", "100.101.3.4", "box.local", "[::1]", "host.docker.internal"]) expect(isLocal(host)).toBe(true);
+    for (const host of ["api.openai.com", "openrouter.ai", "1.2.3.4", "100.20.0.1", "172.40.0.1", "localhost.example.com"]) expect(isLocal(host)).toBe(false);
   });
 });

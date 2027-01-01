@@ -147,7 +147,7 @@ function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
       agent: { messages: [], run: async () => { throw new Error("no model in this test"); }, steer: () => {}, undo: () => undefined } as unknown as TuiHost["session"]["agent"],
       ownRules: undefined, model: "test/model-a", cwd: process.cwd(), sandboxNote: "", commandsSandboxed: false, check: undefined, approvals: "auto-edit", effort: "medium", efforts: { levels: ["low", "medium", "high"], default: "medium" }, effortNote: undefined,
       ui: { onText: () => {}, onToolCall: () => {}, onToolResult: () => {} },
-      withInstructions: (task) => task,
+      front: () => undefined,
     },
     version: "0.0.0", save: () => {}, newSession: async () => {}, sessions: () => [], resume: async () => "", models: async () => [{ id: "test/model-a" }, { id: "test/model-b", note: "newest" }, { id: "other/big-one" }],
     setModel: async () => {}, setEffort: async () => {}, settings: () => [{ key: "effort", label: "Effort", value: "medium" }, { key: "web", label: "Web", value: "on", choices: [{ value: "on", description: "" }, { value: "off", description: "stay off the web" }], nextSession: true }], saveSetting: () => "/tmp/config.json", status: async () => ["model      test/model-a"], exportTo: () => "/tmp/out.md", diff: async () => "", saveMode: () => "", allowed: () => [], setAllowed: () => {}, allowedSites: () => [], setAllowedSites: () => {}, gateLine: () => "", unverifiedLine: () => "", initPrompt: "",

@@ -96,10 +96,11 @@ describe("openai wire", () => {
     const own = (content: string, more = {}) => ({ role: "assistant", content, ...more });
     const sent = (n: number) => (server!.bodies[n]!.messages as Record<string, unknown>[]).filter((m) => m.role === "assistant");
 
-    server = sseServer([refuses("The `reasoning_content` in the thinking mode must be passed back to the API."), ok]);
+    const wanted = refuses("The `reasoning_content` in the thinking mode must be passed back to the API.");
+    server = sseServer([wanted, wanted, ok]);
     const elsewhere: Message = { role: "assistant", text: "from another model", toolCalls: [] };
     await new OpenAiProvider("m", profile(), { baseUrl: server.url }).complete(request([{ role: "user", text: "a" }, elsewhere, { role: "user", text: "b" }]), {});
-    expect(sent(1)).toEqual([own("from another model", { reasoning_content: "" })]);
+    expect(sent(2)).toEqual([own("from another model", { reasoning_content: "" })]);
     server.stop();
 
     server = sseServer([ok, refuses("property 'reasoning_content' is unsupported"), ok, ok, refuses("reasoning_effort is not supported")]);
@@ -112,6 +113,44 @@ describe("openai wire", () => {
     expect(sent(3)).toEqual([own("ok")]);
     await expect(p.complete(request([{ role: "user", text: "d" }]), {})).rejects.toThrow("reasoning_effort");
     expect(server.bodies).toHaveLength(5);
+  });
+
+  test("however a server words its refusal of thoughts, and whoever is behind it the next time, the turn goes on", async () => {
+    const ok = [data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })];
+    const refuses = (status: number, message: string) => ({ status, body: JSON.stringify({ error: { message } }) });
+    const thought = { role: "assistant", text: "hi", toolCalls: [] } as const;
+    server = sseServer([
+      // It quotes the thought, which has words in it that a demand would have.
+      refuses(422, 'extra_forbidden: reasoning_content: Extra inputs are not permitted, input: "I must read it, that is required"'), ok,
+      // Another server behind the same address wants them.
+      refuses(400, "reasoning_content is missing"), ok,
+      // And one sends its refusal as an answer.
+      [data({ error: { code: 400, message: "Provider returned error", metadata: { raw: "`reasoning_content` is not allowed" } } })], ok,
+      refuses(400, "too many reasoning tokens"), refuses(400, "too many reasoning tokens"), refuses(400, "too many reasoning tokens"), ok,
+    ]);
+    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url });
+    const from = `${server.url} m`;
+    const history: Message[] = [{ role: "user", text: "a" }, { ...thought, toolCalls: [], raw: { wire: "openai", content: { role: "assistant", content: "hi" }, thoughts: { from, fields: { reasoning_content: "I must read it" } } } }, { role: "user", text: "b" }];
+    const ways = () => server!.bodies.map((b) => (b.messages as Record<string, unknown>[])[2]!.reasoning_content);
+    for (let i = 0; i < 3; i++) expect((await p.complete(request(history), {})).message.text).toBe("ok");
+    expect(ways()).toEqual(["I must read it", undefined, undefined, "I must read it", "I must read it", undefined]);
+    // What is no refusal of thoughts changes nothing.
+    await expect(p.complete(request(history), {})).rejects.toThrow("too many reasoning tokens");
+    await p.complete(request(history), {});
+    expect(ways().at(-1)).toBeUndefined();
+  });
+
+  test("signed thoughts stay apart, and the plain text is kept for a server that wants it", async () => {
+    const part = (id: string, d: string) => ({ type: "reasoning.encrypted", id, data: d, index: 0 });
+    const wanted = { status: 400, body: JSON.stringify({ error: { message: "reasoning_content must be passed back" } }) };
+    const ok = [data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })];
+    server = sseServer([[data({ choices: [{ delta: { reasoning_content: "Hm.", reasoning_details: [part("a", "AA=="), part("b", "BB==")] } }] }), data({ choices: [{ delta: { content: "ok", reasoning_details: [] }, finish_reason: "stop" }] })], wanted, wanted, ok]);
+    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url });
+    const first = (await p.complete(request([{ role: "user", text: "a" }]), {})).message;
+    await p.complete(request([{ role: "user", text: "a" }, first, { role: "user", text: "b" }]), {});
+    const sent = (n: number) => (server!.bodies[n]!.messages as Record<string, unknown>[])[2]!;
+    expect(sent(1)).toEqual({ role: "assistant", content: "ok", reasoning_details: [part("a", "AA=="), part("b", "BB==")] });
+    expect(sent(3)).toMatchObject({ reasoning_content: "Hm." });
   });
 
   test("arguments with a small mistake inside a text are read as they were meant, and go back mended", () => {

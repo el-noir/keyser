@@ -18,7 +18,7 @@ export function run(args: string[], opts: { memory?: boolean } = {}): Promise<nu
   // --no-save: for work in a copy of the folder that is thrown away, where nobody could carry on with it.
   const save = !args.includes("--no-save");
   return withSession(args.filter((a) => a !== "--unattended" && a !== "--no-save"), async (session) => {
-    const { agent, task, traceDir, err, endLine, withInstructions } = session;
+    const { agent, task, traceDir, err, endLine } = session;
     if (unattended) {
       session.ui.approve = async (call) => {
         const mode = session.approvals;
@@ -35,7 +35,7 @@ export function run(args: string[], opts: { memory?: boolean } = {}): Promise<nu
     if (!task?.trim()) throw new UsageError("Give the task with --prompt-file or --prompt.");
     // Saved like any other conversation, so that one that was cut off, or that left something open, can be carried on with.
     const saver = save ? new Saver(session) : undefined;
-    const work = agent.run(session.resumed ? task : withInstructions(task));
+    const work = agent.run(task, undefined, session.resumed ? undefined : session.front());
     if (saver) {
       saver.task = task;
       saver.save(true);

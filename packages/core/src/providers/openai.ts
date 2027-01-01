@@ -1,6 +1,6 @@
 // OpenAI-compatible chat completions over fetch. Covers OpenAI, OpenRouter, vLLM, Ollama and similar servers.
 import type { Profile } from "../model/profile.ts";
-import { type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, ProviderError, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
+import { type AssistantMessage, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, ProviderError, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
 import { cutShort, refusalIn, trouble } from "./errors.ts";
 import { isLocal, streamSse } from "./http.ts";
 import { argsToSend, parseArgs, tokens } from "./parts.ts";
@@ -8,14 +8,21 @@ import { NoRoom, type Room, roomOn } from "./room.ts";
 
 type WireMessage = Record<string, unknown>;
 
-const NO_THOUGHTS = { reasoning_content: "" };
-
 /**
  * What happens to the thoughts a model wrote before its earlier messages. "back": they are sent along, or a model that
  * calls one tool after another begins to think anew at every step and loses its thread. "each": every message of the
  * model has to have some, if only empty ones. "none": this server does not take them.
  */
 type Thoughts = "back" | "each" | "none";
+
+/** The parts OpenRouter sends say all that the plain text says, and more, so they go alone where both came. */
+function thoughtsOf(m: AssistantMessage, from: string, way: Thoughts): WireMessage {
+  const own = m.raw?.thoughts?.from === from ? m.raw.thoughts.fields : {};
+  const { reasoning_details: parts, ...plain } = own;
+  if (way === "none") return {};
+  if (way === "each") return { ...(parts ? { reasoning_details: parts } : {}), reasoning_content: own.reasoning_content ?? own.reasoning ?? "" };
+  return parts ? { reasoning_details: parts } : plain;
+}
 
 export function toOpenAiMessages(system: string, messages: Message[], from = "", thoughts: Thoughts = "none"): WireMessage[] {
   const out: WireMessage[] = [{ role: "system", content: system }];
@@ -28,8 +35,7 @@ export function toOpenAiMessages(system: string, messages: Message[], from = "",
       const images = m.results.flatMap((r) => r.images ?? []);
       if (images.length) out.push({ role: "user", content: [{ type: "text", text: "The pictures returned by the tool calls above:" }, ...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))] });
     } else if (m.raw?.wire === "openai") {
-      const own = thoughts !== "none" && m.raw.thoughts?.from === from ? m.raw.thoughts.fields : thoughts === "each" ? NO_THOUGHTS : {};
-      out.push({ ...(m.raw.content as WireMessage), ...own });
+      out.push({ ...(m.raw.content as WireMessage), ...thoughtsOf(m, from, thoughts) });
     } else {
       out.push({
         role: "assistant",
@@ -38,7 +44,7 @@ export function toOpenAiMessages(system: string, messages: Message[], from = "",
         ...(m.toolCalls.length
           ? { tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input) } })) }
           : {}),
-        ...(thoughts === "each" ? NO_THOUGHTS : {}),
+        ...thoughtsOf(m, from, thoughts),
       });
     }
   }
@@ -66,6 +72,10 @@ const STOP: Record<string, StopReason> = { stop: "end", tool_calls: "tool_use", 
 
 /** Tokens that must be left for the work itself. */
 const LEAST = 3000;
+/** Tokens for each letter of plain English, which is what Keyser's own instructions are. Other text can take three times as many. */
+const ENGLISH = 0.28;
+/** How often a server is asked how much fits while it gives no answer. One that is still loading its model answers later. */
+const ASKS = 3;
 
 /** Ways some servers say, in the place of a reason to stop, that the answer broke off. */
 const BROKE_OFF = /error|abort|insufficient_system_resource/;
@@ -86,7 +96,7 @@ type Detail = Record<string, unknown>;
 function addDetails(all: Detail[], pieces: Detail[]): void {
   for (const piece of pieces) {
     const open = all.at(-1);
-    if (!open || open.index !== piece.index || open.type !== piece.type) {
+    if (!open || open.index !== piece.index || open.type !== piece.type || piece.type === "reasoning.encrypted" || (piece.id && open.id && piece.id !== open.id)) {
       all.push({ ...piece });
       continue;
     }
@@ -100,49 +110,70 @@ function addDetails(all: Detail[], pieces: Detail[]): void {
 export class OpenAiProvider implements Provider {
   private thoughts: Thoughts = "back";
   private room?: Room;
-  /** How often the server was asked about it. One that is still loading its model answers later; most never do. */
   private asked = 0;
-  /** Tokens for each letter sent, as the last answer had it. */
-  private perLetter = 0.28;
+  private askedAt = 0;
+  /** Tokens for each letter of the conversation, as the last answer had it. */
+  private perLetter = ENGLISH;
 
   constructor(private model: string, private profile: Profile, private opts: { baseUrl: string; apiKey?: string; secondMs?: number }) {}
 
+  /** A model has a size of its own as well, whatever the server was told. */
+  private given = (room: Room) => Math.min(room.tokens, this.profile.contextWindow ?? Infinity);
+
   /** Holds a request to what a server on the person's own network has room for. Returns how many letters it has. */
-  private async fit(body: Record<string, any>, signal?: AbortSignal): Promise<number> {
-    const [fixed, all] = [sizeOf([body.messages[0], body.tools]), sizeOf([body.messages, body.tools])];
-    if (this.profile.contextWindow !== undefined || !isLocal(new URL(this.opts.baseUrl).hostname)) return all;
-    if (!this.room && this.asked++ < 5) this.room = await roomOn(this.opts.baseUrl, this.model, signal);
-    const { room } = this;
-    if (!room) return all;
-    const [needed, given] = [Math.ceil(fixed * this.perLetter), room.tokens];
+  private async fit(body: Record<string, any>, signal?: AbortSignal): Promise<{ own: number; rest: number }> {
+    const sizes = { own: sizeOf([body.messages[0], body.tools]), rest: sizeOf(body.messages.slice(1)) };
+    const { baseUrl, apiKey } = this.opts;
+    if (!isLocal(new URL(baseUrl).hostname)) return sizes;
+    // Asked again now and then: the server may have been started anew with more room, or with less.
+    if (Date.now() - this.askedAt > 60_000 && this.asked < ASKS) {
+      const room = await roomOn(baseUrl, this.model, apiKey, signal);
+      this.askedAt = Date.now();
+      if (room) this.room = room;
+      else this.asked++;
+    }
+    if (!this.room) return sizes;
+    const { more } = this.room;
+    const given = this.given(this.room);
+    const needed = Math.ceil(sizes.own * ENGLISH);
     if (needed + LEAST > given) {
-      // Asked again the next time, when the person may have changed it.
-      this.room = undefined;
-      this.asked = 0;
-      throw new NoRoom(`The server lets ${this.model} read ${given.toLocaleString("en")} tokens at once. Keyser's own instructions take about ${needed.toLocaleString("en")} of them, which leaves too little to work with. ${room.more}`);
+      // The person may change it before the next try.
+      this.askedAt = 0;
+      throw new NoRoom(`The server lets ${this.model} read ${given.toLocaleString("en")} tokens at once. Keyser's own instructions take about ${needed.toLocaleString("en")} of them, which leaves too little to work with. ${more}`);
     }
     // A little is kept back, as the count is a guess.
-    const left = Math.floor(given - all * this.perLetter * 1.03);
-    if (left < LEAST / 2) throw new ProviderError(`The conversation is longer than the context window of ${given} tokens.`);
+    const left = Math.floor(given - (needed + sizes.rest * this.perLetter) * 1.03);
+    if (left < LEAST / 2) {
+      // What was learned came from what is now too long, and may not hold for the summary that takes its place.
+      this.perLetter = ENGLISH;
+      this.askedAt = 0;
+      throw new ProviderError(`The conversation is longer than the context window of ${given.toLocaleString("en")} tokens. ${more}`);
+    }
     const limit = this.profile.openai?.maxTokensParam ?? "max_tokens";
     body[limit] = Math.min(body[limit], left);
-    return all;
+    return sizes;
   }
 
+  /**
+   * Servers differ in whether they take a model's thoughts back, and each says so in its own words. When one refuses
+   * over them, the other ways are tried in turn, and the one that works is kept.
+   */
   async complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
-    try {
-      return await this.send(req, opts);
-    } catch (e) {
-      // Servers differ in whether they take a model's thoughts back. What this one wants shows in what it refuses.
-      if (!(e instanceof ProviderError) || (e.status !== 400 && e.status !== 422) || !/reasoning(?!_effort)/i.test(e.message)) throw e;
-      const wanted: Thoughts = /reasoning_content.*(must|required|missing)/i.test(e.message) ? "each" : "none";
-      if (this.thoughts === wanted || this.thoughts === "none") throw e;
-      this.thoughts = wanted;
-      return this.send(req, opts);
+    let refused: unknown;
+    for (const way of new Set<Thoughts>([this.thoughts, "none", "each", "back"])) {
+      try {
+        const answer = await this.send(req, opts, way);
+        this.thoughts = way;
+        return answer;
+      } catch (e) {
+        refused ??= e;
+        if (!(e instanceof ProviderError) || (e.status !== 400 && e.status !== 422) || !/reasoning(?!_effort)|thinking/i.test(e.message) || !req.messages.some((m) => m.role === "assistant")) throw e;
+      }
     }
+    throw refused;
   }
 
-  private async send(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
+  private async send(req: ModelRequest, opts: CompleteOptions, way: Thoughts): Promise<ModelResponse> {
     const from = `${this.opts.baseUrl} ${this.model}`;
     const thought: Record<string, unknown> = {};
     let text = "";
@@ -150,8 +181,8 @@ export class OpenAiProvider implements Provider {
     let model = this.model;
     let usage: Usage = zeroUsage();
     const calls: { index?: number; id: string; name: string; args: string }[] = [];
-    const body = buildOpenAiBody(this.model, this.profile, req, from, this.thoughts);
-    const letters = await this.fit(body, opts.signal);
+    const body = buildOpenAiBody(this.model, this.profile, req, from, way);
+    const sizes = await this.fit(body, opts.signal);
     const done = await streamSse(
       {
         url: `${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`,
@@ -173,7 +204,7 @@ export class OpenAiProvider implements Provider {
           const piece = choice.delta?.[name];
           if (typeof piece === "string" && piece) thought[name] = `${(thought[name] as string | undefined) ?? ""}${piece}`;
         }
-        if (Array.isArray(choice.delta?.reasoning_details)) addDetails((thought.reasoning_details ??= []) as Detail[], choice.delta.reasoning_details);
+        if (choice.delta?.reasoning_details?.length) addDetails((thought.reasoning_details ??= []) as Detail[], choice.delta.reasoning_details);
         const said = textIn(choice.delta?.content);
         if (said) {
           text += said;
@@ -209,8 +240,6 @@ export class OpenAiProvider implements Provider {
       ids.add(id);
       return { id, name: c.name, input: parseArgs(c.args) };
     });
-    // The parts say all that the plain text says, and more.
-    if (thought.reasoning_details) for (const name of ["reasoning_content", "reasoning"]) delete thought[name];
     const rawMessage = {
       role: "assistant",
       content: text || (calls.length ? null : ""),
@@ -218,7 +247,7 @@ export class OpenAiProvider implements Provider {
     };
     const read = usage.input + usage.cacheRead;
     // A few words say too little about it.
-    if (read && letters > 4000) this.perLetter = Math.min(1, Math.max(0.15, read / letters));
-    return { message: { role: "assistant", text, toolCalls, raw: { wire: "openai", content: rawMessage, ...(Object.keys(thought).length ? { thoughts: { from, fields: thought } } : {}) } }, stop, usage, model, ...(this.room ? { window: this.room.tokens } : {}) };
+    if (read && sizes.rest > 4000) this.perLetter = Math.min(1.5, Math.max(0.15, (read - sizes.own * ENGLISH) / sizes.rest));
+    return { message: { role: "assistant", text, toolCalls, raw: { wire: "openai", content: rawMessage, ...(Object.keys(thought).length ? { thoughts: { from, fields: thought } } : {}) } }, stop, usage, model, ...(this.room ? { window: this.given(this.room) } : {}) };
   }
 }

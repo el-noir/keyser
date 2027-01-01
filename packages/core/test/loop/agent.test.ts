@@ -74,8 +74,8 @@ describe("agent loop", () => {
     const result = await agent.run("format the file");
     expect(result.text).toBe("switched to tabs");
     expect(roles(agent.messages)).toBe("user assistant tool user assistant user assistant");
-    expect(agent.messages[3]).toEqual({ role: "user", text: "use tabs" });
-    expect(agent.messages[5]).toEqual({ role: "user", text: "and add a test" });
+    expect(agent.messages[3]).toEqual({ role: "user", text: "use tabs", typed: "use tabs", during: true });
+    expect(agent.messages[5]).toEqual({ role: "user", text: "and add a test", typed: "and add a test", during: true });
   });
 
   test("a cut-off turn is resumed, and its tool calls are not run", async () => {
