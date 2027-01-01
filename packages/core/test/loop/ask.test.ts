@@ -184,6 +184,33 @@ describe("a run that goes through it", () => {
     expect(silent.asked).toHaveLength(2);
   });
 
+  test("the summary that makes room goes through the same: it survives a drop, and asks for less when it is itself too long", async () => {
+    const notes = "1. The user asked for a great many things, all of which are written down here in full.";
+    const sizes: number[] = [];
+    const isSummary = (req: ModelRequest) => req.tools.length === 0;
+    let dropped = false;
+    let full = true;
+    const p = provider((_opts, req) => {
+      if (isSummary(req)) {
+        if (!dropped) throw (dropped = true, trouble("network", "gone"));
+        const size = (req.messages[0] as { text: string }).text.length;
+        sizes.push(size);
+        if (size > 25_000) throw new ProviderError("HTTP 400: the request exceeds the available context size", { status: 400 });
+        full = false;
+        return notes;
+      }
+      if (full && req.messages.length > 1) throw new ProviderError("HTTP 400: the request exceeds the available context size", { status: 400 });
+      return full ? call("echo one") : "Carried on.";
+    });
+    const t = make(p);
+    for (let i = 0; i < 20; i++) t.agent.messages.push({ role: "user", text: `${i} `.repeat(3000) }, { role: "assistant", text: "ok", toolCalls: [] });
+    const result = await t.agent.run("go");
+    expect(result).toMatchObject({ status: "done", text: "Carried on." });
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(sizes.at(-1)).toBeLessThan(25_000);
+    expect(t.agent.messages[0]).toMatchObject({ role: "user", text: expect.stringContaining("a great many things") });
+  });
+
   test("a provider that pauses without end is stopped", async () => {
     const p = provider(() => answer("", { stop: "pause" }));
     expect(await make(p, { maxTurns: Infinity }).agent.run("go")).toMatchObject({ status: "error", error: expect.stringContaining("paused the answer") });

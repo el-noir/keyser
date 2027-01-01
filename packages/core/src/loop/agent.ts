@@ -168,15 +168,26 @@ export class Agent {
     let result: CompactResult;
     try {
       // About three characters to a token, and room left for the notes themselves.
-      const budget = Math.max(40_000, ((profile.contextWindow ?? 150_000) - profile.maxOutputTokens) * 3 * 0.7);
-      const response = await askModel(
-        provider,
-        { system: COMPACT_SYSTEM, tools: [], messages: [{ role: "user", text: `<transcript>\n${renderTranscript(this.messages, budget)}\n</transcript>\n\n${COMPACT_REQUEST}` }] },
-        { signal: signal ?? this.opts.signal },
-        this.patience(),
-      );
-      this.usage = addUsage(this.usage, response.usage);
-      const notes = response.message.text.trim();
+      let budget = Math.max(40_000, ((profile.contextWindow ?? 150_000) - profile.maxOutputTokens) * 3 * 0.7);
+      let notes = "";
+      for (let tries = 1; ; tries++) {
+        try {
+          const response = await askModel(
+            provider,
+            { system: COMPACT_SYSTEM, tools: [], messages: [{ role: "user", text: `<transcript>\n${renderTranscript(this.messages, budget)}\n</transcript>\n\n${COMPACT_REQUEST}` }] },
+            { signal: signal ?? this.opts.signal },
+            this.patience(),
+          );
+          this.usage = addUsage(this.usage, response.usage);
+          notes = response.message.text.trim();
+          // An empty answer is often a stumble. One more try costs less than going on without room.
+          if (notes.length >= 40 || tries > 1) break;
+        } catch (err) {
+          // Even this was too long: the guess at the model's size was too high. Less of the middle goes in.
+          if (!isOverflow(err) || budget < 10_000) throw err;
+          budget /= 2;
+        }
+      }
       if (notes.length < 40) result = { done: false, ...before, error: "the model returned no notes" };
       else {
         // The project's own instructions rode in on the first message. They are rules, not history, so they are kept whole.
@@ -248,6 +259,8 @@ export class Agent {
     let empty = false;
     /** A tool has run in this task. */
     let acted = false;
+    // One failed summary is enough for a task, and the next task may find the cause gone.
+    this.compactFailed = false;
     const costAtStart = this.cost() ?? 0;
     let warned = false;
     let lastText = "";

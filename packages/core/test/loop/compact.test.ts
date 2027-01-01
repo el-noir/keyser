@@ -131,6 +131,7 @@ test("a summary that fails is not attempted again before every step", async () =
   const { agent, seen } = make(provider, 11_000);
   const result = await agent.run("do several steps");
   expect(result.status).toBe("done");
-  expect(provider.requests.filter(isSummary)).toHaveLength(1);
+  // Asked for once more when it came back empty, and then left alone for the rest of the task.
+  expect(provider.requests.filter(isSummary)).toHaveLength(2);
   expect(seen.filter((s) => s !== "working")).toEqual([{ done: false, before: 9510, messagesBefore: 3, error: "the model returned no notes" }]);
 });
