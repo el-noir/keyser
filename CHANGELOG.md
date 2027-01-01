@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Keyser carries on when the connection drops, the provider is overloaded, or the model goes quiet in the middle of an
+  answer. The half answer is taken back and asked for again, and one line says what happened and when the next try is.
+  Close your laptop in the middle of a task, and the task carries on when you open it.
+- When a provider says how long to wait, Keyser waits that long and tells you. Stop ends the wait at once.
+- An empty answer from the model is no longer taken for finished work.
+- A file is never written from a change that arrived only in part.
+- Slow models on your own computer are no longer cut off after two minutes.
+- A long conversation can still be summarised when the first try at it failed.
 - The desktop app's small window can answer for you. When Keyser asks before a command or a site and the whole of it
   fits in the small window, Yes and No are right there, so you need not go back to Keyser. A change to a file still
   has to be looked at in the main window.

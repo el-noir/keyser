@@ -52,15 +52,6 @@ describe("openai wire", () => {
     expect(sent[4]).toEqual({ role: "tool", tool_call_id: "call_b", content: "ERROR: boom" });
   });
 
-  test("retries a 429 and a 500, and does not retry a 400", async () => {
-    const ok = [data({ choices: [{ delta: { content: "fine" }, finish_reason: "stop" }] })];
-    server = sseServer([{ status: 429, body: "slow down", headers: { "retry-after": "0" } }, { status: 500, body: "oops" }, ok, { status: 400, body: "bad model" }]);
-    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url, backoffMs: 5 });
-    expect((await p.complete(request([{ role: "user", text: "hi" }]), {})).message.text).toBe("fine");
-    expect(server.bodies).toHaveLength(3);
-    await expect(p.complete(request([{ role: "user", text: "hi" }]), {})).rejects.toThrow("HTTP 400");
-  });
-
   test("bad tool JSON and a length stop are surfaced, not hidden", async () => {
     server = sseServer([[
       data({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "read", arguments: '{"path": "a' } }] } }] }),

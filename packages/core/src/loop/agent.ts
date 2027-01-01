@@ -1,5 +1,6 @@
 // The agent loop: call the model, run its tool calls, repeat until it answers without calling a tool.
 import type { CheckpointStore, UndoResult } from "../proof/checkpoint.ts";
+import { askModel, type Patience, type Retry } from "./ask.ts";
 import { COMPACT_REQUEST, COMPACT_SYSTEM, compactedMessage, isOverflow, renderTranscript } from "./compact.ts";
 import { FAIL_FIRST_NOTE, type CompletionGate, type GateVerdict } from "../proof/gate.ts";
 import { costOf, type Profile } from "../model/profile.ts";
@@ -43,6 +44,10 @@ export interface AgentOptions {
   onToolResult?: (result: ToolResult) => void;
   /** Called when the earlier conversation is about to be summarised to make room, and again with the result. */
   onCompact?: (result: CompactResult | "working") => void;
+  /** Called when an answer was lost on the way, before the wait for the next try, so a screen can say so and take back what it showed of it. */
+  onRetry?: (retry: Retry) => void;
+  /** How long to keep trying to get an answer, in seconds the computer is awake. 15 minutes unless set. */
+  patienceSeconds?: number;
   /**
    * Asked before each call to a tool that changes something. Return true to run it, or a sentence saying why not, which
    * the model is shown. Without this every call runs, which is what a headless run needs.
@@ -77,9 +82,12 @@ const CUT_OFF_TEXT = "Your reply was cut off at the output limit. Continue exact
 const CUT_OFF_CALL = "This call was not run: your reply hit the output limit before the turn was complete. Send the call again. If the input was large, split the work into smaller calls.";
 /** Cut-off turns in a row before the run gives up, so a model that cannot fit its answer does not loop forever. */
 const MAX_CUT_OFFS = 3;
+/** The same for a provider that keeps pausing. */
+const MAX_PAUSES = 30;
 /** The same step with the same result this many times in a row draws a warning to the model, and twice as many ends the run. */
 const STUCK_FAILING = 3;
 const STUCK_SAME = 8;
+const EMPTY_NOTE = "Your last reply was empty: no text and no tool call. If the task is finished, say so and sum up what was done. If it is not, carry on with the next step.";
 const STUCK_NOTE = "You have made the same call several times in a row and got the same result each time. Repeating it will not change the outcome. Try a different approach, or stop and tell the user what is blocking you.";
 const BUDGET_NOTE = "This task has used four fifths of the budget the user set for it, and it will be stopped when the budget is reached. Wrap up now: finish the change you are in the middle of, leave the files in a working state, run the check that shows it works if one fits, and then reply with what is done and what is left. Do not start anything new.";
 
@@ -160,13 +168,26 @@ export class Agent {
     let result: CompactResult;
     try {
       // About three characters to a token, and room left for the notes themselves.
-      const budget = Math.max(40_000, ((profile.contextWindow ?? 150_000) - profile.maxOutputTokens) * 3 * 0.7);
-      const response = await provider.complete(
-        { system: COMPACT_SYSTEM, tools: [], messages: [{ role: "user", text: `<transcript>\n${renderTranscript(this.messages, budget)}\n</transcript>\n\n${COMPACT_REQUEST}` }] },
-        { signal: signal ?? this.opts.signal },
-      );
-      this.usage = addUsage(this.usage, response.usage);
-      const notes = response.message.text.trim();
+      let budget = Math.max(40_000, ((profile.contextWindow ?? 150_000) - profile.maxOutputTokens) * 3 * 0.7);
+      let notes = "";
+      for (let tries = 1; ; tries++) {
+        try {
+          const response = await askModel(
+            provider,
+            { system: COMPACT_SYSTEM, tools: [], messages: [{ role: "user", text: `<transcript>\n${renderTranscript(this.messages, budget)}\n</transcript>\n\n${COMPACT_REQUEST}` }] },
+            { signal: signal ?? this.opts.signal },
+            this.patience(),
+          );
+          this.usage = addUsage(this.usage, response.usage);
+          notes = response.message.text.trim();
+          // An empty answer is often a stumble. One more try costs less than going on without room.
+          if (notes.length >= 40 || tries > 1) break;
+        } catch (err) {
+          // Even this was too long: the guess at the model's size was too high. Less of the middle goes in.
+          if (!isOverflow(err) || budget < 10_000) throw err;
+          budget /= 2;
+        }
+      }
       if (notes.length < 40) result = { done: false, ...before, error: "the model returned no notes" };
       else {
         // The project's own instructions rode in on the first message. They are rules, not history, so they are kept whole.
@@ -183,6 +204,20 @@ export class Agent {
     this.trace.event("compact", { ...result });
     this.opts.onCompact?.(result);
     return result;
+  }
+
+  /** How lost answers are treated, the same for the work itself and for the notes that replace it. */
+  private patience(onRetry?: () => void): Patience {
+    return {
+      seconds: this.opts.patienceSeconds,
+      worked: this.messages.some((m) => m.role === "assistant"),
+      onRetry: (retry, trouble, error) => {
+        onRetry?.();
+        this.trace.event("retry", { trouble, attempt: retry.attempt, wait_ms: Math.round(retry.waitMs), took_back: retry.takeBack, error });
+        this.opts.onRetry?.(retry);
+      },
+      onLost: (usage) => (this.usage = addUsage(this.usage, usage)),
+    };
   }
 
   /** True when the next call would leave too little room, going by what the last one used. */
@@ -220,6 +255,12 @@ export class Agent {
     let repeats = 0;
     let turnsThisRun = 0;
     let cutOffs = 0;
+    /** The last answer was empty and the model was told. */
+    let empty = false;
+    /** A tool has run in this task. */
+    let acted = false;
+    // One failed summary is enough for a task, and the next task may find the cause gone.
+    this.compactFailed = false;
     const costAtStart = this.cost() ?? 0;
     let warned = false;
     let lastText = "";
@@ -286,34 +327,40 @@ export class Agent {
         const callStarted = Date.now();
         let response: ModelResponse;
         let heard = "";
-        const ask = () => {
-          heard = "";
-          return opts.provider.complete(
+        const send = () =>
+          askModel(
+            opts.provider,
             { system: opts.system, tools: opts.tools.map((t) => t.spec), messages: this.messages },
-            { signal: opts.signal, onText: (text) => {
-              heard += text;
-              opts.onText?.(text);
-            }, onActivity: opts.onActivity },
+            {
+              signal: opts.signal,
+              onText: (text) => {
+                heard += text;
+                opts.onText?.(text);
+              },
+              onActivity: opts.onActivity,
+            },
+            this.patience(() => (heard = "")),
           );
-        };
         try {
           opts.onActivity?.({ kind: "waiting" });
-          response = await ask().catch(async (err) => {
+          response = await send().catch(async (err) => {
             // Refused as too long, where the size was not known or was guessed too high: summarise and ask once more.
             if (opts.signal?.aborted || !isOverflow(err) || !(await this.compact(opts.signal)).done) throw err;
-            return ask();
+            return send();
           });
         } catch (err) {
-          if (!opts.signal?.aborted) throw err;
-          // The answer that was being written when the run was stopped stays in the conversation, as far as it got.
+          // The answer that was being written when the run ended stays in the conversation, as far as it got.
           if (heard.trim()) this.messages.push({ role: "assistant", text: heard.trimEnd(), toolCalls: [] });
+          if (!opts.signal?.aborted) throw err;
           return end("aborted");
         }
         this.turns++;
         turnsThisRun++;
         this.usage = addUsage(this.usage, response.usage);
         this.contextTokens = response.usage.input + response.usage.cacheRead + response.usage.cacheWrite + response.usage.output;
-        this.messages.push(response.message);
+        // A turn with nothing in it is not kept: most providers refuse a conversation that holds one.
+        const nothing = !response.message.text.trim() && !response.message.toolCalls.length;
+        if (!nothing || response.stop === "pause") this.messages.push(response.message);
         if (response.message.text) lastText = response.message.text;
         trace.event("model", {
           turn: this.turns,
@@ -333,6 +380,7 @@ export class Agent {
             return end("refusal", response.detail);
           case "pause":
             // The provider paused a long turn. Sending the conversation back as it is resumes it.
+            if (++cutOffs > MAX_PAUSES) return end("error", `The provider paused the answer ${cutOffs} times in a row without finishing it.`);
             continue;
           case "max_tokens": {
             if (++cutOffs > MAX_CUT_OFFS) return end("error", `The model hit its output limit ${cutOffs} turns in a row.`);
@@ -346,6 +394,17 @@ export class Agent {
             break;
         }
         cutOffs = 0;
+
+        // Nothing at all is not "done". The model is asked once more, and told, since the same question may get the same silence.
+        if (nothing && !empty) {
+          empty = true;
+          this.messages.push({ role: "user", text: EMPTY_NOTE });
+          trace.event("retry", { trouble: "empty", attempt: 1, wait_ms: 0, took_back: heard.length });
+          opts.onRetry?.({ why: "The model sent an empty answer.", line: "The model sent an empty answer. Asking it once more.", attempt: 1, waitMs: 0, takeBack: heard.length });
+          continue;
+        }
+        if (nothing && !lastText && !acted) return end("error", "The model sent an empty answer twice, so nothing was done. Send the message again, or choose another model.");
+        empty = false;
 
         if (calls.length === 0) {
           // The model is done, unless the user queued something while it worked. The record is waited for first, so
@@ -383,6 +442,7 @@ export class Agent {
         // Results go back in the order the model asked, whether a call ran or was declined.
         const results = calls.map((c) => declined.get(c.id) ?? ran.find((r) => r.id === c.id)!);
         this.pushResults(results, Date.now() - toolsStarted);
+        acted = true;
         // A model that makes the same calls and gets the same results is going nowhere. It is told once, then stopped,
         // so a run without a turn limit cannot spend without end.
         const step = JSON.stringify([calls.map((c) => [c.name, c.input]), results.map((r) => [r.isError, r.output])]);

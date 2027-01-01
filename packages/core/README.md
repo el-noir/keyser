@@ -18,7 +18,8 @@ Every run writes a trace directory (`--trace-dir`, default `~/.keyser/traces/<ti
 - `summary.json` is rewritten after every model call, so a run killed from outside still leaves its token
   counts. `stop` is `running`, `done`, `max_turns`, `max_cost`, `refusal`, `aborted` or `error`.
 - `events.jsonl` has one line per event: the session's system prompt and tool definitions, each user message,
-  each model call with its usage, stop reason, text and tool calls, and each tool result in full.
+  each model call with its usage, stop reason, text and tool calls, and each tool result in full. A `retry` event
+  says that an answer was lost: why, which try it was, how long the wait was and how much shown text was taken back.
 - `outputs/` holds tool output that was too large to enter the conversation.
 
 ## How it behaves
@@ -35,6 +36,9 @@ Every run writes a trace directory (`--trace-dir`, default `~/.keyser/traces/<ti
   `bash` run one at a time, in order.
 - **Cut-off turns resume.** When a reply hits the output limit, tool calls in it are not run, and the model is
   told to continue or to send the call again.
+- **A lost answer is asked for again.** A provider's `complete()` makes one request. When it fails, `src/loop/ask.ts`
+  decides from the kind of trouble (`src/providers/errors.ts`) whether and when to ask again. The half answer is
+  dropped, `onRetry` tells the screen how much text to take back, and `patienceSeconds` sets how long to keep trying.
 - **Errors are written for the model.** A failed edit says whether the text differs in whitespace or where its
   first line was found. A timeout says how to raise it.
 - **Steering.** `agent.steer(text)` queues a message that is delivered before the next model call.
@@ -77,7 +81,7 @@ Claude profiles turn on adaptive thinking, prompt caching, and the server-side r
 | Path | What it holds |
 | --- | --- |
 | `src/agent.ts` | The loop |
-| `src/providers/` | One file per wire format, the streaming HTTP client, and the provider and key registry |
+| `src/providers/` | One file per wire format, the streaming HTTP client, what each failure means, and the provider and key registry |
 | `providers.json` | The built-in provider list |
 | `src/tools/` | `read`, `write`, `edit`, `search`, `bash`, output capping |
 | `src/profile.ts`, `profiles/` | Profile loading and the built-in profiles |

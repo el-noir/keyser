@@ -43,5 +43,5 @@ export function renderTranscript(messages: Message[], budget: number): string {
 /** True when a provider's error says the request was longer than the model can read. */
 export function isOverflow(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
-  return /prompt is too long|context[ _-]?(length|window)|maximum context|too many tokens|exceeds? the (model'?s? )?(maximum|max|limit)|input is too long|request too large|context_length_exceeded|reduce the length/i.test(message);
+  return /prompt is too long|context[ _-]?(length|window|size)|maximum context|too many tokens|exceeds? the (model'?s? )?(maximum|max|limit)|input is too long|request too large|context_length_exceeded|reduce the length/i.test(message);
 }

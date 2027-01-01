@@ -3,6 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Agent, type CompactResult } from "@agent-harness/core/loop/agent.ts";
+import type { Retry } from "@agent-harness/core/loop/ask.ts";
 import { CLAUDE_CODE_EFFORTS, ClaudeCodeAgent, isClaudeCode } from "../providers/claudecode.ts";
 import { loadAllowed } from "../config/allowed.ts";
 import { tokenFor } from "../providers/auth.ts";
@@ -87,6 +88,8 @@ export interface SessionUi {
   onGate?: (verdict: GateVerdict | "checking") => void;
   /** Called when the earlier conversation is being summarised to make room, and again with how that went. */
   onCompact?: (result: CompactResult | "working") => void;
+  /** An answer was lost on the way and is asked for again. What was shown of it, `takeBack` characters, no longer counts. */
+  onRetry?: (retry: Retry) => void;
   /** Something the user should know while the agent works, such as a task nearing its budget. One line. */
   onNotice?: (text: string) => void;
   /** Asked before a call that changes something. Absent means every call runs. */
@@ -272,6 +275,9 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   const turnsWord = values["max-turns"] ?? settings.values.turns;
   if (values["max-turns"] !== undefined && values["max-turns"] !== "off") numberFlag("max-turns");
   const maxTurns = turnsWord === "off" ? Infinity : turnsWord !== undefined ? Number(turnsWord) : watched ? Infinity : 1000;
+  // How long the agent keeps trying when the provider cannot be reached. Someone who can stop it may come back to it
+  // hours later; a run that nobody watches ends, so that whatever started it can decide.
+  const patienceSeconds = watched ? 6 * 3600 : 15 * 60;
   const maxCostUsd = numberFlag("max-cost");
   // What one task may cost. The flag wins over the saved setting.
   let budget = numberFlag("budget") ?? (settings.values.budget ? Number(settings.values.budget) : undefined);
@@ -352,6 +358,12 @@ export async function withSession(args: string[], use: (session: Session) => Pro
     },
     onNotice: (text) => {
       err(`${midLine ? "\n" : ""}  ! ${text}\n`);
+      midLine = false;
+    },
+    onRetry: (retry) => {
+      // What is printed stays printed, so an answer cut short is named as such. A long wait does not fill the screen.
+      if (!retry.takeBack && retry.attempt > 6 && retry.attempt % 10) return;
+      err(`${midLine ? "\n" : ""}  ~ ${retry.line}${retry.takeBack ? " The unfinished answer above is dropped and starts again." : ""}\n`);
       midLine = false;
     },
     onGate: (verdict) => {
@@ -481,7 +493,10 @@ export async function withSession(args: string[], use: (session: Session) => Pro
           sandbox: sandbox.enabled ? sandbox : undefined,
           trace: new FileTrace(helperDir),
           maxTurns: 40,
+          patienceSeconds,
           signal: abort.signal,
+          // Nothing a helper writes is shown, so there is nothing to take back.
+          onRetry: (retry) => ui.onRetry?.({ ...retry, takeBack: 0 }),
           approve: (call) => ui.approve?.(call) ?? Promise.resolve(true),
         });
         const result = await worker.run(prompt, signal);
@@ -534,6 +549,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         trace,
         maxTurns,
         maxCostUsd,
+        patienceSeconds,
         signal: abort.signal,
         // Whole-folder snapshots where git is installed; otherwise the file tools' own checkpoints.
         ...(snapshots
@@ -551,6 +567,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
         // The hooks are looked up on each call, so an interface can take them over after the agent exists.
         onText: (delta) => ui.onText(delta),
         onActivity: (activity) => ui.onActivity?.(activity),
+        onRetry: (retry) => ui.onRetry?.(retry),
         onToolCall: (name, input) => {
           // In an engagement, everything the agent does is on the record, not only what reached the network.
           if (!["read", "search", "todo", "ask", "lsp"].includes(name)) evidence?.add("action", { tool: name, input });
