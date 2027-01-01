@@ -34,6 +34,8 @@ export interface SavedSession extends Omit<SessionHead, "working"> {
   messages: Message[];
   /** What the person typed, in order. The conversation also holds notes keyser wrote for the model, and this tells them apart. */
   said?: string[];
+  /** Set when it was held in private mode, so that carrying on with it does not send it somewhere else. */
+  private?: boolean;
 }
 
 export interface OpenedSession extends SavedSession {
@@ -177,7 +179,7 @@ export function saveSession(session: SavedSession, env: Env = process.env, opts:
   // the messages, which is what lets a list be shown without reading them.
   const tmp = `${path}.tmp`;
   try {
-    put(tmp, JSON.stringify({ id, cwd, model, updated, title, messages, said }), "w");
+    put(tmp, JSON.stringify({ id, cwd, model, updated, title, private: session.private || undefined, messages, said }), "w");
   } catch (e) {
     // On a full disk the half that fitted is in the way of everything else.
     rmSync(tmp, { force: true });

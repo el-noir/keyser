@@ -149,7 +149,8 @@ describe.skipIf(process.platform !== "win32")("commands under the Windows write-
     expect({ backend: on.sandbox.backend, why: on.sandbox.why }).toEqual({ backend: "restricted", why: undefined });
     expect(defaultShell().kind).toBe("powershell");
     expect(describeSandbox(on.sandbox)).toContain("access denied");
-  });
+    // The first one to need the sandbox builds it, which takes a slow machine longer than a test usually gets.
+  }, 60_000);
 
   test("a command writes in the working folder and its temp folder, reads elsewhere, and cannot write elsewhere", async () => {
     const { cwd, outside, call } = open();

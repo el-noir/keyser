@@ -5,7 +5,7 @@ import { COMPACT_REQUEST, COMPACT_SYSTEM, compactedMessage, isOverflow, renderTr
 import { FAIL_FIRST_NOTE, type CompletionGate, type GateVerdict } from "../proof/gate.ts";
 import { costOf, type Profile } from "../model/profile.ts";
 import type { Sandbox } from "../sandbox/sandbox.ts";
-import { executeCalls, type Tool } from "../tools/index.ts";
+import { executeCalls, tidyCalls, type Tool } from "../tools/index.ts";
 import { nullTrace, summarize, type RunStatus, type Summary, type Trace } from "../trace.ts";
 import { addUsage, zeroUsage, type Activity, type Message, type ModelResponse, type Provider, type ToolCall, type ToolResult, type Usage } from "../types.ts";
 
@@ -84,6 +84,8 @@ const CUT_OFF_CALL = "This call was not run: your reply hit the output limit bef
 const MAX_CUT_OFFS = 3;
 /** The same for a provider that keeps pausing. */
 const MAX_PAUSES = 30;
+/** The same for a model that answers with nothing at all. */
+const MAX_EMPTY = 3;
 /** The same step with the same result this many times in a row draws a warning to the model, and twice as many ends the run. */
 const STUCK_FAILING = 3;
 const STUCK_SAME = 8;
@@ -115,10 +117,12 @@ export class Agent {
     });
   }
 
-  /** Queue a message for the model. It is delivered before the next model call, without interrupting a running tool. */
   /** The most one task may cost, in US dollars. The session can change it between tasks. Has no effect for a model with no known price. */
   budgetUsd: number | undefined;
+  /** What each file held when the model last read or wrote it. */
+  private seen = new Map<string, string>();
 
+  /** Queue a message for the model. It is delivered before the next model call, without interrupting a running tool. */
   steer(text: string): void {
     this.steering.push(text);
   }
@@ -255,10 +259,8 @@ export class Agent {
     let repeats = 0;
     let turnsThisRun = 0;
     let cutOffs = 0;
-    /** The last answer was empty and the model was told. */
-    let empty = false;
-    /** A tool has run in this task. */
-    let acted = false;
+    /** Empty answers in a row. The model was told after each. */
+    let empty = 0;
     // One failed summary is enough for a task, and the next task may find the cause gone.
     this.compactFailed = false;
     const costAtStart = this.cost() ?? 0;
@@ -266,7 +268,7 @@ export class Agent {
     let lastText = "";
 
     const end = (status: RunStatus, error?: string): RunResult => {
-      this.closeOpenCalls(status === "aborted" ? "Interrupted by the user before this call finished." : "This call did not finish: the run stopped.");
+      this.closeOpenCalls(status === "aborted" ? "Not run: the work was interrupted before this call." : "This call did not finish: the run stopped.");
       const summary = this.summary(status, startedAt, error);
       this.activeMs = summary.duration_ms;
       const unverified = status === "done" ? opts.gate?.open() : undefined;
@@ -362,6 +364,7 @@ export class Agent {
         const nothing = !response.message.text.trim() && !response.message.toolCalls.length;
         if (!nothing || response.stop === "pause") this.messages.push(response.message);
         if (response.message.text) lastText = response.message.text;
+        tidyCalls(response.message.toolCalls, opts.tools);
         trace.event("model", {
           turn: this.turns,
           ms: Date.now() - callStarted,
@@ -395,16 +398,16 @@ export class Agent {
         }
         cutOffs = 0;
 
-        // Nothing at all is not "done". The model is asked once more, and told, since the same question may get the same silence.
-        if (nothing && !empty) {
-          empty = true;
-          this.messages.push({ role: "user", text: EMPTY_NOTE });
-          trace.event("retry", { trouble: "empty", attempt: 1, wait_ms: 0, took_back: heard.length });
-          opts.onRetry?.({ why: "The model sent an empty answer.", line: "The model sent an empty answer. Asking it once more.", attempt: 1, waitMs: 0, takeBack: heard.length });
+        // Nothing at all is not "done". The model is told and asked again, since the same question may get the same silence.
+        if (nothing) {
+          if (++empty > MAX_EMPTY) return end("error", `The model sent an empty answer ${empty} times in a row, so the work is not known to be finished. What was done so far is kept. Type "continue", or choose another model.`);
+          // The note is there already when the last answer was empty too.
+          if (empty === 1) this.messages.push({ role: "user", text: EMPTY_NOTE });
+          trace.event("retry", { trouble: "empty", attempt: empty, wait_ms: 0, took_back: heard.length });
+          opts.onRetry?.({ why: "The model sent an empty answer.", line: "The model sent an empty answer. Asking it again.", attempt: empty, waitMs: 0, takeBack: heard.length });
           continue;
         }
-        if (nothing && !lastText && !acted) return end("error", "The model sent an empty answer twice, so nothing was done. Send the message again, or choose another model.");
-        empty = false;
+        empty = 0;
 
         if (calls.length === 0) {
           // The model is done, unless the user queued something while it worked. The record is waited for first, so
@@ -436,13 +439,12 @@ export class Agent {
           await opts.onStep({ kind: "tools", turn: this.turns, messages: this.messages.length, label: calls.map((c) => (c.name === "bash" ? `run ${String(c.input.command ?? "").replace(/\s+/g, " ").slice(0, 60)}` : typeof c.input.path === "string" ? `${c.name} ${c.input.path}` : c.name)).join(", ") });
         }
         const ran = await executeCalls(calls.filter((c) => !declined.has(c.id)), opts.tools, {
-          cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal,
+          cwd: opts.cwd, profile: opts.profile, spillDir: opts.spillDir, sandbox: opts.sandbox, signal: opts.signal, seen: this.seen,
           ...(checkpoints ? { checkpoint: (path: string) => checkpoints.save(path) } : {}),
         });
         // Results go back in the order the model asked, whether a call ran or was declined.
         const results = calls.map((c) => declined.get(c.id) ?? ran.find((r) => r.id === c.id)!);
         this.pushResults(results, Date.now() - toolsStarted);
-        acted = true;
         // A model that makes the same calls and gets the same results is going nowhere. It is told once, then stopped,
         // so a run without a turn limit cannot spend without end.
         const step = JSON.stringify([calls.map((c) => [c.name, c.input]), results.map((r) => [r.isError, r.output])]);
@@ -456,7 +458,8 @@ export class Agent {
           trace.event("stuck", { kind: "stopped", repeats });
           return end("error", `Stopped because the agent repeated the same step ${repeats} times with the same result (${calls.map((c) => c.name).join(", ")}). Nothing more was spent on it. Tell it what to try instead, or type "continue".`);
         }
-        if (opts.gate) for (const c of calls) opts.gate.observe(c, results.find((r) => r.id === c.id)!);
+        // A command that was stopped has not failed, and the model should not be sent back to it later.
+        if (opts.gate) for (const [i, c] of calls.entries()) if (!opts.signal?.aborted || !results[i]!.isError) opts.gate.observe(c, results[i]!);
       }
     } catch (err) {
       if (opts.signal?.aborted) return end("aborted");

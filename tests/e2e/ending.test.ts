@@ -83,6 +83,27 @@ for (const [name, { how, code, says }] of Object.entries(ends)) {
   }, 60_000);
 }
 
+test.skipIf(process.platform === "win32")("a single task killed in the middle can be carried on with, by another single task or in a session", async () => {
+  const d = sit();
+  const work = long(d);
+  const proc = d.spawn(["run", "--model", "lab/m1", "--prompt", work.message]);
+  const started = await work.underway();
+  proc.kill("SIGKILL");
+  await proc.exited;
+  for (const pid of started) expect(await until(() => !there(pid))).toBe(true);
+  expect(saved(d)).toMatchObject([{ working: { live: false } }]);
+
+  const next = await d.keyser(["-p", "continue", "-c", "--model", "lab/m1"]);
+  expect(next).toMatchObject({ code: 0, stdout: "All tidy.\n" });
+  expect(readFileSync(join(d.project, "rest.txt"), "utf8")).toBe("the rest");
+  expect(saved(d)).toMatchObject([{ title: expect.stringContaining("tidy up") }]);
+  expect(saved(d)[0]!.working).toBeUndefined();
+
+  // Work in a copy that is thrown away keeps nothing.
+  expect((await d.keyser(["run", "--model", "lab/m1", "--no-save", "--prompt", task("look", ["Seen."])])).stdout).toBe("Seen.\n");
+  expect(saved(d)).toHaveLength(1);
+}, 60_000);
+
 test.skipIf(NO_TERMINAL)("a fault inside keyser saves the work, gives the terminal back and says where the details are", async () => {
   const d = sit();
   // Put in from outside, since there is no fault to be had on demand.

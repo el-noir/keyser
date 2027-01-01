@@ -116,7 +116,7 @@ export function workerRunner(setup: WorkerSetup): WorkerRunner {
     if (!store || !start) return { ...report, error: "git is needed to see what a worker changed, and it is not installed" };
     const promptFile = join(root, "task.txt");
     writeFileSync(promptFile, job.prompt);
-    const command = [...selfCommand(), "run", "--unattended", "--no-scope", "--prompt-file", promptFile, "--cwd", copy, "--trace-dir", traceDir, ...setup.flags()];
+    const command = [...selfCommand(), "run", "--unattended", "--no-scope", "--no-save", "--prompt-file", promptFile, "--cwd", copy, "--trace-dir", traceDir, ...setup.flags()];
     setup.onProgress?.(`worker ${n} started: ${job.description}`);
     report.text = await new Promise<string>((done) => {
       const child = spawn(command[0]!, command.slice(1), { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, [WORKER_ENV]: "1" } });

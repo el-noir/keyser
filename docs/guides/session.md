@@ -145,6 +145,8 @@ do something else, just start typing. `/resume` marks such conversations as "cut
   is not being saved and why, keeps trying, and says when it is saved again.
 - **A damaged file.** Of each conversation the save before the last is kept too. When the file itself cannot be read,
   that one is opened, and a line says from when it is.
+- **A single task.** `keyser -p` and `keyser run` save their conversation too. `keyser -c` carries on with it in a
+  session, and `keyser -p "and now the tests" -c` with one more task. `--no-save` leaves nothing to carry on with.
 - **A fault in keyser itself.** The conversation is saved, and the details are written to a file under
   `~/.keyser/logs`. They say what went wrong inside the program. Nothing is sent anywhere.
 

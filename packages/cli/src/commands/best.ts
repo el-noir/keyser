@@ -151,7 +151,7 @@ export async function best(args: string[]): Promise<number> {
       const start = store.take({ kind: "run", label: "start" });
       const pass = (flag: "budget" | "max-turns" | "effort" | "sandbox") => (values[flag] === undefined ? [] : [`--${flag}`, values[flag]!]);
       const command = [
-        ...selfCommand(), "run", "--prompt-file", promptFile, "--cwd", dir, "--trace-dir", traceDir, "--no-scope",
+        ...selfCommand(), "run", "--prompt-file", promptFile, "--cwd", dir, "--trace-dir", traceDir, "--no-scope", "--no-save",
         ...(model ? ["--model", model] : []), ...(check ? ["--check", check] : ["--gate"]), ...(values["fail-first"] ? ["--fail-first"] : []),
         ...pass("budget"), ...pass("max-turns"), ...pass("effort"), ...pass("sandbox"), ...(values["allow-net"] ? ["--allow-net"] : []),
       ];

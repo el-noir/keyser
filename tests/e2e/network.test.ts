@@ -91,8 +91,8 @@ for (const wire of WIRES) {
     d.close();
     const always = await run(wire, () => "empty");
     expect(always.code).not.toBe(0);
-    expect(always.stderr).toContain("The model sent an empty answer twice");
-    expect(d.model.requests.length).toBe(2);
+    expect(always.stderr).toContain("The model sent an empty answer 4 times in a row");
+    expect(d.model.requests.length).toBe(4);
   }, 30_000);
 
   test(`what waiting cannot fix (${wire}) ends at once and says what it was`, async () => {

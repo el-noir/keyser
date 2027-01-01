@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `keyser -p` and `keyser run` save their conversation, so one that was cut off can be carried on with: `keyser -c`, or
+  `keyser -p "..." -c`. `--no-save` turns that off for one task.
+- When you interrupt a command, the agent sees what it had printed so far, and what it had not started.
+- A command that never stops printing no longer fills the disk, and a full disk no longer loses a command's output.
+- A full disk no longer leaves a file empty or half written when the agent changes it.
+- The agent does not replace a file that you changed after it last read it. It reads it again first.
+- An edit works when only the spacing differs from the file, such as spaces where the file has tabs, and the file's own
+  spacing is kept. Before, the agent had to read the file again and retry.
+- Files in older kinds of text, and the two-byte files of Windows PowerShell, can be read and changed without damage.
+- Small mistakes in a model's tool calls, such as a line break inside a text or a number in quotes, no longer cost a
+  round. Arguments that cannot be read at all no longer end the task on strict servers.
+- A conversation held in private mode is carried on in private mode, also when you forget the flag.
+- A model that answers with nothing is asked up to three more times, and a task that ends that way is never called done.
 - In the desktop app, work goes on by itself when one of the programs behind the window is lost. Work that was cut off
   is offered again in its chat.
 - A window of the desktop app that crashes or hangs comes back with its chats, tabs, unsent words and unsaved edits.

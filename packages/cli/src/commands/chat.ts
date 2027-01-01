@@ -20,7 +20,7 @@ import { cutShort, leave, leaving, onLeaving } from "../io/leaving.ts";
 import { checkModelName, effortsFor, listModels } from "../providers/models.ts";
 import { EFFORT_HELP } from "@agent-harness/tui/session/slash.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
-import { Keeper } from "../session/keep.ts";
+import { Keeper, Saver } from "../session/keep.ts";
 import { listSessions, newSessionId, readSession, settleSession, type SessionHead } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
 import { receiptMarkdown, receiptRows, receiptText } from "../proof/receipt.ts";
@@ -171,6 +171,7 @@ export function hostFor(session: Session, version: string): ConversationHost {
     resume: async (wanted) => {
       const saved = readSession(session.cwd, wanted);
       if (!saved) throw new Error("That conversation is no longer saved, or its file is damaged.");
+      if (saved.private && !session.private) throw new Error(`That conversation was held in private mode, and this session is not. Open it with: keyser --session ${saved.id}`);
       await session.start({ model: saved.model, messages: saved.messages, checkpointsFor: saved.id });
       kept.turnTo(saved.id, saved);
       return saved.title;
@@ -320,34 +321,9 @@ export async function effort(args: string[]): Promise<number> {
 
 async function plain(session: Session): Promise<number> {
   const { cwd, resumed, quiet, err, endLine, withInstructions } = session;
-  const kept = new Keeper(session);
-  let task = "";
+  const saver = new Saver(session);
+  const { kept } = saver;
   let running: Promise<unknown> | undefined;
-  let unsaved = "";
-  /** Saves the conversation as it stands. The work goes on when that fails, and the person is told once. */
-  const keep = (working: boolean) => {
-    try {
-      kept.save(task, working);
-      if (unsaved) say("keyser: this conversation is being saved again.");
-      unsaved = "";
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      if (!unsaved) {
-        endLine();
-        say(`keyser: this conversation is not being saved: ${why}. The work goes on, and saving is tried again as it does.`);
-      }
-      unsaved = why;
-    }
-  };
-  const { onToolCall, onToolResult } = session.ui;
-  session.ui.onToolCall = (name, input) => {
-    onToolCall(name, input);
-    keep(true);
-  };
-  session.ui.onToolResult = (result) => {
-    onToolResult(result);
-    keep(true);
-  };
   err(`keyser · ${session.model}${session.effort ? ` · effort ${session.effort}` : ""} · ${session.sandboxNote}\n${cwd}\n`);
   if (resumed) err(`Continuing "${resumed.title}" (${resumed.messages.filter((m) => m.role === "user").length} messages so far).\n`);
   else err("Type /help for commands.\n");
@@ -357,14 +333,14 @@ async function plain(session: Session): Promise<number> {
   let first = !resumed;
   const send = (text: string) => {
     const work = async () => {
-      task = text;
+      saver.task = text;
       // The agent is read from the session each time: /model and /effort replace it.
       const run = session.agent.run(first ? withInstructions(text) : text);
-      keep(true);
+      saver.save(true);
       const result = await run;
       first = false;
       endLine();
-      keep(cutShort());
+      saver.save(cutShort());
       if (quiet && result.text) show(process.stdout, result.text.trimEnd() + "\n");
       if (result.error) show(process.stderr, `keyser: ${result.status}: ${result.error}\n`);
       if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
@@ -376,10 +352,10 @@ async function plain(session: Session): Promise<number> {
     running = done.catch(() => {});
     return done;
   };
-  const ended = () => (unsaved ? `This conversation could not be saved: ${unsaved}.` : kept.title ? "This conversation is saved. To carry on with it: keyser -c" : undefined);
+  const ended = () => (saver.unsaved ? `This conversation could not be saved: ${saver.unsaved}.` : kept.title ? "This conversation is saved. To carry on with it: keyser -c" : undefined);
   onLeaving(async () => {
     await running;
-    if (unsaved) keep(cutShort());
+    if (saver.unsaved) saver.save(cutShort());
     return ended();
   });
   const say = (text: string) => process.stderr.write(text + "\n");
@@ -444,8 +420,8 @@ async function plain(session: Session): Promise<number> {
     else if (line && !(await send(line))) break;
   }
   if (leaving()) return over();
-  if (unsaved) keep(false);
-  if (unsaved) say(`\nkeyser: ${ended()}`);
+  if (saver.unsaved) saver.save(false);
+  if (saver.unsaved) say(`\nkeyser: ${ended()}`);
   else if (kept.title) err("\nSaved. Continue with: keyser -c\n");
   return 0;
 }
