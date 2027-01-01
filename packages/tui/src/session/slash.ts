@@ -197,7 +197,7 @@ export const COMMANDS: Command[] = [
     run: async (_arg, { host, say, pick, clear, setFresh, recap }) => {
       const sessions = host.sessions();
       if (!sessions.length) return say("No saved conversations for this folder yet.");
-      const id = await pick("Continue which conversation?", sessions.slice(0, 50).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: when(s.updated) })));
+      const id = await pick("Continue which conversation?", sessions.slice(0, 50).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: `${when(s.updated)}${s.working?.live ? " · being worked on in another window" : s.working ? " · cut off" : ""}` })));
       if (!id) return;
       const title = await host.resume(id);
       clear();

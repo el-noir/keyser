@@ -72,6 +72,8 @@ export interface SessionEntry {
   id: string;
   title: string;
   updated: string;
+  /** Set when a message was being worked on at the last save: in another window right now, or not any more. */
+  working?: { live: boolean };
 }
 
 export interface TuiHost {
@@ -85,8 +87,24 @@ export interface TuiHost {
   firstTask?: string;
   /** Set when the session continues a saved one. */
   resumedTitle?: string;
-  /** Saves the conversation. Called after every reply, with the message that started it. */
-  save: (lastMessage: string) => void;
+  /** Set when that conversation stopped in the middle of work, so the work can be carried on. */
+  resumedCutOff?: boolean;
+  /** The last conversation in this folder, when it stopped in the middle of work and this is a new one. */
+  cutOff?: SessionEntry;
+  /** Cut-off work the person let go. It stays saved and is not offered again. */
+  settle?: (id: string) => void;
+  /**
+   * Saves the conversation, with the message that started the work. Called as the work begins and after every step with
+   * `working`, and once more when it ends. Throws when it cannot be saved, with the reason in words for the person.
+   */
+  save: (lastMessage: string, working?: boolean) => void;
+  /** Notes something the person typed while the agent worked, which is saved with the next step. */
+  heard?: (text: string) => void;
+  /**
+   * Takes what has to happen before the program ends on a signal, a closed window or a fault. It returns a sentence for
+   * the person on what became of the conversation.
+   */
+  onLeaving?: (close: () => Promise<string | undefined>) => void;
   newSession: () => Promise<void>;
   sessions: () => SessionEntry[];
   /** Loads a saved session and returns its title. */

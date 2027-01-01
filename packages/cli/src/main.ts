@@ -22,6 +22,7 @@ import { firstRun, setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
 import { loadSettings } from "./config/settings.ts";
 import { interactive } from "./io/input.ts";
+import { watchForFaults } from "./io/leaving.ts";
 import { USAGE, UsageError } from "./io/usage.ts";
 import pkg from "../package.json" with { type: "json" };
 
@@ -153,6 +154,7 @@ async function main(argv: string[]): Promise<number> {
 // proxy. It then serves connections until the sandbox ends, and never returns to the command line.
 if (import.meta.main && process.argv[2] === BRIDGE_WORD) runBridge(process.argv[3]!, Number(process.argv[4]));
 else if (import.meta.main) {
+  watchForFaults();
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e) => {

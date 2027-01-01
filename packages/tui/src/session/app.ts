@@ -5,6 +5,7 @@ import type { Message, ToolCall } from "@agent-harness/core/types.ts";
 import { nextMode, questionFor, type ApprovalMode, type Question } from "./approvals.ts";
 import { Footer, gitBranch, shortPath } from "../components/footer.ts";
 import { Panel } from "../components/panel.ts";
+import { when } from "../setup/prompt.ts";
 import { arrived, caret, comet, fade, motion, setMotion, shimmer, spinner, wantsMotion } from "../style/motion.ts";
 import { ProofMeter } from "../components/proofmeter.ts";
 import { WELCOME_MS, welcome } from "../components/welcome.ts";
@@ -17,6 +18,11 @@ import { ToolCard, callParts, diffLines, setDiffStyle, type DiffStyle } from "..
 
 /** Commands that are safe to run while the agent is in the middle of a turn. */
 const ANY_TIME = new Set(["help", "cost", "mode", "permissions", "diff", "quit"]);
+
+/** What is sent when cut-off work is carried on. The desktop app sends the same. */
+const CARRY_ON = "Carry on from where you stopped.";
+/** A command that ignores being asked to stop is ended after two seconds, so this is enough for any. */
+const STOPPING_MS = 3000;
 
 const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
 
@@ -87,6 +93,11 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const always = new Set<string>();
   const spent = new Map<object, Summary>();
   let finish: (code: number) => void = () => {};
+  /** The message being worked on, the work itself, and whether the program is ending under it without the person asking. */
+  let task = "";
+  let running: Promise<void> | undefined;
+  let cutShort = false;
+  let unsaved = "";
 
   const panel = new TaskPanel(meter, () => (spent.size ? usageLine([...spent.values()]) : ""));
   for (const key of ["theme", "diff", "panel"] as const) look(key, host.look?.[key]);
@@ -119,6 +130,18 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     insert(new UserMessage(text, note));
   };
   const refresh = () => tui.requestRender();
+  /** Saves the conversation as it stands. The work goes on when that fails, and the person is told once. */
+  const keep = (working: boolean) => {
+    try {
+      host.save(task, working);
+      if (unsaved) say(dim("This conversation is being saved again."));
+      unsaved = "";
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      if (!unsaved) say(yellow(`This conversation is not being saved: ${why}. The work goes on, and saving is tried again as it does.`));
+      unsaved = why;
+    }
+  };
   /** Keeps the screen redrawing for a short arrival or fade, then stops. Does nothing when motion is off. */
   const animate = (ms: number) => {
     if (!motion()) return;
@@ -216,6 +239,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     cards.push(card);
     insert(card);
     working(callParts(name, input).join(" ").slice(0, 60));
+    if (busy) keep(true);
   };
   session.ui.onToolResult = (result) => {
     const card = cards.find((c) => !c.done && c.name === result.name);
@@ -224,6 +248,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (card) panel.saw(card.name, card.input, result.isError);
     working("Thinking");
     tui.requestRender();
+    if (busy) keep(true);
   };
   session.ui.onGate = (verdict) => {
     endBlock();
@@ -248,6 +273,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       onNote = (text) => {
         onNote = undefined;
         showUser(text);
+        host.heard?.(text);
         resolve(`The user said: ${text}`);
       };
     });
@@ -367,8 +393,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     animate(500);
   };
 
-  const send = async (text: string) => {
+  const send = (text: string) => (running = work(text));
+  const work = async (text: string) => {
     busy = true;
+    task = text;
     endBlock();
     cards = [];
     showUser(text === host.initPrompt ? "/init" : text);
@@ -387,7 +415,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     const agent = session.agent;
     let ended: "ok" | "bad" | "work" = "work";
     try {
-      const result = await agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      const run = agent.run(fresh ? session.withInstructions(text) : text, turn.signal);
+      // The message is in the conversation from here on, so nothing typed is lost whatever happens next.
+      keep(true);
+      const result = await run;
       fresh = false;
       spent.set(agent, result.summary);
       if (result.status === "aborted") say(dim("Interrupted. The conversation is kept; type to carry on."));
@@ -396,11 +427,12 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       else if (result.status !== "done" && result.status !== "max_cost") say(yellow(`Stopped: ${result.status.replace("_", " ")}.`));
       ended = result.error ? "bad" : result.status === "done" ? "ok" : "work";
       if (result.unverified) say(yellow(`⚠ ${host.unverifiedLine(result.unverified)}`));
+      keep(cutShort);
       showReceipt();
-      host.save(text);
     } catch (e) {
       say(red(e instanceof Error ? e.message : String(e)));
       ended = "bad";
+      keep(cutShort);
     }
     // The edge of the typing box shows how the task ended, then settles.
     const endedAt = Date.now();
@@ -419,12 +451,62 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     refresh();
   };
 
-  const quit = () => {
+  let closing: Promise<string | undefined> | undefined;
+  /** Stops the work, gives the terminal back and saves. Says what became of the conversation. */
+  const close = () => (closing ??= (async () => {
     turn?.abort(new Error("interrupted"));
     loader.stop();
     clearInterval(ticker);
+    // First of all, since whoever ends the program may not wait for the rest.
+    if (busy) keep(true);
     tui.stop();
+    await Promise.race([running, new Promise((r) => setTimeout(r, STOPPING_MS))]);
+    // There may be room again by now.
+    if (unsaved) keep(false);
+    if (unsaved) return `This conversation could not be saved: ${unsaved}.`;
+    return task || host.resumedTitle ? "This conversation is saved. To carry on with it: keyser -c" : undefined;
+  })());
+  host.onLeaving?.(() => {
+    cutShort = busy;
+    return close();
+  });
+  const quit = () => void close().then((said) => {
+    if (said) terminal.write(`${unsaved ? yellow(said) : dim(said)}\r\n`);
     finish(0);
+  });
+
+  /** Work that was cut off, by a crash or a closed window, is offered again as the session opens. */
+  const offerToCarryOn = async () => {
+    const last = host.cutOff;
+    if (!last && !host.resumedCutOff) return;
+    const asked = pick("", [
+      { value: "go", label: "Carry on", description: "the agent goes on from where it stopped" },
+      ...(last ? [{ value: "open", label: "Open it and wait for me" }] : []),
+      { value: "leave", label: last ? "Leave it" : "Not now", description: last ? "it stays saved, under /resume" : "" },
+    ], new Panel(yellow(bold(last ? "The last work here was cut off" : "This work was cut off")), yellow, () => [
+      ...(last ? [bold(last.title || "(untitled)"), ""] : []),
+      dim(`Keyser stopped in the middle of it${last ? `, ${when(last.updated)}` : ""}. Everything up to then is kept.`),
+    ]));
+    // Someone who starts typing wants something else, and their words go in the box.
+    typeInPicker = (data) => {
+      if (data < " " && !data.startsWith("\x1b[200~")) return false;
+      closePicker?.();
+      editor.handleInput(data);
+      return true;
+    };
+    const answer = await asked;
+    try {
+      if (answer === "leave") host.settle?.(last?.id ?? "");
+      if (answer !== "go" && answer !== "open") return;
+      if (last) {
+        const title = await host.resume(last.id);
+        fresh = false;
+        say([dim(`Continuing "${title}".`), ...recap(session.agent.messages)].join("\n"));
+      }
+      if (answer === "go") void send(CARRY_ON);
+    } catch (e) {
+      say(red(e instanceof Error ? e.message : String(e)));
+    }
   };
 
   const context: CommandContext = {
@@ -480,6 +562,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     if (text.startsWith("/")) return void command(text);
     if (busy) {
       session.agent.steer(text);
+      host.heard?.(text);
+      keep(true);
       return showUser(text, session.agent.steerHint ?? "(the agent sees this before its next step)");
     }
     void send(text);
@@ -546,7 +630,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
     compose();
     refresh();
     tui.start();
-    if (host.firstTask?.trim()) void send(host.firstTask);
+    if (host.firstTask?.trim()) {
+      if (host.cutOff) say(dim(`The last conversation here, "${host.cutOff.title}", was cut off in the middle of its work. /resume opens it.`));
+      void send(host.firstTask);
+    } else void offerToCarryOn();
   });
 }
 
