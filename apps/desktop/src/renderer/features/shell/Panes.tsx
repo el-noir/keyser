@@ -66,7 +66,7 @@ const content = ({ id, data }: TabNode<Pane>) => {
 };
 const renderTab = (tab: TabNode<Pane>, props: TabRenderProps) => <Tab tab={tab} props={props} />;
 const renderTools = (set: TabsetNode<Pane>) => <Tools set={set} />;
-const renderSeam = (orientation: Orientation) => <Separator className="pane-seam" style={orientation === "horizontal" ? { width: 1 } : { height: 1 }} />;
+const renderSeam = (orientation: Orientation) => <Separator className="pane-seam" style={orientation === "horizontal" ? { width: 6 } : { height: 6 }} />;
 const lazy = (tab: TabNode<Pane>) => tab.data.kind === "file";
 
 export function Panes({ layout }: { layout: Layout }) {

@@ -1,27 +1,54 @@
-/* Colour comes from code, file icons and git. Everything else is grey. */
+/* Surfaces are near-black panels that float on a darker window. One accent says where Keyser is and what it is doing;
+   each kind of step has a colour of its own, and the rest of the colour comes from code, file icons and git. */
+@property --turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 :root {
-  --chat: #1d1d1d; --bar: #262626; --editor: #181818; --terminal: #131313; --raised: #2b2b2b; --selected: #353535; --hover: #ffffff0d; --pressed: #ffffff17;
-  --seam: #0c0c0c; --line: #353535; --line-strong: #4d4d4d; --ring: #ffffff14;
-  --shadow: 0 0 0 1px #0006, 0 2px 6px #0004, 0 18px 44px #0009; --shadow-small: 0 0 0 1px #0005, 0 4px 14px #0007;
-  --text: #ebebea; --text-2: #b5b5b3; --text-3: #8b8b89;
-  --button: #ececea; --button-text: #161616; --focus: #9cc4ee;
-  --changed: #dcbf83; --added: #8ccb92; --removed: #e2918b; --working: #7fb6ea; --link: #8fbdf0;
-  --added-line: #22402a99; --added-part: #3b7247aa; --removed-line: #4a242499; --removed-part: #8a3f3caa;
+  --canvas: #08080a; --chat: #121215; --bar: #0d0d10; --editor: #0f0f12; --terminal: #0b0b0d; --raised: #1b1b20; --selected: #2a2a32; --hover: #ffffff0b; --pressed: #ffffff16;
+  --seam: #08080a; --line: #25252c; --line-strong: #3b3b45; --ring: #ffffff12;
+  --shadow: 0 0 0 1px #0008, 0 2px 6px #0005, 0 22px 54px #000b; --shadow-small: 0 0 0 1px #0006, 0 4px 14px #0008;
+  --text: #eeeef1; --text-2: #adadb7; --text-3: #7f7f8b;
+  --button: #eeeef1; --button-text: #121215;
+  --accent: #ff9f43; --accent-2: #ffd166; --accent-ink: #1d1203;
+  --changed: #e3c27f; --added: #7fd492; --removed: #f08d85; --link: #8fc0ff;
+  --added-line: #1d3f2799; --added-part: #2f7043aa; --removed-line: #4a222299; --removed-part: #8a3b38aa;
+  /* What a step is, at a glance: reading, changing, running, looking something up. */
+  --k-read: #7db7ff; --k-edit: #7fd492; --k-run: #c3a6ff; --k-web: #5fd6c8; --k-other: #9a9aa6; --k-think: #4a4a56;
   --ui: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --code: "Commit Mono", Consolas, "SF Mono", monospace;
   /* Corners, from a small control to a floating panel. */
-  --r-1: 4px; --r-2: 6px; --r-3: 8px; --r-4: 11px;
-  /* Movement is short and only ever says where something came from. */
-  --quick: 90ms; --calm: 160ms; --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --r-1: 5px; --r-2: 7px; --r-3: 9px; --r-4: 12px; --r-5: 14px;
+  /* The space between the panels of the window. */
+  --gap: 6px;
+  /* Movement says where something came from and what is alive. Only transform and opacity move, so it stays cheap. */
+  --quick: 100ms; --calm: 180ms; --slow: 420ms; --ease: cubic-bezier(0.2, 0.8, 0.2, 1); --spring: cubic-bezier(0.34, 1.4, 0.5, 1);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --chat: #fff; --bar: #ececea; --editor: #fcfcfb; --terminal: #f6f6f4; --raised: #f3f3f1; --selected: #e1e1de; --hover: #0000000a; --pressed: #00000014;
-  --seam: #d3d3d0; --line: #dcdcd9; --line-strong: #b4b4b0; --ring: #0000;
+  --canvas: #e6e6ea; --chat: #fff; --bar: #ededf0; --editor: #fcfcfd; --terminal: #f6f6f8; --raised: #f3f3f6; --selected: #e2e2e8; --hover: #0000000a; --pressed: #00000014;
+  --seam: #e6e6ea; --line: #dedee4; --line-strong: #b6b6c0; --ring: #0000;
   --shadow: 0 0 0 1px #00000017, 0 2px 6px #0000000f, 0 14px 36px #00000029; --shadow-small: 0 0 0 1px #00000014, 0 4px 14px #0000001f;
-  --text: #1c1c1b; --text-2: #4e4e4c; --text-3: #6d6d68;
-  --button: #1f1f1e; --button-text: #fff; --focus: #1f63b5;
-  --changed: #8a5a00; --added: #22763a; --removed: #b3362e; --working: #1f63b5; --link: #1f63b5;
+  --text: #1b1b1f; --text-2: #4d4d56; --text-3: #6c6c76;
+  --button: #1e1e22; --button-text: #fff;
+  --accent: #d96a00; --accent-2: #f0a020; --accent-ink: #fff;
+  --changed: #8a5a00; --added: #1f7a3a; --removed: #b3362e; --link: #1f63b5;
   --added-line: #dff3e1; --added-part: #ade0b5; --removed-line: #fbe4e2; --removed-part: #f3bcb7;
+  --k-read: #2f74d0; --k-edit: #1f8a43; --k-run: #7a4fd6; --k-web: #0e8f82; --k-other: #6c6c76; --k-think: #c9c9d2;
   color-scheme: light;
+}
+/* The accent is the person's to choose. */
+[data-accent="ocean"] { --accent: #2ec8e0; --accent-2: #7ce8d0; --accent-ink: #03161a; }
+[data-accent="night"] { --accent: #8fa8ff; --accent-2: #c6a5ff; --accent-ink: #0a0d22; }
+[data-accent="mint"] { --accent: #5fe0a0; --accent-2: #c1f28a; --accent-ink: #04170d; }
+[data-accent="rose"] { --accent: #ff7d9c; --accent-2: #ffb38a; --accent-ink: #22060d; }
+[data-accent="mono"] { --accent: #e8e8ec; --accent-2: #ffffff; --accent-ink: #121215; }
+[data-accent="ember"] { --accent: #ff9f43; --accent-2: #ffd166; --accent-ink: #1d1203; }
+:root[data-theme="light"] [data-accent="ember"] { --accent: #d96a00; --accent-2: #f0a020; --accent-ink: #fff; }
+:root[data-theme="light"][data-accent="ocean"], :root[data-theme="light"] [data-accent="ocean"] { --accent: #0787a0; --accent-2: #12a890; --accent-ink: #fff; }
+:root[data-theme="light"][data-accent="night"], :root[data-theme="light"] [data-accent="night"] { --accent: #4a5fe0; --accent-2: #8a5fe0; --accent-ink: #fff; }
+:root[data-theme="light"][data-accent="mint"], :root[data-theme="light"] [data-accent="mint"] { --accent: #148a52; --accent-2: #5a9a10; --accent-ink: #fff; }
+:root[data-theme="light"][data-accent="rose"], :root[data-theme="light"] [data-accent="rose"] { --accent: #d43862; --accent-2: #e0703a; --accent-ink: #fff; }
+:root[data-theme="light"][data-accent="mono"], :root[data-theme="light"] [data-accent="mono"] { --accent: #1e1e22; --accent-2: #55555e; --accent-ink: #fff; }
+:root {
+  --working: var(--accent); --focus: var(--accent);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent); --accent-line: color-mix(in srgb, var(--accent) 42%, transparent);
+  --beam: linear-gradient(90deg, var(--accent), var(--accent-2));
 }

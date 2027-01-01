@@ -7,6 +7,7 @@ import { nameOf } from "@/lib/words.ts";
 import { usePanes } from "@/state/panes.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { fileNamed, useProjectFiles } from "./projectFiles.ts";
+import { useSmooth } from "./smooth.ts";
 
 function openLink(href: string) {
   if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(href)) usePanes.getState().openBrowser(href);
@@ -61,4 +62,7 @@ const NAMES: Record<string, string> = {
 const plugins = [remarkGfm];
 
 /** `live` marks an answer that is still being written. */
-export const Markdown = memo(({ text, live, quiet }: { text: string; live?: boolean; quiet?: boolean }) => <div className={`prose${live ? " live" : ""}${quiet ? " quiet" : ""}`}><ReactMarkdown remarkPlugins={plugins} components={parts}>{text}</ReactMarkdown></div>);
+export const Markdown = memo(({ text, live, quiet }: { text: string; live?: boolean; quiet?: boolean }) => {
+  const shown = useSmooth(text, Boolean(live));
+  return <div className={`prose${live ? " live" : ""}${quiet ? " quiet" : ""}`}><ReactMarkdown remarkPlugins={plugins} components={parts}>{shown}</ReactMarkdown></div>;
+});

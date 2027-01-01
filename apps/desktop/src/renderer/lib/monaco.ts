@@ -38,10 +38,10 @@ function theme(name: string, base: "vs" | "vs-dark", c: Colours, extra: Record<s
   });
 }
 
-theme("keyser-dark", "vs-dark", { text: "#e2e2e0", quiet: "#6e6e6c", comment: "#7c7c7a", keyword: "#c69be0", string: "#a9c98a", number: "#e0a578", type: "#79c8bd", function: "#7fb6ea", back: "#181818", raised: "#2c2c2c", line: "#444444", select: "#3a4a5e" }, {
-  "diffEditor.insertedLineBackground": "#22402a99", "diffEditor.removedLineBackground": "#4a242499", "diffEditor.insertedTextBackground": "#3b7247aa", "diffEditor.removedTextBackground": "#8a3f3caa",
+theme("keyser-dark", "vs-dark", { text: "#e2e2e0", quiet: "#6e6e6c", comment: "#7c7c7a", keyword: "#c69be0", string: "#a9c98a", number: "#e0a578", type: "#79c8bd", function: "#7fb6ea", back: "#0f0f12", raised: "#1b1b20", line: "#3b3b45", select: "#3a4a5e" }, {
+  "diffEditor.insertedLineBackground": "#1d3f2799", "diffEditor.removedLineBackground": "#4a222299", "diffEditor.insertedTextBackground": "#2f7043aa", "diffEditor.removedTextBackground": "#8a3b38aa",
 });
-theme("keyser-light", "vs", { text: "#1c1c1b", quiet: "#90908b", comment: "#75756f", keyword: "#8431b0", string: "#47781d", number: "#a9510f", type: "#0b766c", function: "#1f63b5", back: "#fcfcfb", raised: "#f1f1ef", line: "#c9c9c5", select: "#cfe0f3" }, {
+theme("keyser-light", "vs", { text: "#1c1c1b", quiet: "#90908b", comment: "#75756f", keyword: "#8431b0", string: "#47781d", number: "#a9510f", type: "#0b766c", function: "#1f63b5", back: "#fcfcfd", raised: "#f3f3f6", line: "#b6b6c0", select: "#cfe0f3" }, {
   "diffEditor.insertedLineBackground": "#dff3e1", "diffEditor.removedLineBackground": "#fbe4e2", "diffEditor.insertedTextBackground": "#ade0b5", "diffEditor.removedTextBackground": "#f3bcb7",
 });
 

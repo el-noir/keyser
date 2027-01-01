@@ -4,6 +4,7 @@ import type { AskAnswer, ChatEvent, ChatMethods, Params, PastChat, Result } from
 import { errorText } from "@/lib/words.ts";
 import { account, attempt, useApp } from "./app.ts";
 import { useFiles } from "./files.ts";
+import { followWork, forgetLive } from "./live.ts";
 import { apply, emptyTalk, type Talk } from "./transcript.ts";
 
 export interface Chat {
@@ -64,6 +65,7 @@ export const useChats = create<ChatsState>((set, get) => {
     chats: {}, order: [], active: "", past: [],
     reset: () => {
       early.clear();
+      forgetLive();
       set({ chats: {}, order: [], active: "", past: [] });
     },
     retry: () => {
@@ -106,6 +108,7 @@ export const useChats = create<ChatsState>((set, get) => {
         change(chat.key, ({ early: _, ...c }) => c);
         void send(get().chats[chat.key]!, chat.early);
       }
+      followWork(event, chat.key === get().active);
       if (event.type === "idle") void get().loadPast();
       if (event.type === "idle" || (event.type === "step" && CHANGES.has(event.step.tool))) useFiles.getState().refresh();
     },

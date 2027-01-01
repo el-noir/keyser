@@ -1,5 +1,7 @@
-import { ArrowDown, CaretRight, Check, Circle, CircleHalf } from "@phosphor-icons/react";
+import { ArrowDown, ArrowRight, Bug, CaretRight, Check, Circle, CircleHalf, Compass, Flask } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Mark } from "@/components/Mark.tsx";
+import { firstTasks } from "@/features/setup/tasks.ts";
 import { when } from "@/lib/words.ts";
 import { settleCutOff, useApp } from "@/state/app.ts";
 import { useFiles } from "@/state/files.ts";
@@ -60,7 +62,7 @@ function Conversation({ chat, wide }: { chat: Chat; wide: boolean }) {
   const session = talk.state?.id ?? chat.session;
   const cut = useApp((s) => s.cutOff.some((c) => c.session === session)) && talk.status === "ready" && talk.since === null;
   return (
-    <main className={`chat${wide ? " wide" : ""}`} aria-label="Chat">
+    <main className={`chat ambient${wide ? " wide" : ""}${talk.since !== null ? " working" : ""}`} aria-label="Chat">
       {talk.status === "failed" ? <Failed chat={chat} /> : chat.early ? <div className="talk"><div><Said text={chat.early} /><div className="turn"><div className="fold working"><span className="spinner" aria-hidden /><span>Starting</span></div></div></div></div> : !talk.turns.length ? <Fresh chat={chat} /> : (
         <div ref={scroll} className="talk" onWheel={look} onPointerUp={look} onKeyUp={look} onScroll={(e) => {
           // Reaching the end follows again. Leaving it counts only when the person did it, not when the text grew.
@@ -119,23 +121,38 @@ function Fresh({ chat }: { chat: Chat }) {
   useEffect(() => void loadPast(), []);
   const here = new Set(order.map((k) => chats[k]!.talk.state?.id ?? chats[k]!.session));
   const earlier = past.filter((p) => !here.has(p.id));
+  const empty = useFiles((s) => s.folders[""]?.length === 0);
   if (chat.session && chat.talk.status === "opening") return <div className="fresh"><p>Opening the conversation…</p></div>;
+  const ideas = firstTasks(empty);
   return (
     <div className="fresh">
       <div>
-        <h1>What are we doing in {project?.name}?</h1>
-        <p>Say it in your own words. Keyser reads the project, makes the change and shows you what it did.</p>
+        <div className="hello">
+          <span className="badge"><Mark size={26} /></span>
+          <h1>What are we doing in <em>{project?.name}</em>?</h1>
+          <p>Say it in your own words. Keyser reads the project, makes the change, and shows you every step as it goes.</p>
+        </div>
+        <div className="ideas">
+          {ideas.map((idea, i) => { const Icon = IDEA_ICONS[i % IDEA_ICONS.length]!; return (
+            <button key={idea.label} className={`idea ${IDEA_KINDS[i % IDEA_KINDS.length]}`} aria-label={idea.label} onClick={() => void send(chat, idea.text)}>
+              <i><Icon size={17} /></i><span><b>{idea.label}</b><small>{idea.about}</small></span><ArrowRight size={15} />
+            </button>
+          ); })}
+        </div>
         {earlier.length > 0 && <h2>Earlier chats</h2>}
-        {earlier.slice(0, all ? undefined : 5).map((p) => <button key={p.id} className="earlier" onClick={() => {
+        {earlier.slice(0, all ? undefined : 4).map((p) => <button key={p.id} className="earlier" onClick={() => {
           // The empty chat has done its job.
           open(p.id, p.title);
           if (!chat.draft) close(chat.key);
         }}><span className="cut">{p.title}</span><span className="dim" style={{ whiteSpace: "nowrap" }}>{when(p.updated)}</span></button>)}
-        {!all && earlier.length > 5 && <button className="earlier dim" onClick={() => setAll(true)}>Show all {earlier.length}</button>}
+        {!all && earlier.length > 4 && <button className="earlier dim" onClick={() => setAll(true)}>Show all {earlier.length}</button>}
       </div>
     </div>
   );
 }
+
+const IDEA_ICONS = [Compass, Flask, Bug];
+const IDEA_KINDS = ["k-read", "k-edit", "k-run"];
 
 function Failed({ chat }: { chat: Chat }) {
   const { retry, open, close } = useChats();

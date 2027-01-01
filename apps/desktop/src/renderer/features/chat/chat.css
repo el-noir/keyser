@@ -1,19 +1,21 @@
-/* The conversation. Grey like the rest of the window: colour is left to code, file icons and what git says. */
-.chat { --bubble: var(--raised); --card: color-mix(in srgb, var(--raised) 46%, var(--chat)); --soft: color-mix(in srgb, var(--line) 62%, transparent); height: 100%; background: var(--chat); display: flex; flex-direction: column; min-width: 0; position: relative; }
+/* The conversation, on a panel of its own. */
+.chat { border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; --bubble: var(--raised); --card: color-mix(in srgb, var(--raised) 46%, var(--chat)); --soft: color-mix(in srgb, var(--line) 62%, transparent); height: 100%; background: var(--chat); display: flex; flex-direction: column; min-width: 0; position: relative; }
 .talk { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
 .talk > div { display: flex; flex-direction: column; gap: 16px; padding: 22px 22px 30px 26px; font-size: 14.3px; line-height: 1.6; }
 .chat.wide .talk > div, .chat.wide .bottom { width: min(772px, 100%); margin: 0 auto; }
 .chat.wide .talk > div { padding-top: 40px; font-size: 15px; }
 .bottom { flex: none; padding: 0 18px 16px; display: flex; flex-direction: column; gap: 10px; position: relative; }
-.bottom::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 22px; background: linear-gradient(to top, var(--chat), transparent); pointer-events: none; }
+.talk { -webkit-mask-image: linear-gradient(to top, transparent, #000 22px); mask-image: linear-gradient(to top, transparent, #000 22px); }
 .jump { position: absolute; left: 50%; transform: translateX(-50%); bottom: 100%; margin-bottom: 10px; box-shadow: var(--shadow); border: 1px solid var(--line-strong); border-radius: 15px; z-index: 2; }
 
 @keyframes chat-in { from { opacity: 0; transform: translateY(5px); } }
 @keyframes chat-turn { to { transform: rotate(360deg); } }
 @keyframes chat-blink { 50% { opacity: 0; } }
 @keyframes chat-shine { to { background-position: -200% 0; } }
-.said-row, .turn > * { animation: chat-in 0.2s ease-out both; }
-.chat .spinner { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--text); animation: chat-turn 0.75s linear infinite; flex: none; display: block; }
+.said-row, .turn > * { animation: chat-in 0.32s var(--ease) both; }
+.said-row { animation-name: said-in; animation-timing-function: var(--spring); transform-origin: bottom right; }
+@keyframes said-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+.chat .spinner { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, currentColor 24%, transparent); border-top-color: currentColor; animation: chat-turn 0.75s linear infinite; flex: none; display: block; }
 .chat .caret { transition: transform 0.14s ease; color: var(--text-3); flex: none; }
 .chat [aria-expanded="true"] > .caret, .chat .open > .head .caret, .chat .step-item.open .caret { transform: rotate(90deg); }
 
@@ -23,7 +25,7 @@
 .said-line { display: flex; align-items: flex-end; gap: 6px; min-width: 0; max-width: 100%; }
 .said-line > .icon-button { opacity: 0; transition: opacity 0.12s; }
 .said-row:hover .icon-button, .said-line > .icon-button:focus-visible { opacity: 1; }
-.said { background: var(--bubble); border: 1px solid var(--soft); border-radius: 13px 13px 4px 13px; padding: 9px 14px 10px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; min-width: 0; }
+.said { background: linear-gradient(180deg, color-mix(in srgb, var(--bubble) 100%, transparent), color-mix(in srgb, var(--bubble) 82%, var(--chat))); border: 1px solid var(--soft); box-shadow: inset 0 1px 0 var(--ring); border-radius: 15px 15px 5px 15px; padding: 9px 14px 10px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; min-width: 0; }
 .said.folded { max-height: 216px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
 .said-tools { display: flex; gap: 12px; font-size: 12.4px; color: var(--text-3); padding-right: 3px; }
 .said-tools button:hover { color: var(--text); }
@@ -37,14 +39,20 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .fold > span { white-space: nowrap; }
 .fold .sum { color: var(--text-3); padding-left: 9px; border-left: 1px solid var(--line); }
 .fold.working { color: var(--text); }
-.fold.working .caret { display: none; }
 .work-list { display: flex; flex-direction: column; gap: 8px; margin-top: -7px; }
 .steps { font-size: 13px; line-height: 1.5; color: var(--text-3); position: relative; }
-.steps::before { content: ""; position: absolute; left: 6.5px; top: 14px; bottom: 14px; width: 1px; background: var(--line); }
-.step { display: flex; align-items: center; gap: 9px; min-height: 26px; padding: 0 8px 0 0; border-radius: 5px; position: relative; }
+.steps::before { content: ""; position: absolute; left: 9.5px; top: 16px; bottom: 16px; width: 1px; background: linear-gradient(var(--line), var(--line)); }
+.step { --k: var(--k-other); display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 8px 0 0; border-radius: 7px; position: relative; }
+.k-read { --k: var(--k-read); } .k-edit { --k: var(--k-edit); } .k-run { --k: var(--k-run); } .k-web { --k: var(--k-web); } .k-other { --k: var(--k-other); } .k-think { --k: var(--k-think); }
+/* A step arrives from the left, and its mark lands a moment later. */
+.step-item { animation: step-in 0.34s var(--ease) both; }
+@keyframes step-in { from { opacity: 0; transform: translateX(-8px); } }
+.step-item .mark { animation: pop 0.42s var(--spring) 0.06s both; }
 .step.more { cursor: default; }
-.step.more:hover { background: linear-gradient(to right, transparent 20px, var(--hover) 20px); }
-.step .mark { width: 14px; height: 20px; display: grid; place-items: center; flex: none; background: var(--chat); color: var(--text-3); z-index: 1; }
+.step.more:hover { background: linear-gradient(to right, transparent 26px, var(--hover) 26px); }
+.step .mark { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--k) 15%, var(--chat)); box-shadow: 0 0 0 3px var(--chat); color: var(--k); z-index: 1; }
+.step.running .mark { background: color-mix(in srgb, var(--k) 24%, var(--chat)); box-shadow: 0 0 0 3px var(--chat), 0 0 14px color-mix(in srgb, var(--k) 55%, transparent); }
+.step.failed { --k: var(--removed); }
 .step .verb { min-width: 44px; flex: none; color: var(--text-3); }
 .step .what { flex: 1; min-width: 0; font-size: 12.4px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step:hover .what, .step.running .what { color: var(--text); }
@@ -53,7 +61,7 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .step:hover .caret, .step-item.open .caret { opacity: 1; }
 .step.failed .mark, .step.failed .verb { color: var(--removed); }
 .step.running .verb { color: var(--text-2); }
-.step-more { margin: 3px 0 7px 23px; border: 1px solid var(--line); border-radius: 7px; background: var(--editor); overflow: hidden; animation: chat-in 0.16s ease-out both; }
+.step-more { margin: 3px 0 7px 30px; border: 1px solid var(--line); border-radius: 7px; background: var(--editor); overflow: hidden; animation: chat-in 0.16s ease-out both; }
 .step-more .code-lines { max-height: 320px; overflow: auto; padding: 5px 0; }
 .step-more .ran { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line); color: var(--text); font-size: 12.4px; }
 .step-more .ran .cut { flex: 1; }
@@ -62,12 +70,12 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .output { font: 12.4px/19px var(--code); letter-spacing: 0; color: var(--text-2); padding: 8px 12px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .output.failed { box-shadow: inset 2px 0 var(--removed); }
 .now-doing { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 13px; }
-.shine { background: linear-gradient(90deg, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chat-shine 2.2s linear infinite; }
+.shine { background: linear-gradient(90deg, var(--text-2) 35%, var(--text) 50%, var(--text-2) 65%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chat-shine 2.2s linear infinite; }
 
 /* The answer */
 .prose { user-select: text; overflow-wrap: anywhere; min-width: 0; }
 .prose > * + * { margin-top: 12px; }
-.prose.quiet { font-size: 13.4px; line-height: 1.55; color: var(--text-2); padding-left: 23px; }
+.prose.quiet { font-size: 13.4px; line-height: 1.55; color: var(--text-2); padding-left: 30px; }
 .prose ul, .prose ol { padding-left: 22px; }
 .prose li + li, .prose li > ul, .prose li > ol { margin-top: 5px; }
 .prose li::marker { color: var(--text-3); }
@@ -122,7 +130,10 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .proof { border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow: hidden; user-select: text; }
 .proof > header { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 13px; font-size: 13.2px; border-bottom: 1px solid var(--line); }
 .proof > header span { color: var(--text-3); margin-left: 3px; }
-.proof.good > header svg { color: var(--added); }
+.proof.good > header svg { color: var(--added); animation: stamp 0.62s var(--spring) 0.15s both; }
+.proof.good { border-color: color-mix(in srgb, var(--added) 30%, var(--line)); }
+.proof.good > header { background: linear-gradient(90deg, color-mix(in srgb, var(--added) 13%, transparent), transparent 70%); }
+@keyframes stamp { 0% { opacity: 0; transform: scale(2.4) rotate(-24deg); } 60% { opacity: 1; transform: scale(0.9) rotate(4deg); } }
 .proof.open > header svg { color: var(--changed); }
 .proof dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 18px; font-size: 13.2px; line-height: 1.5; padding: 10px 13px 11px; overflow-wrap: anywhere; }
 .proof dl.whole { gap: 9px 18px; }
@@ -181,7 +192,7 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .plan .bar { display: flex; gap: 2px; }
 .plan .bar i { width: 13px; height: 3px; border-radius: 2px; background: var(--line-strong); }
 .plan .bar i.x { background: var(--text-2); }
-.plan .bar i.now { background: var(--working); }
+.plan .bar i.now { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .plan .next { color: var(--text); flex: 1; }
 .plan ol { list-style: none; padding: 4px 13px 10px 11px; display: grid; gap: 5px; max-height: 190px; overflow: auto; border-top: 1px solid var(--line); padding-top: 9px; }
 .plan li { display: flex; gap: 9px; align-items: baseline; color: var(--text-2); }
@@ -192,8 +203,8 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .plan li.now svg { color: var(--working); }
 
 /* The typing box */
-.composer { padding: 12px 9px 8px 14px; position: relative; border-radius: 12px; container-type: inline-size; transition: border-color 0.12s, box-shadow 0.12s; }
-.composer:focus-within { border-color: var(--line-strong); box-shadow: 0 0 0 3px var(--hover); }
+.composer { padding: 13px 10px 9px 15px; position: relative; border-radius: var(--r-5); background: linear-gradient(180deg, var(--raised), color-mix(in srgb, var(--raised) 70%, var(--chat))); box-shadow: inset 0 1px 0 var(--ring), 0 8px 26px #00000024; container-type: inline-size; transition: border-color 0.12s, box-shadow 0.12s; }
+.composer:focus-within { border-color: color-mix(in srgb, var(--accent) 30%, var(--line-strong)); box-shadow: inset 0 1px 0 var(--ring), 0 0 0 3px color-mix(in srgb, var(--accent) 8%, transparent), 0 12px 34px #0000002e; }
 .composer textarea { width: 100%; min-height: 40px; max-height: 240px; resize: none; border: 0; outline: 0; background: none; font-size: 14.3px; line-height: 1.5; padding: 0 4px 0 0; display: block; user-select: text; }
 .composer textarea::placeholder { color: var(--text-3); }
 .chips { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 9px -3px; }
@@ -207,22 +218,44 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 .composer .keys { color: var(--text-3); font-size: 12px; white-space: nowrap; margin-right: 4px; }
 .composer .keys kbd { opacity: 1; color: var(--text-2); }
 @container (max-width: 540px) { .composer .keys { display: none; } }
-.send { width: 30px; height: 30px; border-radius: 8px; background: var(--button); color: var(--button-text); display: grid; place-items: center; flex: none; margin-left: 6px; transition: opacity 0.12s, transform 0.08s; }
-.send:not(:disabled):hover { filter: brightness(0.92); }
+.send { width: 32px; height: 32px; border-radius: 10px; background: var(--beam); color: var(--accent-ink); box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 34%, transparent), inset 0 1px 0 #ffffff55; display: grid; place-items: center; flex: none; margin-left: 6px; transition: opacity 0.12s, transform 0.08s; }
+.send:not(:disabled):hover { filter: brightness(1.08); transform: translateY(-1px); }
 .send:not(:disabled):active { transform: scale(0.94); }
-.send:disabled { opacity: 0.32; }
+.send:disabled { background: var(--selected); color: var(--text-3); box-shadow: none; }
 .mentions { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-height: 268px; overflow: auto; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow); padding: 5px; list-style: none; z-index: 5; }
 .mentions li { display: flex; gap: 9px; align-items: center; height: 30px; padding: 0 9px; border-radius: 6px; }
 .mentions li[aria-selected="true"] { background: var(--selected); }
 
 /* An empty chat */
-.fresh { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: center; justify-items: center; padding: 24px; }
-.fresh > div { width: min(460px, 100%); }
-.fresh h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
-.fresh p { color: var(--text-2); margin: 5px 0 0; line-height: 1.5; user-select: text; }
-.fresh h2 { font-size: 13px; font-weight: 500; color: var(--text-3); margin: 28px 0 5px; }
-.earlier { width: calc(100% + 20px); margin: 0 -10px; padding: 6px 10px; border-radius: 6px; display: flex; gap: 14px; justify-content: space-between; }
+.fresh { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: center; justify-items: center; padding: 24px; position: relative; }
+.fresh > div { width: min(560px, 100%); position: relative; }
+.fresh .hello { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+.fresh .badge { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; margin-bottom: 22px; background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 22%, var(--raised)), var(--raised)); box-shadow: inset 0 0 0 1px var(--accent-line), inset 0 1px 0 #ffffff1f, 0 14px 44px color-mix(in srgb, var(--accent) 26%, transparent); color: var(--accent); animation: badge-in 0.7s var(--spring) both; }
+.fresh .badge .k-mark { color: var(--accent); }
+@keyframes badge-in { from { opacity: 0; transform: translateY(10px) scale(0.7) rotate(-8deg); } }
+.fresh h1 { font-size: 26px; font-weight: 620; letter-spacing: -0.028em; line-height: 1.2; animation: chat-in 0.5s var(--ease) 0.08s both; }
+.fresh h1 em { font-style: normal; background: var(--beam); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.fresh p { color: var(--text-2); margin: 8px 0 0; line-height: 1.5; user-select: text; font-size: 14.4px; animation: chat-in 0.5s var(--ease) 0.14s both; }
+.fresh h2 { font-size: 12.4px; font-weight: 550; color: var(--text-3); margin: 30px 0 7px; letter-spacing: 0.02em; }
+.ideas { display: grid; gap: 8px; margin-top: 24px; }
+.idea { display: flex; align-items: center; gap: 13px; padding: 11px 13px 11px 12px; border-radius: var(--r-4); background: var(--card); box-shadow: inset 0 0 0 1px var(--line); transition: transform var(--calm) var(--ease), box-shadow var(--calm), background var(--calm); animation: chat-in 0.5s var(--ease) both; }
+.idea:nth-child(1) { animation-delay: 0.2s; } .idea:nth-child(2) { animation-delay: 0.27s; } .idea:nth-child(3) { animation-delay: 0.34s; }
+.idea:hover { transform: translateY(-2px); background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent-line), 0 12px 30px #0000003a; }
+.idea:active { transform: translateY(0) scale(0.99); }
+.idea > i { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--k) 15%, transparent); color: var(--k); }
+.idea > span { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.idea b { font-weight: 550; }
+.idea small { font-size: 12.6px; color: var(--text-3); }
+.idea > svg:last-child { color: var(--text-3); opacity: 0; transform: translateX(-4px); transition: opacity var(--calm), transform var(--calm) var(--ease); }
+.idea:hover > svg:last-child { opacity: 1; transform: none; color: var(--accent); }
+.earlier { width: calc(100% + 20px); margin: 0 -10px; padding: 6px 10px; border-radius: 7px; display: flex; gap: 14px; justify-content: space-between; }
 .earlier:hover { background: var(--hover); }
+/* A slow light behind the conversation. It is brighter while Keyser works. */
+.chat::before { content: ""; position: absolute; left: -10%; right: -10%; bottom: -34%; height: 70%; background: radial-gradient(ellipse at 30% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%), radial-gradient(ellipse at 75% 100%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 58%); opacity: 0.35; transition: opacity 0.9s; pointer-events: none; animation: drift 14s ease-in-out infinite alternate; }
+.chat.working::before { opacity: 1; }
+.chat:has(.fresh)::before { opacity: 0.8; }
+@keyframes drift { from { transform: translateX(-4%) scaleY(0.92); } to { transform: translateX(4%) scaleY(1.08); } }
+.chat > * { position: relative; }
 .cut-off { display: flex; gap: 8px; align-items: center; padding: 10px 11px 10px 13px; font-size: 13px; background: var(--card); }
 .cut-off > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
 
@@ -241,3 +274,52 @@ button.fold:hover { background: var(--hover); color: var(--text); }
 :root[data-theme="light"] .picture-veil { background: #000000a6; }
 .picture-veil img { max-width: 100%; max-height: calc(100vh - 68px); border-radius: 8px; box-shadow: var(--shadow); object-fit: contain; }
 .picture-veil .icon-button { position: fixed; top: 52px; right: 16px; width: 30px; height: 30px; background: #000000a8; color: #fff; }
+
+/* The live view of the work */
+.stage { --k: var(--accent); position: relative; border-radius: var(--r-4); background: linear-gradient(180deg, color-mix(in srgb, var(--k) 7%, var(--card)), var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 26%, var(--line)), 0 10px 34px #00000030; overflow: hidden; transition: box-shadow var(--slow); animation: chat-in 0.3s var(--ease) both; }
+.stage > header { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 0 14px 0 13px; font-size: 13.4px; min-width: 0; }
+.stage .doing { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.stage .doing b { font-weight: 550; color: var(--text); }
+.stage .doing b.mono { font-weight: 400; font-size: 12.4px; }
+.stage .shine { white-space: nowrap; }
+/* A thin light that crosses the foot of the view for as long as something is going on. */
+.stage .sweep { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--k), transparent) 0 0 / 38% 100% no-repeat; animation: stage-sweep 1.5s linear infinite; }
+@keyframes stage-sweep { from { background-position: -62% 0; } to { background-position: 162% 0; } }
+.stage .view { border-top: 1px solid color-mix(in srgb, var(--k) 16%, var(--line)); background: var(--editor); animation: view-in 0.28s var(--ease) both; }
+@keyframes view-in { from { opacity: 0; transform: translateY(-4px); } }
+.stage .file { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px 0 12px; font-size: 12.8px; }
+.stage .file b { font-weight: 550; white-space: nowrap; }
+.stage .view .code-lines { padding: 0 0 7px; max-height: 168px; overflow: hidden; }
+/* A change is written out: each line is drawn from left to right, one after the other. */
+.stage .writing .code-line { animation: write-line 0.42s var(--ease) both; }
+.stage .writing .code-line:nth-child(2) { animation-delay: 0.09s; } .stage .writing .code-line:nth-child(3) { animation-delay: 0.18s; } .stage .writing .code-line:nth-child(4) { animation-delay: 0.27s; }
+.stage .writing .code-line:nth-child(5) { animation-delay: 0.36s; } .stage .writing .code-line:nth-child(6) { animation-delay: 0.45s; } .stage .writing .code-line:nth-child(n + 7) { animation-delay: 0.54s; }
+@keyframes write-line { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+.stage .command { padding: 9px 13px 10px; font-size: 12.4px; line-height: 19px; }
+.stage .command .ran { display: flex; gap: 9px; align-items: center; color: var(--text); }
+.stage .command .cursor { width: 7px; height: 15px; border-radius: 1.5px; background: var(--k); animation: chat-blink 1s steps(1) infinite; flex: none; }
+.stage .command .said { margin-top: 5px; color: var(--text-2); white-space: pre; overflow: hidden; }
+.stage .command .said > div { overflow: hidden; text-overflow: ellipsis; animation: step-in 0.28s var(--ease) both; }
+.stage .reading .file { position: relative; overflow: hidden; }
+.stage.running .reading .file::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--k) 18%, transparent), transparent) 0 0 / 45% 100% no-repeat; animation: stage-sweep 1.1s linear infinite; }
+
+/* Where the time went */
+.tape { display: flex; align-items: center; gap: 12px; margin-top: -6px; min-width: 0; }
+.tape .strip { flex: 1; min-width: 0; display: flex; gap: 2px; height: 5px; }
+.tape .strip i { --k: var(--k-other); min-width: 2px; flex-basis: 0; border-radius: 3px; background: var(--k); opacity: 0.85; transition: flex-grow 0.25s linear, opacity var(--quick), transform var(--quick); }
+.tape .strip i.k-think { opacity: 0.5; }
+.tape .strip i:hover { opacity: 1; transform: scaleY(1.8); }
+.tape .strip i.now { opacity: 1; animation: tape-now 1.1s ease-in-out infinite; }
+@keyframes tape-now { 50% { opacity: 0.45; } }
+.tape .legend { display: flex; gap: 12px; font-size: 11.8px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tape .legend span { display: flex; align-items: center; gap: 5px; }
+.tape .legend i { --k: var(--k-other); width: 7px; height: 7px; border-radius: 2px; background: var(--k); }
+.tape:not(.live) { opacity: 0.8; }
+
+/* The typing box while Keyser works: a light runs round its edge. */
+.composer.busy { border-color: transparent; }
+.composer.busy::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; background: conic-gradient(from var(--turn), transparent 0 58%, var(--accent) 78%, var(--accent-2) 88%, transparent 100%), var(--line-strong); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: beam 2.6s linear infinite; pointer-events: none; }
+.composer.busy .send { background: var(--selected); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.stage .follow { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 12px; font-size: 12.2px; color: var(--text-3); white-space: nowrap; transition: background var(--quick), color var(--quick); }
+.stage .follow:hover { background: var(--hover); color: var(--text); }
+.stage .follow[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }

@@ -13,7 +13,9 @@ import { split, summary, type Block, type Turn } from "@/state/transcript.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Pictures, picturesOf } from "./Pictures.tsx";
+import { Stage } from "./Stage.tsx";
 import { Steps, inProject, lines } from "./Steps.tsx";
+import { Tape } from "./Tape.tsx";
 
 /** Most lines of one changed file shown under an answer. The Changes pane has the rest. */
 const LINES = 14;
@@ -41,10 +43,11 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
             {sum && (working || turn.seconds !== undefined) && <span className="sum cut">{sum}</span>}
           </button>
         )}
-        {shown && work.length > 0 && <div className="work-list">{work.map((b, i) => <BlockView key={i} block={b} quiet live={working} />)}</div>}
+        <Tape turn={turn} live={working} />
+        {shown && work.length > 0 && <div className="work-list">{work.map((b, i) => <BlockView key={i} block={b} quiet live={working && (b.kind !== "text" || (i === work.length - 1 && !answer.length))} />)}</div>}
         <Pictures pictures={pictures} />
         {answer.map((b, i) => <BlockView key={i} block={b} live={working && i === answer.length - 1} />)}
-        {working && activity && <div className="now-doing"><span className="shine">{activity}</span></div>}
+        {working && <Stage step={answer.length ? undefined : steps.at(-1)} activity={activity} answering={answer.some((b) => b.kind === "text")} />}
         {!working && <Result turn={turn} steps={steps} chat={chat} last={last} />}
       </div>
     </>
@@ -74,7 +77,7 @@ function Clock({ since }: { since: number }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <><span className="spinner" aria-hidden /><span>{`Working, ${duration((now - since) / 1000)}`}</span></>;
+  return <span>{`Working, ${duration((now - since) / 1000)}`}</span>;
 }
 
 const TONES = { quiet: Info, warning: Warning, error: WarningCircle };

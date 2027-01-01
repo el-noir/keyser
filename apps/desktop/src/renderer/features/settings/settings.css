@@ -15,3 +15,8 @@
 .keys-list .setting:last-child, .keys-list .setting:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
 @media (max-width: 720px) { .keys-list { grid-template-columns: 1fr; } .keys-list .setting:nth-child(odd) { border-right: 0; } }
 .about { display: flex; align-items: center; gap: 8px; margin-top: 26px; font-size: 12.8px; }
+.swatches { display: flex; gap: 7px; flex: none; }
+.swatches button { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; transition: transform var(--calm) var(--spring), box-shadow var(--calm); }
+.swatches button i { width: 16px; height: 16px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.swatches button:hover { transform: scale(1.14); }
+.swatches button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); }
