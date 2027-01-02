@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Desktop app: while Settings are open, the side strip marks only Settings, and pressing Files, Terminal or another item there leaves Settings and shows that thing instead of closing it out of sight.
 - A chat of the desktop app that went back to an earlier message and was closed before the next one can be opened again.
 - Words typed into a permission question, and half an answer that a crash left while you typed more, are still there
   when the conversation is opened again.
