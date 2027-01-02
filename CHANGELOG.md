@@ -6,6 +6,7 @@
 - Words typed into a permission question, and half an answer that a crash left while you typed more, are still there
   when the conversation is opened again.
 - When an answer breaks off and is asked for again while you typed something, its first try no longer stays on the screen.
+  After a crash the newest try is shown, and not the one before it.
 - Stop at a permission question ends the work also when the agent had more questions ready.
 - The newest Claude models (Opus and Sonnet from 5.5, Fable) say between their steps what they found and what comes next.
   Keyser did not ask for these notes, so long work was silent. Now it shows them.

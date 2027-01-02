@@ -109,8 +109,6 @@ function start(session: Session, version: string): Promise<number> {
   };
   const emit = (event: ChatEvent) => {
     flush();
-    // An answer that is begun again takes back what was shown of it.
-    if (event.type === "delta" && "back" in event) writing = writing.slice(0, Math.max(0, writing.length - Number(event.back)));
     wire.emit(event);
   };
   const item = (it: Item) => {
@@ -192,6 +190,9 @@ function start(session: Session, version: string): Promise<number> {
   };
   session.ui.onRetry = (retry) => {
     // The unfinished answer goes, and the line says why and when the next one is due.
+    // What was kept of it for after a crash is out of date with that, so the next piece is kept at once.
+    writing = writing.slice(0, Math.max(0, writing.length - retry.takeBack));
+    kept = 0;
     const held = Math.min(pending.length, retry.takeBack);
     pending = pending.slice(0, pending.length - held);
     if (retry.takeBack > held) emit({ type: "delta", text: "", back: retry.takeBack - held });
