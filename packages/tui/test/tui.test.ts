@@ -878,6 +878,39 @@ test("an answer lost on the way leaves the screen, and one line says so until it
   expect(stopped).toContain("Interrupted.");
 });
 
+test("a lost answer leaves the screen also above what was typed while it was written", async () => {
+  const term = fakeTerminal();
+  const host = fakeHost();
+  const ui = host.session.ui;
+  let go: () => void = () => {};
+  host.session.agent.run = (async () => {
+    ui.onText("The total is ");
+    await new Promise<void>((done) => (go = done));
+    ui.onText("wrong");
+    ui.onRetry!({ line: "Trying again.", why: "The connection dropped.", attempt: 1, waitMs: 1, takeBack: 18 });
+    ui.onText("The sum is right.");
+    return { status: "done", text: "", summary: { input_tokens: 1, output_tokens: 1, cost_usd: null } };
+  }) as never;
+  void runTui(host, term.terminal);
+  await settle();
+  term.type("fix it");
+  term.type("\r");
+  await settle();
+  term.type("and the tests");
+  term.type("\r");
+  await settle();
+  go();
+  await settle();
+  const before = term.drawn().length;
+  term.resize();
+  await settle();
+  const now = term.drawn().slice(before);
+  expect(now).not.toContain("The total is");
+  expect(now).not.toContain("wrong");
+  expect(now).toContain("and the tests");
+  expect(now).toContain("The sum is right.");
+});
+
 test("what is finished is drawn once, however long the conversation, and again in a new look", async () => {
   const card = new ToolCard("edit", { path: "a.ts", old: "one", new: "two" });
   card.finish({ id: "1", name: "edit", output: "ok", isError: false });

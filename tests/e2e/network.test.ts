@@ -151,8 +151,8 @@ for (const wire of WIRES) {
     await a.call("send", { text: task("Read it", [read, ANSWER]) });
     expect((await a.next("idle")).status).toBe("done");
     // What a screen holds after every piece of text: it grows, loses what was lost, and ends as the answer.
-    const held = a.events.reduce<string[]>((all, e) => (e.type === "delta" ? [...all, withDelta(all.at(-1) ?? "", e)] : all), []);
-    expect(held.at(-1)).toBe(ANSWER);
+    const held = a.events.reduce<{ kind: string }[]>((shown, e) => (e.type === "delta" ? withDelta(shown, e) : shown), []);
+    expect(held).toEqual([{ kind: "text", text: ANSWER }] as never);
     expect(a.events.some((e) => e.type === "activity" && /^The connection dropped\. Trying again in \d+ seconds?\.$/.test(e.text))).toBe(true);
 
     await a.call("send", { text: "and once more" });

@@ -27,6 +27,8 @@ export class Keeper {
   /** Everything the person typed in this conversation, in order. */
   said: string[];
   private failed: { at: number; why: Error } | undefined;
+  /** What the conversation was called from which this one went back. */
+  private origin = "";
 
   constructor(private session: Session) {
     this.id = session.id;
@@ -39,6 +41,27 @@ export class Keeper {
     this.id = id;
     this.title = saved?.title ?? "";
     this.said = recorded(saved);
+  }
+
+  /**
+   * After going back to an earlier message. What was left stays saved under its own id, and what is there now is a
+   * conversation of its own that the next message names. It is saved at once: the window may close before that message.
+   */
+  turnBack(): void {
+    // Going back twice without a word in between is still the same one.
+    if (this.title) {
+      const next = newSessionId();
+      this.session.moveHistory(this.id, next);
+      this.id = next;
+      this.origin = this.title;
+      this.title = "";
+    }
+    if (!this.session.agent.messages.length) return;
+    try {
+      this.write(false, this.origin);
+    } catch {
+      // The save with the next message says so.
+    }
   }
 
   /**
@@ -67,8 +90,8 @@ export class Keeper {
     }
   }
 
-  private write(working: boolean): "saved" | "taken" {
-    const { session, id, title, said } = this;
+  private write(working: boolean, title = this.title): "saved" | "taken" {
+    const { session, id, said } = this;
     return saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages, said, ...(session.private ? { private: true } : {}) }, process.env, { working });
   }
 }

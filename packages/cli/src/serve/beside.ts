@@ -8,6 +8,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSy
 import { join } from "node:path";
 import { writeWhole } from "@agent-harness/core/write.ts";
 import type { Item } from "@agent-harness/protocol/messages.ts";
+import type { Message } from "@agent-harness/core/types.ts";
 import { sessionsDir } from "../session/store.ts";
 
 const file = (cwd: string, id: string, kind: "writing" | "earlier") => join(sessionsDir(cwd), `${id}.${kind}`);
@@ -31,15 +32,18 @@ export function keepWriting(cwd: string, id: string, at: number, text: string): 
 }
 
 /**
- * The unfinished answer that was left behind after `at` messages, if there is one. It stays there until the conversation
- * is saved with it, or with what came after it: someone may only look, and close the conversation again.
+ * The unfinished answer that was left behind, if there is one, and how many messages came before it. After it there can
+ * only be what the person typed while it was written. It stays there until the conversation is saved with it, or with
+ * what came after it: someone may only look, and close the conversation again.
  */
-export function leftWriting(cwd: string, id: string, at: number): string | undefined {
+export function leftWriting(cwd: string, id: string, messages: Message[]): { at: number; text: string } | undefined {
   return quietly(() => {
     const path = file(cwd, id, "writing");
     if (!existsSync(path)) return undefined;
     const left = JSON.parse(readFileSync(path, "utf8")) as { at?: number; text?: string };
-    if (left.at === at && typeof left.text === "string" && left.text.trim()) return left.text.trimEnd();
+    const { at = -1, text } = left;
+    const fits = at > 0 && at <= messages.length && messages[at - 1]!.role !== "assistant" && messages.slice(at).every((m) => m.role === "user");
+    if (fits && typeof text === "string" && text.trim()) return { at, text: text.trimEnd() };
     rmSync(path, { force: true });
     return undefined;
   });

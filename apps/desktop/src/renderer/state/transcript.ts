@@ -44,12 +44,7 @@ function onTurn(turns: Turn[], change: (turn: Turn) => Turn): Turn[] {
 
 const addBlock = (turns: Turn[], block: Block) => onTurn(turns, (t) => ({ ...t, blocks: [...t.blocks, block] }));
 
-function addText(turns: Turn[], delta: { text: string; back?: number }): Turn[] {
-  const end = last(last(turns)?.blocks ?? []);
-  const text = withDelta(end?.kind === "text" ? end.text : "", delta);
-  // Nothing is left of an answer that was lost before its first new word.
-  return onTurn(turns, (t) => ({ ...t, blocks: [...(end?.kind === "text" ? t.blocks.slice(0, -1) : t.blocks), ...(text ? [{ kind: "text" as const, text }] : [])] }));
-}
+const addText = (turns: Turn[], delta: { text: string; back?: number }): Turn[] => onTurn(turns, (t) => ({ ...t, blocks: withDelta(t.blocks, delta) }));
 
 function addItem(turns: Turn[], item: Item, working: boolean, now?: number): Turn[] {
   switch (item.kind) {
