@@ -76,6 +76,8 @@ export function miniState(w: AppWindow, state: MiniState) {
   const mine = watched.get(w);
   if (!mine) return;
   mine.state = state;
+  w.atWork = state.phase === "working" || state.phase === "asking";
+  w.rest();
   settle();
 }
 

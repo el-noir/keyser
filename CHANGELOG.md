@@ -86,6 +86,9 @@
 - In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
   one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
   piece of the time strip lights the step it stands for.
+- With the desktop app's window closed or made small, its page could now and then stop taking in what the agent
+  sent until the window was shown again, so a question asked meanwhile could not be answered from the small window.
+  The page now stays awake while out of sight, and holds all movement still there so that nothing is drawn unseen.
 - When finished work was proved by a check that could fail, the small window says **Proved** beside what was changed.
 - Turned to another chat, the small window's words and lines slide in anew, so the change is seen and not only read.
 - When work is over, the small window says what came of it: how the answer opens, and how many files and lines were

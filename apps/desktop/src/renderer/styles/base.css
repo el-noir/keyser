@@ -29,6 +29,8 @@ kbd { font: 11.5px var(--ui); opacity: 0.62; }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* Movement can be switched off in the settings, and is off when the computer asks for less of it. Calm keeps what
    explains a change and stops what only loops. */
+/* With the window out of sight all movement is held where it is, so nothing is drawn that nobody can see. */
+:root[data-unseen] *, :root[data-unseen] *::before, :root[data-unseen] *::after { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition: none !important; }
 :root[data-motion="calm"] .ambient, :root[data-motion="calm"] .ambient *, :root[data-motion="calm"] .ambient::before, :root[data-motion="calm"] .ambient::after, :root[data-motion="calm"] .ambient *::before, :root[data-motion="calm"] .ambient *::after { animation: none !important; }

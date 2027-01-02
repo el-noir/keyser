@@ -44,10 +44,17 @@ export class AppWindow {
       backgroundColor: nativeTheme.shouldUseDarkColors ? "#1d1d1d" : "#ffffff",
       titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
       ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 14 } } : { titleBarOverlay: overlay() }),
-      webPreferences: { preload: join(import.meta.dirname, "../preload/index.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: true, spellcheck: false },
+      webPreferences: { preload: join(import.meta.dirname, "../preload/index.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: true, spellcheck: false,
+      },
     });
     AppWindow.all.add(this);
     watchWindow(this);
+    const sight = () => {
+      if (this.window.isDestroyed()) return;
+      this.rest();
+      this.tell("sight", { seen: this.#seen() });
+    };
+    for (const event of ["show", "hide", "minimize", "restore"] as const) this.window.on(event as "show", sight);
     if (maximized) this.window.maximize();
     this.#guard();
     this.#watchPage();
@@ -146,6 +153,21 @@ export class AppWindow {
 
   static of(contents: Electron.WebContents): AppWindow | undefined {
     return [...AppWindow.all].find((w) => !w.window.isDestroyed() && w.window.webContents === contents);
+  }
+
+  /** Whether a chat in this window is at work or waits for an answer, as its page last said. */
+  atWork = false;
+  #seen = () => this.window.isVisible() && !this.window.isMinimized();
+
+  /**
+   * Lets the page rest or keeps it awake. A page that is out of sight is put to rest by the system, and now and then
+   * it did not wake for what the agent sent it: a question asked while the window was hidden stayed unseen by the page
+   * until the window was shown. So the page is kept awake while a chat is at work and while the window is out of
+   * sight, where it is told to hold its movement still so that it draws nothing. Otherwise it is left to the system,
+   * which rests a window that is covered by another.
+   */
+  rest() {
+    if (!this.window.isDestroyed()) this.window.webContents.setBackgroundThrottling(this.#seen() && !this.atWork);
   }
 
   tell = <K extends keyof Events>(event: K, value: Events[K]) => {

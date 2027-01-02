@@ -109,7 +109,7 @@ test("a small window shows the work above other apps, by hand or when Keyser's w
   const yes = second.getByRole("button", { name: "Yes", exact: true });
   // When the yes is not offered, what both windows show says which of them fell behind.
   await expect(yes).toBeVisible().catch(async (e: Error) => {
-    throw new Error(`${e.message}\nThe small window shows: ${await second.locator("body").innerText().catch(() => "nothing, it is gone")}\nThe chat shows: ${await chat.innerText()}`);
+    throw new Error(`${e.message}\nThe small window shows: ${await second.locator("body").innerText().catch(() => "nothing, it is gone")}\nThe chat shows: ${await Promise.race([page.evaluate(() => document.querySelector<HTMLElement>('main[aria-label="Chat"]')?.innerText ?? "no chat"), new Promise<string>((done) => setTimeout(() => done("nothing: its page did not answer in 5 seconds"), 5000))])}`);
   });
   await yes.click();
   await expect.poll(() => existsSync(join(desk.root, "made.txt"))).toBe(true);
