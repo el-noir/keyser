@@ -140,6 +140,19 @@ test.skipIf(WINDOWS)("an answer that broke off and was begun again comes back as
   await hub.close();
 }, 60_000);
 
+test.skipIf(WINDOWS)("what was typed into an answer, and the answer above it, are there after the program dies a moment later", async () => {
+  const hub = hubOf();
+  const chat = await hub.open();
+  model.will({ say: "Let me look.", tool: { name: "bash", input: { command: "echo hi" } } }, { say: "It says", hold: true });
+  await hub.say(chat, "look");
+  await hub.until("the second answer", () => hub.of(chat).some((e) => e.type === "delta" && e.text.includes("It says")));
+  await hub.say(chat, "and the tests");
+  process.kill(programs()[0]!, "SIGKILL");
+  await hub.until("a word about it", () => hub.of(chat).some((e) => e.type === "item" && e.item.kind === "note"));
+  expect(brief(await hub.shown(chat)).slice(0, 5)).toEqual(["user: look", "text: Let me look.", "bash ok", "text: It says", "user: and the tests"]);
+  await hub.close();
+}, 60_000);
+
 test.skipIf(WINDOWS)("the very first message is kept when the program dies before any answer", async () => {
   const hub = hubOf();
   const chat = await hub.open();

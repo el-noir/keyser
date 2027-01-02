@@ -7,14 +7,14 @@ import { FileTrace } from "../../src/trace.ts";
 import type { Message } from "../../src/types.ts";
 import { profile, ScriptedProvider, tmp, type Step } from "../helpers.ts";
 
-function make(steps: Step[], over: { maxTurns?: number; maxCostUsd?: number; price?: boolean; hook?: (turn: number) => void; signal?: AbortSignal; approve?: (call: { name: string }) => Promise<true | string> } = {}) {
+function make(steps: Step[], over: { maxTurns?: number; maxCostUsd?: number; price?: boolean; hook?: (turn: number) => void; signal?: AbortSignal; approve?: (call: { name: string }) => Promise<true | string>; onStep?: () => Promise<void> } = {}) {
   const cwd = tmp();
   const traceDir = join(cwd, ".trace");
   const provider = new ScriptedProvider(steps, over.hook);
   const p = profile(over.price ? { price: { input: 10, output: 100 } } : {});
   const agent = new Agent({
     provider, profile: p, model: "test/scripted", system: "SYSTEM", tools: toolsFor(p), cwd,
-    spillDir: join(traceDir, "outputs"), trace: new FileTrace(traceDir), maxTurns: over.maxTurns, maxCostUsd: over.maxCostUsd, signal: over.signal, approve: over.approve,
+    spillDir: join(traceDir, "outputs"), trace: new FileTrace(traceDir), maxTurns: over.maxTurns, maxCostUsd: over.maxCostUsd, signal: over.signal, approve: over.approve, onStep: over.onStep,
   });
   const summary = () => JSON.parse(readFileSync(join(traceDir, "summary.json"), "utf8"));
   const events = () => readFileSync(join(traceDir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -207,6 +207,15 @@ describe("approval and interrupting", () => {
     const results = (t.agent.messages[2] as Extract<Message, { role: "tool" }>).results;
     expect(results.map((r) => r.name)).toEqual(["write", "read", "bash"]);
     expect(results[2]).toMatchObject({ isError: true, output: "The user declined this call, so it was not run. Use the write tool." });
+  });
+
+  test("what is typed while a failed run is still recording the folder joins the conversation", async () => {
+    const t = make([], { onStep: () => Bun.sleep(60) });
+    const run = t.agent.run("go");
+    await Bun.sleep(20);
+    t.agent.steer("and the tests");
+    expect((await run).status).toBe("error");
+    expect(t.agent.messages.map((m) => (m.role === "user" ? m.text : m.role))).toEqual(["go", "and the tests"]);
   });
 
   test("a stop at a question is not followed by the next question", async () => {
