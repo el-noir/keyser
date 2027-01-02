@@ -153,6 +153,22 @@ test.skipIf(WINDOWS)("what was typed into an answer, and the answer above it, ar
   await hub.close();
 }, 60_000);
 
+test.skipIf(WINDOWS)("a program that dies twice in a row leaves no step that looks as if it still ran", async () => {
+  const hub = hubOf();
+  const chat = await hub.open();
+  const work = { tool: { name: "bash", input: { command: "sleep 30" } } };
+  model.will(work, work);
+  for (const nth of [1, 2]) {
+    await hub.say(chat, "wait for it");
+    await hub.until("the step", () => hub.of(chat).filter((e) => e.type === "item" && e.item.kind === "step").length === nth);
+    process.kill(programs()[0]!, "SIGKILL");
+    await hub.until("what came of it", () => (nth === 1 ? hub.of(chat).some((e) => e.type === "item" && e.item.kind === "note") : hub.of(chat).some((e) => e.type === "failed")));
+  }
+  expect(hub.of(chat).slice(-2)).toMatchObject([{ type: "step", step: { state: "failed" } }, { type: "failed" }]);
+  expect(brief(await hub.shown(chat)).at(-1)).toBe("bash failed");
+  await hub.close();
+}, 60_000);
+
 test.skipIf(WINDOWS)("the very first message is kept when the program dies before any answer", async () => {
   const hub = hubOf();
   const chat = await hub.open();

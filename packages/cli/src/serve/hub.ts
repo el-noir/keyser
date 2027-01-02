@@ -123,6 +123,8 @@ export class Hub {
 
   /** Takes in what happened in a conversation and passes it to everyone who watches it. */
   #heard(running: Running, event: ChatEvent) {
+    // Whoever did these steps is gone and will not say how they ended. They would look as if they still ran.
+    if (event.type === "failed") for (const i of running.mirror.items) if (i.kind === "step" && i.step.state === "running") this.#heard(running, { type: "step", step: { ...i.step, state: "failed" } });
     running.mirror = fold(running.mirror, event);
     for (const send of running.watchers) send({ event: { type: "chat", chat: running.chat, event } });
     if (event.type === "ready" && running.cut) {
