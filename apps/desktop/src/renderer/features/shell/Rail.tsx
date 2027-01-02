@@ -19,9 +19,15 @@ export function Rail() {
     ["Changes", GitDiff, "", pane("changes", openChanges)],
     ["History", ClockCounterClockwise, "", { on: dock === "history", act: () => toggleDock("history") }],
   ];
+  // Settings cover the panes, so nothing behind them is marked as open, and a press brings that thing out instead of closing it unseen.
+  const behind = (on: boolean, act: () => void) => {
+    if (!settings) return act();
+    useApp.setState({ settings: false });
+    if (!on) act();
+  };
   return (
     <nav className="rail" aria-label="Open beside the chat">
-      {items.map(([name, Icon, key, { on, act }]) => <button key={name} aria-label={name} aria-pressed={on} data-tip={key ? name : undefined} data-keys={key || undefined} data-tip-side="left" onClick={act}><Icon size={18} />{name}{name === "Changes" && changed > 0 && <span className="badge" aria-hidden>{changed > 99 ? "99+" : changed}</span>}</button>)}
+      {items.map(([name, Icon, key, { on, act }]) => <button key={name} aria-label={name} aria-pressed={on && !settings} data-tip={key ? name : undefined} data-keys={key || undefined} data-tip-side="left" onClick={() => behind(on, act)}><Icon size={18} />{name}{name === "Changes" && changed > 0 && <span className="badge" aria-hidden>{changed > 99 ? "99+" : changed}</span>}</button>)}
       <span className="space" />
       {update?.newer && <button className="update" aria-label="Update" data-tip={`Keyser ${update.latest} is out. You have ${update.current}.`} data-tip-side="left" disabled={updating} onClick={installUpdate}><ArrowCircleUp size={18} />{updating ? "Updating" : "Update"}</button>}
       <button aria-pressed={phone} data-tip={online ? `Use from phone. ${online === 1 ? "A phone is" : `${online} phones are`} connected.` : "Use Keyser from your phone"} data-tip-side="left" onClick={() => useApp.setState({ phone: !phone })}><DeviceMobile size={18} />Phone{online > 0 && <span className="badge on" aria-hidden />}</button>

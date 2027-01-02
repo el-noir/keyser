@@ -216,3 +216,27 @@ test("the small window says how many other chats are at work", async ({ desk }) 
   await chat.getByRole("button", { name: "Stop" }).click();
   await expect(chat.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });
+
+test("with Settings open the side strip marks only Settings, and a press there brings that thing out", async ({ desk }) => {
+  desk.file("notes.txt", "hello\n");
+  const { page } = await desk.start();
+  const strip = page.getByRole("navigation", { name: "Open beside the chat" });
+  const files = strip.getByRole("button", { name: "Files" });
+  const terminal = strip.getByRole("button", { name: "Terminal" });
+  const settings = page.getByRole("main", { name: "Settings" });
+  await expect(files).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ControlOrMeta+,");
+  await expect(settings).toBeVisible();
+  await expect(files).toHaveAttribute("aria-pressed", "false");
+  // Files were open behind Settings: the press shows them again, it does not close them unseen.
+  await files.click();
+  await expect(settings).toHaveCount(0);
+  await expect(files).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("treeitem", { name: /notes\.txt/ })).toBeVisible();
+  // The terminal was not open: the press leaves Settings and opens it.
+  await page.keyboard.press("ControlOrMeta+,");
+  await expect(settings).toBeVisible();
+  await terminal.click();
+  await expect(settings).toHaveCount(0);
+  await expect(terminal).toHaveAttribute("aria-pressed", "true");
+});

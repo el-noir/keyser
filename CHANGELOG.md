@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Desktop app: while Settings are open, the side strip marks only Settings, and pressing Files, Terminal or another item there leaves Settings and shows that thing instead of closing it out of sight.
 - The newest Claude models (Opus and Sonnet from 5.5, Fable) say between their steps what they found and what comes next.
   Keyser did not ask for these notes, so long work was silent. Now it shows them.
 - The replay page shows where an answer was lost and asked for again.
