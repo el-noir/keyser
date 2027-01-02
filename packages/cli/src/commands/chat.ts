@@ -214,13 +214,7 @@ export function hostFor(session: Session, version: string): ConversationHost {
     rewindPoints: session.rewindPoints,
     rewind: async (point) => {
       const back = session.rewind(point);
-      if (back.conversation) {
-        // The line that was left stays saved under its own id; what follows is a new conversation that shares its start.
-        const next = newSessionId();
-        session.moveHistory(kept.id, next);
-        kept.id = next;
-        kept.title = "";
-      }
+      if (back.conversation) kept.turnBack();
       return back;
     },
     historyNote: session.snapshotNote,

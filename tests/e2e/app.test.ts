@@ -130,6 +130,13 @@ test("going back to a message returns the files, the conversation and the words"
   const now = await a.next("ready");
   expect(now.items.filter((i) => i.kind === "user")).toHaveLength(1);
   await a.close();
+  // Closed before the next message, both are still there: the one it went back to, and the one that was left.
+  const b = app(d, [...args(), "--session", now.state.id]);
+  expect((await b.next("ready")).items.filter((i) => i.kind === "user")).toEqual(now.items.filter((i) => i.kind === "user"));
+  await b.close();
+  const chats = app(d, ["account"]);
+  expect(await chats.call<PastChat[]>("chats", { folder })).toHaveLength(2);
+  await chats.close();
 }, SLOW);
 
 test("the account side lists providers, refuses a bad key and saves a tested model", async () => {

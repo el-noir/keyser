@@ -97,10 +97,8 @@ export function fold(m: Mirror, event: ChatEvent): Mirror {
       return { ...m, items: [...m.items, item], writing: false };
     }
     case "delta": {
-      const end = m.items[m.items.length - 1];
-      const before = end?.kind === "text" ? m.items.slice(0, -1) : m.items;
-      const text = withDelta(end?.kind === "text" ? end.text : "", event);
-      return { ...m, items: text ? [...before, { kind: "text", text }] : before, writing: text !== "" };
+      const items = withDelta(m.items, event);
+      return { ...m, items, writing: items.at(-1)?.kind === "text" };
     }
     case "step": {
       const at = m.items.findLastIndex((i) => i.kind === "step" && i.step.n === event.step.n);

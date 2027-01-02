@@ -10,11 +10,12 @@ import { desk } from "../support/keyser.ts";
 
 const WINDOWS = process.platform === "win32";
 
-/** A model that does what the test says, one entry per request. `hold` leaves the answer unfinished after what it says. */
+/** A model that does what the test says, one entry per request. `hold` leaves the answer unfinished after what it says, and `cut` ends it there. */
 interface Move {
   say?: string;
   tool?: { name: string; input: unknown };
   hold?: boolean;
+  cut?: boolean;
   fail?: string;
 }
 function slowModel() {
@@ -27,12 +28,12 @@ function slowModel() {
     async fetch(req) {
       if (req.method === "GET") return Response.json({ data: [{ id: "small" }] });
       asked.push(await req.text());
-      const { say, tool, hold, fail } = moves.shift() ?? { say: "ok" };
+      const { say, tool, hold, cut, fail } = moves.shift() ?? { say: "ok" };
       if (fail) return Response.json({ error: { message: fail } }, { status: 400 });
       const body = [
         ...(say ? [line({ choices: [{ delta: { content: say } }] })] : []),
         ...(tool ? [line({ choices: [{ delta: { tool_calls: [{ index: 0, id: `call_${asked.length}`, function: { name: tool.name, arguments: JSON.stringify(tool.input) } }] } }] })] : []),
-        ...(hold ? [] : [line({ choices: [{ delta: {}, finish_reason: tool ? "tool_calls" : "stop" }] }), line({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 20 } })]),
+        ...(hold || cut ? [] : [line({ choices: [{ delta: {}, finish_reason: tool ? "tool_calls" : "stop" }] }), line({ choices: [], usage: { prompt_tokens: 1000, completion_tokens: 20 } })]),
       ].join("");
       return new Response(new ReadableStream({ start: (c) => (c.enqueue(body), hold ? undefined : c.close()) }), { headers: { "content-type": "text/event-stream" } });
     },
@@ -124,6 +125,18 @@ test.skipIf(WINDOWS)("a conversation whose program is killed in the middle of an
   // The model is told everything too, the half answer included.
   expect(model.asked.at(-1)).toContain("The first half of the answer");
   expect(model.asked.at(-1)).toContain("make it");
+  await hub.close();
+}, 60_000);
+
+test.skipIf(WINDOWS)("an answer that broke off and was begun again comes back as its second try alone", async () => {
+  const hub = hubOf();
+  const chat = await hub.open();
+  model.will({ say: "The first try", cut: true }, { say: "The second try", hold: true });
+  await hub.say(chat, "explain it");
+  await hub.until("the second try", () => model.asked.length === 2 && hub.of(chat).some((e) => e.type === "delta" && e.text.includes("second")));
+  process.kill(programs()[0]!, "SIGKILL");
+  await hub.until("a word about it", () => hub.of(chat).some((e) => e.type === "item" && e.item.kind === "note"));
+  expect(brief(await hub.shown(chat)).slice(0, 2)).toEqual(["user: explain it", "text: The second try"]);
   await hub.close();
 }, 60_000);
 

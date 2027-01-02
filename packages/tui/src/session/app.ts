@@ -83,6 +83,8 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   let fresh = !host.resumedTitle;
   let turn: AbortController | undefined;
   let block: { view: Markdown; text: string } | undefined;
+  /** What stands of the same answer above something that was typed while it was written. */
+  let above: NonNullable<typeof block>[] = [];
   /** The line that says an answer was lost and is asked for again. One line, however often that happens. */
   let lost: { view: Text; why: string } | undefined;
   let cards: ToolCard[] = [];
@@ -125,6 +127,7 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const endBlock = () => {
     block?.view.setText(block.text);
     block = undefined;
+    above = [];
   };
   const say = (text: string) => {
     endBlock();
@@ -206,11 +209,16 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
   const remove = (c: Component) => transcript.removeChild(c);
   // What the agent shows and asks goes through these.
   session.ui.onRetry = (retry) => {
-    if (block && retry.takeBack) {
-      block.text = block.text.slice(0, -retry.takeBack);
-      if (!block.text.trim()) remove(block.view);
-      endBlock();
+    let back = retry.takeBack;
+    for (const piece of [...above, ...(block ? [block] : [])].reverse()) {
+      if (back <= 0) break;
+      const had = piece.text.length;
+      piece.text = piece.text.slice(0, Math.max(0, had - back));
+      piece.view.setText(piece.text);
+      if (!piece.text.trim()) remove(piece.view);
+      back -= had;
     }
+    if (retry.takeBack) endBlock();
     if (lost) remove(lost.view);
     lost = { view: new Text(dim(`↻ ${retry.line}`), 1, 1), why: retry.why };
     insert(lost.view);
@@ -575,7 +583,10 @@ export function runTui(host: TuiHost, terminal: Terminal = new ProcessTerminal()
       session.agent.steer(text);
       host.heard?.(text);
       keep(true);
-      return showUser(text, session.agent.steerHint ?? "(the agent sees this before its next step)");
+      const answer = [...above, ...(block ? [block] : [])];
+      showUser(text, session.agent.steerHint ?? "(the agent sees this before its next step)");
+      above = answer;
+      return;
     }
     void send(text);
   };
