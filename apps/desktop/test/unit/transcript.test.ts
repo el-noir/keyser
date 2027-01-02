@@ -54,4 +54,7 @@ test("an answer lost on the way is taken back before it is given again", () => {
   const lost = play([user("a"), { type: "working", since: 1 }, { type: "delta", text: "Half an ans" }, { type: "delta", text: "", back: 11 }]);
   expect(lost.turns[0]!.blocks.filter((b) => b.kind === "text" && b.text)).toEqual([]);
   expect(play([{ type: "delta", text: "Half an answer." }], lost).turns[0]!.blocks).toEqual([{ kind: "text", text: "Half an answer." }]);
+  // Also when something was typed while it was written.
+  const typed = play([user("a"), { type: "working", since: 1 }, { type: "delta", text: "Half an ans" }, user("b"), { type: "delta", text: "", back: 11 }, { type: "delta", text: "Half an answer." }]);
+  expect(typed.turns[0]!.blocks).toEqual([{ kind: "said", text: "b" }, { kind: "text", text: "Half an answer." }]);
 });

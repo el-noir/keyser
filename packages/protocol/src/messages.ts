@@ -151,8 +151,27 @@ export interface ReceiptView {
   seconds: number;
 }
 
-/** The text of an answer with one more piece of it. */
-export const withDelta = (text: string, delta: { text: string; back?: number }): string => (delta.back ? text.slice(0, Math.max(0, text.length - delta.back)) : text) + delta.text;
+/**
+ * What is shown, with one more piece of the answer being written, or with the end of it taken back. What the person typed
+ * while it was written may stand in the middle of it: that stays, and the answer is taken back on both sides of it.
+ */
+export function withDelta<T extends { kind: string }>(shown: T[], delta: { text: string; back?: number }): (T | { kind: "text"; text: string })[] {
+  const all: (T | { kind: "text"; text: string })[] = [...shown];
+  const textAt = (i: number) => (all[i]?.kind === "text" ? (all[i] as { text: string }).text : undefined);
+  const put = (i: number, text: string) => all.splice(i, 1, ...(text ? [{ kind: "text" as const, text }] : []));
+  let back = delta.back ?? 0;
+  for (let i = all.length - 1; i >= 0 && back > 0; i--) {
+    const text = textAt(i);
+    if (text === undefined && all[i]!.kind !== "user" && all[i]!.kind !== "said") break;
+    if (text === undefined) continue;
+    put(i, text.slice(0, Math.max(0, text.length - back)));
+    back -= text.length;
+  }
+  const end = textAt(all.length - 1);
+  if (end !== undefined) put(all.length - 1, end + delta.text);
+  else if (delta.text) all.push({ kind: "text", text: delta.text });
+  return all;
+}
 
 /** What has been said and done, in order. A saved conversation is turned back into these. */
 export type Item =
