@@ -449,7 +449,7 @@ export class Agent {
 
         for (const c of calls) opts.onToolCall?.(c.name, c.input);
         const toolsStarted = Date.now();
-        const declined = await this.askApproval(calls);
+        const declined = await this.askApproval(calls, opts.signal);
         await afterRecord();
         const checkpoints = opts.checkpoints;
         checkpoints?.begin(`turn ${this.turns}`);
@@ -487,13 +487,13 @@ export class Agent {
     }
   }
 
-  /** Asks about each call that changes something, one at a time, and returns the ones the user declined. */
-  private async askApproval(calls: ToolCall[]): Promise<Map<string, ToolResult>> {
+  /** Asks about each call that changes something, one at a time, and returns the ones the user declined. After a stop nobody is asked. */
+  private async askApproval(calls: ToolCall[], signal?: AbortSignal): Promise<Map<string, ToolResult>> {
     const declined = new Map<string, ToolResult>();
     if (!this.opts.approve) return declined;
     for (const call of calls) {
       const tool = this.opts.tools.find((t) => t.spec.name === call.name);
-      if (!tool || !(tool.asks ?? !tool.readOnly)) continue;
+      if (signal?.aborted || !tool || !(tool.asks ?? !tool.readOnly)) continue;
       const answer = await this.opts.approve(call);
       if (answer !== true) declined.set(call.id, { id: call.id, name: call.name, output: `The user declined this call, so it was not run. ${answer}`.trim(), isError: true });
     }

@@ -209,6 +209,18 @@ describe("approval and interrupting", () => {
     expect(results[2]).toMatchObject({ isError: true, output: "The user declined this call, so it was not run. Use the write tool." });
   });
 
+  test("a stop at a question is not followed by the next question", async () => {
+    const stop = new AbortController();
+    const asked: string[] = [];
+    const t = make([{ calls: [{ name: "bash", input: { command: "echo hi" } }, { name: "write", input: { path: "a.txt", content: "a\n" } }] }], {
+      approve: async (call) => { asked.push(call.name); stop.abort(new Error("interrupted")); return ""; },
+    });
+    expect((await t.agent.run("go", stop.signal)).status).toBe("aborted");
+    expect(asked).toEqual(["bash"]);
+    expect(existsSync(join(t.cwd, "a.txt"))).toBe(false);
+    expect(roles(t.agent.messages)).toBe("user assistant tool");
+  });
+
   test("a signal passed to run stops that run only, and the conversation carries on", async () => {
     const stop = new AbortController();
     const t = make([

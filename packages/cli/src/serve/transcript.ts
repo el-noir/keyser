@@ -7,6 +7,8 @@ import { callParts, diffLines } from "@agent-harness/tui/components/toolcard.ts"
 const MAX_OUTPUT = 20_000;
 /** Most steps of a reopened conversation that come with their pictures. */
 const MAX_PICTURES = 12;
+/** What a step holds that the person turned down with words of their own. */
+const INSTEAD = /^The user declined this call, so it was not run\. The user said: ([\s\S]+)$/;
 /** Most lines of one change. */
 const MAX_DIFF = 400;
 
@@ -61,6 +63,8 @@ export function transcript(messages: Message[], said: string[] | undefined, titl
       for (const result of m.results) {
         const item = open.get(result.id);
         if (item) item.step = finish(item.step, result);
+        const words = result.isError ? INSTEAD.exec(result.output)?.[1] : undefined;
+        if (words && (!said || said.includes(words))) items.push({ kind: "user", text: words });
       }
     }
   }

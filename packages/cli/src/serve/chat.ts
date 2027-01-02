@@ -421,8 +421,8 @@ function start(session: Session, version: string): Promise<number> {
   });
   if (session.resumed) {
     // An answer that was cut off in the middle joins the conversation as one that was stopped does: as far as it came.
-    const left = leftWriting(session.cwd, session.resumed.id, session.agent.messages.length);
-    if (left && session.agent.messages.at(-1)?.role !== "assistant") session.agent.messages.push({ role: "assistant", text: left, toolCalls: [] });
+    const left = leftWriting(session.cwd, session.resumed.id, session.agent.messages);
+    if (left) session.agent.messages.splice(left.at, 0, { role: "assistant", text: left.text, toolCalls: [] });
   }
   wire.emit({ type: "ready", state: state(), items: session.resumed ? everything(session.resumed.id, session.resumed.said, session.resumed.title) : [] });
   return wire.closed.then(async () => {
