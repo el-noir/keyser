@@ -7,14 +7,14 @@ import { FileTrace } from "../../src/trace.ts";
 import type { Message } from "../../src/types.ts";
 import { profile, ScriptedProvider, tmp, type Step } from "../helpers.ts";
 
-function make(steps: Step[], over: { maxTurns?: number; maxCostUsd?: number; price?: boolean; hook?: (turn: number) => void; signal?: AbortSignal; approve?: (call: { name: string }) => Promise<true | string> } = {}) {
+function make(steps: Step[], over: { maxTurns?: number; maxCostUsd?: number; price?: boolean; hook?: (turn: number) => void; signal?: AbortSignal; approve?: (call: { name: string }) => Promise<true | string>; onStep?: () => Promise<void> } = {}) {
   const cwd = tmp();
   const traceDir = join(cwd, ".trace");
   const provider = new ScriptedProvider(steps, over.hook);
   const p = profile(over.price ? { price: { input: 10, output: 100 } } : {});
   const agent = new Agent({
     provider, profile: p, model: "test/scripted", system: "SYSTEM", tools: toolsFor(p), cwd,
-    spillDir: join(traceDir, "outputs"), trace: new FileTrace(traceDir), maxTurns: over.maxTurns, maxCostUsd: over.maxCostUsd, signal: over.signal, approve: over.approve,
+    spillDir: join(traceDir, "outputs"), trace: new FileTrace(traceDir), maxTurns: over.maxTurns, maxCostUsd: over.maxCostUsd, signal: over.signal, approve: over.approve, onStep: over.onStep,
   });
   const summary = () => JSON.parse(readFileSync(join(traceDir, "summary.json"), "utf8"));
   const events = () => readFileSync(join(traceDir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -74,8 +74,8 @@ describe("agent loop", () => {
     const result = await agent.run("format the file");
     expect(result.text).toBe("switched to tabs");
     expect(roles(agent.messages)).toBe("user assistant tool user assistant user assistant");
-    expect(agent.messages[3]).toEqual({ role: "user", text: "use tabs" });
-    expect(agent.messages[5]).toEqual({ role: "user", text: "and add a test" });
+    expect(agent.messages[3]).toEqual({ role: "user", text: "use tabs", typed: "use tabs", during: true });
+    expect(agent.messages[5]).toEqual({ role: "user", text: "and add a test", typed: "and add a test", during: true });
   });
 
   test("a cut-off turn is resumed, and its tool calls are not run", async () => {
@@ -209,6 +209,27 @@ describe("approval and interrupting", () => {
     expect(results[2]).toMatchObject({ isError: true, output: "The user declined this call, so it was not run. Use the write tool." });
   });
 
+  test("what is typed while a failed run is still recording the folder joins the conversation", async () => {
+    const t = make([], { onStep: () => Bun.sleep(60) });
+    const run = t.agent.run("go");
+    await Bun.sleep(20);
+    t.agent.steer("and the tests");
+    expect((await run).status).toBe("error");
+    expect(t.agent.messages.map((m) => (m.role === "user" ? m.text : m.role))).toEqual(["go", "and the tests"]);
+  });
+
+  test("a stop at a question is not followed by the next question", async () => {
+    const stop = new AbortController();
+    const asked: string[] = [];
+    const t = make([{ calls: [{ name: "bash", input: { command: "echo hi" } }, { name: "write", input: { path: "a.txt", content: "a\n" } }] }], {
+      approve: async (call) => { asked.push(call.name); stop.abort(new Error("interrupted")); return ""; },
+    });
+    expect((await t.agent.run("go", stop.signal)).status).toBe("aborted");
+    expect(asked).toEqual(["bash"]);
+    expect(existsSync(join(t.cwd, "a.txt"))).toBe(false);
+    expect(roles(t.agent.messages)).toBe("user assistant tool");
+  });
+
   test("a signal passed to run stops that run only, and the conversation carries on", async () => {
     const stop = new AbortController();
     const t = make([
@@ -256,6 +277,13 @@ test("a note queued before the next message reaches the model ahead of it", asyn
   agent.steer("also keep the old name");
   await agent.run("now rename the function");
   expect(provider.requests[0]!.messages.map((m) => (m.role === "user" ? m.text : m.role))).toEqual(["also keep the old name", "now rename the function"]);
+});
+
+test("what was typed before the work was stopped is part of the conversation, so closing it loses nothing", async () => {
+  const stop = new AbortController();
+  const t = make([{ text: "never heard" }], { hook: () => { t.agent.steer("and the tests too"); stop.abort(); } });
+  expect((await t.agent.run("fix it", stop.signal)).status).toBe("aborted");
+  expect(t.agent.messages.map((m) => m.role === "user" && m.text)).toEqual(["fix it", "and the tests too"]);
 });
 
 test("onStep reports each message and each step that can change something, and rewindTo returns to a message", async () => {

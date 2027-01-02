@@ -4,10 +4,11 @@
 // expire, so the harness's own engine can call the Anthropic API on the user's plan. If keyser has no sign-in of its own
 // but Claude Code is installed and signed in, its stored credentials (~/.claude/.credentials.json) are used instead.
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { homeDir } from "../providers/registry.ts";
+import { oneAtATime, SIGN_IN_MS, writePrivate } from "./once.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -77,17 +78,7 @@ export function loadSession(env: Env = process.env): Session | undefined {
   return loadNative(env) ?? loadClaudeCode(env);
 }
 
-/** Writes keyser's own session, readable only by its owner. */
-function saveNative(session: Session, env: Env): string {
-  const path = sessionFile(env);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  const { accessToken, refreshToken, expiresAt, scopes, subscriptionType } = session;
-  writeFileSync(tmp, JSON.stringify({ accessToken, refreshToken, expiresAt, scopes, subscriptionType }, null, 2) + "\n", { mode: 0o600 });
-  renameSync(tmp, path);
-  chmodSync(path, 0o600);
-  return path;
-}
+const saveNative = ({ source: _, ...session }: Session, env: Env) => writePrivate(sessionFile(env), session);
 
 /** Writes refreshed tokens back into Claude Code's credentials file without touching other keys. */
 function saveRefreshedClaudeCode(session: Session, env: Env): void {
@@ -99,9 +90,7 @@ function saveRefreshedClaudeCode(session: Session, env: Env): void {
     data.claudeAiOauth.accessToken = session.accessToken;
     data.claudeAiOauth.refreshToken = session.refreshToken;
     data.claudeAiOauth.expiresAt = session.expiresAt;
-    const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data) + "\n");
-    renameSync(tmp, path);
+    writePrivate(path, data);
   } catch {
     // Best effort: a failed write leaves the existing file untouched.
   }
@@ -116,6 +105,7 @@ async function post(url: string, payload: Record<string, string>): Promise<{ ok:
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/plain, */*" },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(SIGN_IN_MS),
   });
   const text = await res.text();
   let body: Record<string, unknown> = {};
@@ -187,34 +177,13 @@ export async function login(opts: LoginOptions): Promise<Session> {
   return session;
 }
 
-/** One refresh at a time across processes, so two runs never race a rotating token. */
-async function withLock<T>(env: Env, fn: () => Promise<T>): Promise<T> {
-  const lock = sessionFile(env) + ".lock";
-  mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
-  for (let waited = 0; ; waited += 100) {
-    try {
-      closeSync(openSync(lock, "wx"));
-      break;
-    } catch {
-      if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 30_000) rmSync(lock, { force: true });
-      else if (waited > 20_000) throw new Error("Another process is holding the Claude credential lock.");
-      else await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  try {
-    return await fn();
-  } finally {
-    rmSync(lock, { force: true });
-  }
-}
-
 /** A valid access token for the signed-in Claude account, refreshed when it is close to expiry. */
 export async function accessToken(env: Env = process.env): Promise<string> {
   const signIn = "Run `keyser login claude`.";
   let session = loadSession(env);
   if (!session) throw new Error(`Not signed in to Claude. ${signIn}`);
   if (session.expiresAt - Date.now() > REFRESH_MARGIN_MS) return session.accessToken;
-  return withLock(env, async () => {
+  return oneAtATime(sessionFile(env), async () => {
     // Another process may have refreshed while this one waited for the lock.
     session = loadSession(env);
     if (!session) throw new Error(`Not signed in to Claude. ${signIn}`);
@@ -235,7 +204,7 @@ export async function accessToken(env: Env = process.env): Promise<string> {
 /** Removes keyser's own sign-in. Returns whether there was one to remove. Claude Code's own credentials are left alone. */
 export function logout(env: Env = process.env): boolean {
   const path = sessionFile(env);
-  if (!existsSync(path)) return false;
+  const there = existsSync(path);
   rmSync(path, { force: true });
-  return true;
+  return there;
 }

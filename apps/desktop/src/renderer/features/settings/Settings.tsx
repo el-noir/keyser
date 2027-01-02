@@ -8,6 +8,7 @@ import { Keys } from "@/components/Tips.tsx";
 import { arrows, shortcut } from "@/lib/keys.ts";
 import { modelName } from "@/lib/words.ts";
 import { account, attempt, checkUpdate, installUpdate, refreshAccount, say, setOnClose, setTheme, useApp } from "@/state/app.ts";
+import { ACCENTS, setLook, useLook, type Motion } from "@/state/look.ts";
 import "./settings.css";
 
 const THEMES: { value: Theme; label: string; icon: Icon }[] = [{ value: "system", label: "Automatic", icon: Monitor }, { value: "light", label: "Light", icon: Sun }, { value: "dark", label: "Dark", icon: Moon }];
@@ -19,7 +20,10 @@ const ON_CLOSE: { value: OnClose; label: string; description: string }[] = [
 /** Choices named by a single word read better with a capital. */
 const nice = (value: string) => ({ on: "On", off: "Off", auto: "Automatic", ask: "Always ask", "auto-edit": "Edit freely", "full-auto": "Never ask", technical: "Technical", plain: "Everyday" })[value] ?? value;
 
+const MOTIONS: { value: Motion; label: string }[] = [{ value: "full", label: "Full" }, { value: "calm", label: "Calm" }, { value: "off", label: "Off" }];
+
 export function Settings() {
+  const look = useLook();
   const { account: state, theme, project, boot, update, updating, onClose } = useApp();
   const closing = ON_CLOSE.find((c) => c.value === onClose)!;
   const icon = boot?.platform === "darwin" ? "in the menu bar" : "by the clock";
@@ -93,6 +97,26 @@ export function Settings() {
             <div className="segments" role="radiogroup" aria-label="Colours" onKeyDown={arrows}>
               {THEMES.map((t) => <button key={t.value} role="radio" aria-checked={t.value === theme} onClick={() => void setTheme(t.value)}><t.icon size={14} />{t.label}</button>)}
             </div>
+          </div>
+          <div className="setting">
+            <div><div>Accent</div><div className="dim">The colour of what is alive in the window: what Keyser is doing, what is chosen, what you send.</div></div>
+            <div className="swatches" role="radiogroup" aria-label="Accent" onKeyDown={arrows}>
+              {ACCENTS.map((a) => <button key={a} role="radio" aria-checked={a === look.accent} aria-label={a} data-tip={a[0]!.toUpperCase() + a.slice(1)} data-accent={a} onClick={() => setLook({ accent: a })}><i /></button>)}
+            </div>
+          </div>
+          <div className="setting">
+            <div><div>Movement</div><div className="dim">{look.motion === "full" ? "Everything moves: steps arrive, changes are written out, lights run while Keyser works." : look.motion === "calm" ? "Things still arrive and leave smoothly. Nothing moves in a loop." : "Nothing moves. Everything appears at once."}</div></div>
+            <div className="segments" role="radiogroup" aria-label="Movement" onKeyDown={arrows}>
+              {MOTIONS.map((m) => <button key={m.value} role="radio" aria-checked={m.value === look.motion} onClick={() => setLook({ motion: m.value })}>{m.label}</button>)}
+            </div>
+          </div>
+          <div className="setting">
+            <div><div>Follow Keyser's work</div><div className="dim">A file Keyser changes opens beside the chat with the change marked, and the files list shows where it is reading.</div></div>
+            <button className="switch" role="switch" aria-checked={look.follow} aria-label="Follow Keyser's work" onClick={() => setLook({ follow: !look.follow })} />
+          </div>
+          <div className="setting">
+            <div><div>Small window while you are elsewhere</div><div className="dim">While Keyser works and its window is closed, made small or behind another app, a small window stays on top and shows what it is doing. It goes when you come back.</div></div>
+            <button className="switch" role="switch" aria-checked={look.mini} aria-label="Small window while you are elsewhere" onClick={() => setLook({ mini: !look.mini })} />
           </div>
         </section>
 

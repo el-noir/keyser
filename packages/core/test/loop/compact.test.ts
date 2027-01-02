@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { Agent, type CompactResult } from "../../src/loop/agent.ts";
 import { isOverflow, renderTranscript } from "../../src/loop/compact.ts";
+import { AnthropicProvider } from "../../src/providers/anthropic.ts";
+import { ResponsesProvider } from "../../src/providers/responses.ts";
 import { toolsFor } from "../../src/tools/index.ts";
 import type { Message, ModelRequest, ModelResponse, Provider } from "../../src/types.ts";
 import { profile, tmp } from "../helpers.ts";
@@ -37,7 +39,8 @@ test("a conversation near the model's limit is replaced by the model's own notes
     return { call: { name: "bash", input: { command: "echo listing" } }, input: n * 4500 };
   });
   const { agent, seen } = make(provider, 11_000);
-  const result = await agent.run('<project-instructions file="AGENTS.md">\nAlways answer in French.\n</project-instructions>\n\nlist the folder three times');
+  const front = { rules: '<project-instructions file="AGENTS.md">\nAlways answer in French.\n</project-instructions>\n\n<memory about="this project">\n- Ports start at 7000.\n</memory>', files: "<project-files>\nold.txt\n</project-files>" };
+  const result = await agent.run("list the folder three times, and nothing else", undefined, front);
   expect(result.status).toBe("done");
   expect(result.text).toBe("All three listings are done.");
 
@@ -57,6 +60,11 @@ test("a conversation near the model's limit is replaced by the model's own notes
   expect(carried).toContain("Always answer in French.");
   expect(carried).toContain("Next: run it once more");
   expect(carried).toContain("do not start over");
+  // Nor does a summary round off what was asked for, or what was remembered.
+  expect(carried).toStartWith(`${front.rules}\n\n[The conversation so far`);
+  expect(carried).toContain("What the user wrote last, word for word:\n\nlist the folder three times, and nothing else\n\n");
+  expect(carried).toContain("Ports start at 7000.");
+  expect(carried).not.toContain("old.txt");
   expect(after.tools.length).toBeGreaterThan(0);
   expect(seen).toEqual(["working", { done: true, before: 9010, messagesBefore: 5 }]);
   // The summary's own tokens are counted with the rest.
@@ -131,6 +139,80 @@ test("a summary that fails is not attempted again before every step", async () =
   const { agent, seen } = make(provider, 11_000);
   const result = await agent.run("do several steps");
   expect(result.status).toBe("done");
-  expect(provider.requests.filter(isSummary)).toHaveLength(1);
+  // Asked for once more when it came back empty, and then left alone for the rest of the task.
+  expect(provider.requests.filter(isSummary)).toHaveLength(2);
   expect(seen.filter((s) => s !== "working")).toEqual([{ done: false, before: 9510, messagesBefore: 3, error: "the model returned no notes" }]);
+});
+
+test("what was typed since the last request goes through every summary word for word, and notes the program wrote do not", async () => {
+  const provider = new Scripted((req) => (isSummary(req) ? { text: NOTES } : { text: "ok" }));
+  const { agent } = make(provider, 100_000);
+  await agent.run("an older request", undefined, { rules: "RULES", files: "" });
+  agent.steer("The user undid a change.", true);
+  const run = agent.run("In pom.xml change <memory>512m</memory> to <memory>2g</memory>");
+  agent.steer("STOP: only rename it");
+  await run;
+  const text = () => (agent.messages[0] as { text: string }).text;
+  for (let i = 0; i < 3; i++) {
+    agent.messages.push({ role: "assistant", text: `step ${i}`, toolCalls: [] });
+    expect((await agent.compact()).done).toBe(true);
+    expect(agent.messages).toHaveLength(1);
+    expect(text()).toStartWith("RULES\n\n[The conversation");
+    expect(text().split("RULES")).toHaveLength(2);
+    expect(text()).toContain("word for word:\n\nIn pom.xml change <memory>512m</memory> to <memory>2g</memory>\n\nSTOP: only rename it\n\n[End");
+  }
+  // The next summary sees the notes of the one before it, and not the rules, which it cannot change.
+  const transcript = (provider.requests.at(-1)!.messages[0] as { text: string }).text;
+  expect(transcript).toContain("ran ls twice");
+  expect(transcript).not.toContain("RULES");
+  // The same after the conversation was saved and opened again.
+  const again = make(provider, 100_000).agent;
+  again.messages.push(...(JSON.parse(JSON.stringify(agent.messages)) as typeof agent.messages));
+  await again.run("and now the next thing");
+  await again.compact();
+  expect((again.messages[0] as { text: string }).text).toContain("word for word:\n\nand now the next thing\n\n[End");
+});
+
+test("where a summary leaves little room, the work goes on for a few steps before the next one", async () => {
+  // 6,000 tokens are there from the start and every step adds 300, with room for 7,500 and a summary at 6,000.
+  let steps = 0;
+  const provider = new Scripted((req) => {
+    if (isSummary(req)) return { text: NOTES };
+    return ++steps > 20 ? { text: "done" } : { call: { name: "bash", input: { command: `echo ${steps}` } }, input: 6000 + 150 * (req.messages.length - 1) };
+  });
+  const { agent, seen } = make(provider, 8500);
+  expect((await agent.run("go")).status).toBe("done");
+  expect(seen.filter((r) => r !== "working").length).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  ["Anthropic", "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.", [{ type: "thinking", thinking: "", signature: "OLD" }, { type: "text", text: "Done." }]],
+  ["OpenAI", "The encrypted content for item rs_1 could not be verified. Reason: Encrypted content organization_id did not match the target organization.", [{ type: "reasoning", id: "rs_1", encrypted_content: "OLD", summary: [] }, { type: "message", role: "assistant", content: [{ type: "output_text", text: "Done." }] }]],
+])("a saved conversation that %s refuses for the thoughts in it goes on without them", async (maker, words, content) => {
+  const bodies: string[] = [];
+  const sse = (events: [string, object][]) => events.map(([type, more]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`).join("");
+  const answer = maker === "OpenAI"
+    ? sse([["response.completed", { response: { model: "m", status: "completed", usage: {}, output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Still here." }] }] } }]])
+    : sse([["message_start", { message: { model: "m", usage: {} } }], ["content_block_start", { index: 0, content_block: { type: "text", text: "Still here." } }], ["message_delta", { delta: { stop_reason: "end_turn" } }], ["message_stop", {}]]);
+  const http = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      bodies.push(await req.text());
+      if (bodies.at(-1)!.includes("OLD")) return Response.json({ error: { type: "invalid_request_error", message: words } }, { status: 400 });
+      return new Response(answer, { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  try {
+    const baseUrl = `http://127.0.0.1:${http.port}`;
+    const { agent } = make(maker === "OpenAI" ? new ResponsesProvider("m", profile(), { baseUrl, token: "t" }) : new AnthropicProvider("m", profile(), { baseUrl, apiKey: "sk-test" }));
+    agent.messages.push({ role: "user", text: "first" }, { role: "assistant", text: "Done.", toolCalls: [], raw: { wire: maker === "OpenAI" ? "responses" : "anthropic", content } });
+    expect(await agent.run("more")).toMatchObject({ status: "done", text: "Still here." });
+    // What was said is all still there, and the next request is not refused again.
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toContain("Done.");
+    await agent.run("and more");
+    expect(bodies).toHaveLength(3);
+  } finally {
+    http.stop(true);
+  }
 });

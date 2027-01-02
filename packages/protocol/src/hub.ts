@@ -1,7 +1,7 @@
 // What a screen and `keyser serve hub` say to each other. The hub keeps conversations running whether or not anything is
 // looking at them, and any number of screens may watch and steer the same one: the desktop app's window, and later a
 // phone. A screen that arrives in the middle of the work is first told everything so far, and then what happens next.
-import type { AskView, ChatEvent, ChatMethods, ChatState, Item } from "./messages.ts";
+import { withDelta, type AskMode, type AskView, type ChatEvent, type ChatMethods, type ChatState, type Item } from "./messages.ts";
 import type { PhoneAction, PhoneState } from "./phone.ts";
 
 /** One conversation the hub is running. */
@@ -17,15 +17,19 @@ export interface LiveChat {
   since: number | null;
   /** The question the work is waiting on, if any. */
   ask?: { kind: AskView["kind"]; title: string; body: string };
-  /** How the last piece of work ended ("done", "aborted", "error" and so on), until the next begins. */
+  /** How the last piece of work ended ("done", "aborted", "error" and so on, or "cut" when its program was lost in the middle of it), until the next begins. */
   ended?: string;
   /** How many screens are watching it. */
   watchers: number;
+  /** Its program, so that an app whose hub was lost can wait until that has saved. Phones are not told. */
+  pid?: number;
+  /** When it asks before acting, once the program has said it. */
+  mode?: AskMode;
 }
 
 export interface HubMethods {
   /** Starts a conversation in a folder, or joins the one already running for that saved conversation. The caller watches it from here on. */
-  open: { params: { folder: string; session?: string; /** The screen has a browser panel the agent may work in. Only the desktop app says so. */ browserPanel?: boolean }; result: string };
+  open: { params: { folder: string; session?: string; /** The screen has a browser panel the agent may work in. Only the desktop app says so. */ browserPanel?: boolean; /** The conversation was at work when the hub before this one was lost: why, in words. It is opened from where it was saved and says so. */ cut?: string; /** When it asks before acting. Without it, as the saved setting has it. */ mode?: AskMode }; result: string };
   /** Watches a conversation that is running: a `ready` event with everything so far, then what follows. */
   attach: { params: { chat: string }; result: null };
   /** Stops watching. The conversation runs on. */
@@ -63,6 +67,21 @@ export interface Mirror {
   writing: boolean;
 }
 
+/** Most steps whose pictures are kept. They are by far the largest thing a conversation holds, and a saved one is opened with as many. */
+const MAX_PICTURES = 12;
+
+/** Lets go of the pictures of all but the newest steps that have some. */
+export function fewerPictures(items: Item[]): Item[] {
+  const held = items.flatMap((it, at) => (it.kind === "step" && it.step.pictures ? [at] : []));
+  if (held.length <= MAX_PICTURES) return items;
+  const old = new Set(held.slice(0, -MAX_PICTURES));
+  return items.map((it, at) => {
+    if (!old.has(at) || it.kind !== "step") return it;
+    const { pictures: _, ...step } = it.step;
+    return { kind: "step", step };
+  });
+}
+
 export const emptyMirror = (): Mirror => ({ state: null, items: [], asks: [], since: null, plan: [], ended: null, failed: null, writing: false });
 
 /** Takes in one event. Events it does not know change nothing, so a newer program can say more than this file knows. */
@@ -78,14 +97,14 @@ export function fold(m: Mirror, event: ChatEvent): Mirror {
       return { ...m, items: [...m.items, item], writing: false };
     }
     case "delta": {
-      const end = m.items[m.items.length - 1];
-      if (end?.kind === "text") return { ...m, items: [...m.items.slice(0, -1), { kind: "text", text: end.text + event.text }], writing: true };
-      return { ...m, items: [...m.items, { kind: "text", text: event.text }], writing: true };
+      const items = withDelta(m.items, event);
+      return { ...m, items, writing: items.at(-1)?.kind === "text" };
     }
     case "step": {
       const at = m.items.findLastIndex((i) => i.kind === "step" && i.step.n === event.step.n);
       if (at < 0) return m;
-      return { ...m, items: m.items.with(at, { kind: "step", step: event.step }) };
+      const items = m.items.with(at, { kind: "step", step: event.step });
+      return { ...m, items: event.step.pictures ? fewerPictures(items) : items };
     }
     case "plan":
       return { ...m, plan: event.steps };

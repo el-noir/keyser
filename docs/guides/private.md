@@ -37,6 +37,9 @@ In a session, `/private` shows the same at any time, with what is switched off, 
 something did try to reach out, the line says how many requests were refused and where they were for. They were
 not sent.
 
+A conversation held in private mode stays in it. `keyser -c` and `keyser -r` carry on with it in private mode also
+without the flag, so one forgotten word does not send all of it to a provider.
+
 ## Where commands cannot be held: Windows
 
 On Linux (bubblewrap) and macOS (sandbox-exec) a command the agent runs has no network at all. On Windows, and

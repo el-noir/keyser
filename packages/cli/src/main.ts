@@ -22,6 +22,7 @@ import { firstRun, setup } from "./commands/setup.ts";
 import { moveOldHome } from "./config/home.ts";
 import { loadSettings } from "./config/settings.ts";
 import { interactive } from "./io/input.ts";
+import { watchForFaults } from "./io/leaving.ts";
 import { USAGE, UsageError } from "./io/usage.ts";
 import pkg from "../package.json" with { type: "json" };
 
@@ -58,6 +59,15 @@ export function nearFlag(flag: string): string | undefined {
 /** Flags that mean "answer once and exit" when no command is named. */
 const HEADLESS_FLAGS = ["-p", "--prompt", "--prompt-file"];
 
+/** A terminal can be left standing in a folder that is gone. There is nothing to work on, and most of what follows would fail. */
+function folderIsThere(): boolean {
+  try {
+    return Boolean(process.cwd());
+  } catch {
+    return false;
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const command = argv[0];
   const rest = argv.slice(1);
@@ -70,6 +80,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return 0;
   }
+  if (!folderIsThere()) throw new Error("The folder you are in was deleted or moved. Go to one that exists, and start keyser there.");
   const moved = moveOldHome();
   if (moved) process.stderr.write(moved + "\n");
 
@@ -153,13 +164,15 @@ async function main(argv: string[]): Promise<number> {
 // proxy. It then serves connections until the sandbox ends, and never returns to the command line.
 if (import.meta.main && process.argv[2] === BRIDGE_WORD) runBridge(process.argv[3]!, Number(process.argv[4]));
 else if (import.meta.main) {
+  watchForFaults();
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (e) => {
       let message = e instanceof Error ? e.message : String(e);
       // The argument parser's own wording goes on about positional arguments; say which flag, and the one it resembles.
       const unknown = (e as { code?: string })?.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'(-[^']*)'/.exec(message)?.[1]?.split("=")[0] : undefined;
-      if (unknown) message = `There is no option ${unknown}.${nearFlag(unknown) ? ` Did you mean ${nearFlag(unknown)}?` : ""}`;
+      const near = unknown && nearFlag(unknown);
+      if (unknown) message = near === unknown ? `${unknown} does not work with this command.` : `There is no option ${unknown}.${near ? ` Did you mean ${near}?` : ""}`;
       process.stderr.write(`keyser: ${message}\n`);
       if (e instanceof UsageError || String((e as { code?: unknown })?.code ?? "").startsWith("ERR_PARSE_ARGS")) process.stderr.write("\nRun `keyser --help` for the commands and flags.\n");
       process.exit(2);

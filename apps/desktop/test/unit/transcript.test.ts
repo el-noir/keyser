@@ -49,3 +49,12 @@ test("a run of steps is summed up in a few words", () => {
   expect(summary([])).toBe("");
   expect(summary([step(1, { tool: "browser" }), step(2, { tool: "browser" }), step(3, { tool: "lsp" })])).toBe("used the browser 2 times, 1 other step");
 });
+
+test("an answer lost on the way is taken back before it is given again", () => {
+  const lost = play([user("a"), { type: "working", since: 1 }, { type: "delta", text: "Half an ans" }, { type: "delta", text: "", back: 11 }]);
+  expect(lost.turns[0]!.blocks.filter((b) => b.kind === "text" && b.text)).toEqual([]);
+  expect(play([{ type: "delta", text: "Half an answer." }], lost).turns[0]!.blocks).toEqual([{ kind: "text", text: "Half an answer." }]);
+  // Also when something was typed while it was written.
+  const typed = play([user("a"), { type: "working", since: 1 }, { type: "delta", text: "Half an ans" }, user("b"), { type: "delta", text: "", back: 11 }, { type: "delta", text: "Half an answer." }]);
+  expect(typed.turns[0]!.blocks).toEqual([{ kind: "said", text: "b" }, { kind: "text", text: "Half an answer." }]);
+});

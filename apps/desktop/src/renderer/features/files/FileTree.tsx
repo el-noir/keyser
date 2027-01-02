@@ -8,6 +8,7 @@ import { folderOf, nameOf } from "@/lib/words.ts";
 import { attempt, toggleDock, useApp } from "@/state/app.ts";
 import { mention } from "@/state/chats.ts";
 import { onDisk, useFiles } from "@/state/files.ts";
+import { useLive } from "@/state/live.ts";
 import { tabsOf, usePanes } from "@/state/panes.ts";
 import { carryText } from "@/features/editor/models.ts";
 import "./files.css";
@@ -42,6 +43,7 @@ export function FileTree() {
   const [menu, setMenu] = useState<{ place: MenuPlace; row?: Row; head?: boolean }>();
   const [naming, setNaming] = useState<Naming>();
   const tree = useRef<HTMLDivElement>(null);
+  const live = useLive((s) => s.files);
   const rows = visible(folders, open);
 
   // Scrolling gives back a promise, which an effect must not.
@@ -131,7 +133,7 @@ export function FileTree() {
           const mark = marks[row.path];
           if (naming && "path" in naming && naming.path === row.path) return input(row.depth, row.name);
           return [
-            <div key={row.path} role="treeitem" aria-selected={row.path === selected} aria-expanded={row.folder ? Boolean(open[row.path]) : undefined} className={`tree-row ${mark ?? ""}`} style={{ paddingLeft: 8 + row.depth * 15, "--depth": row.depth } as CSSProperties} onClick={() => start(row)} onContextMenu={(e) => {
+            <div key={row.path} role="treeitem" aria-selected={row.path === selected} aria-expanded={row.folder ? Boolean(open[row.path]) : undefined} className={`tree-row ${mark ?? ""}${live[row.path] ? ` live ${live[row.path]}` : ""}`} style={{ paddingLeft: 8 + row.depth * 15, "--depth": row.depth } as CSSProperties} onClick={() => start(row)} onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
               select(row.path);
@@ -140,6 +142,7 @@ export function FileTree() {
               <span className="caret">{row.folder && (open[row.path] ? <CaretDown size={11} /> : <CaretRight size={11} />)}</span>
               <FileIcon name={row.name} folder={row.folder} open={Boolean(open[row.path])} />
               <span className="cut">{row.name}</span>
+              {live[row.path] && <span className="doing ambient">{live[row.path] === "edit" ? "editing" : "reading"}</span>}
               {mark && <span className="mark" data-tip={mark === "A" ? "New since the last commit" : mark === "D" ? "Removed" : "Changed since the last commit"}>{mark}</span>}
             </div>,
             ...(parent?.path === row.path ? [input(row.depth + 1)] : []),

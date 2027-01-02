@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { ElectronApplication } from "@playwright/test";
-import { expect, say, test, type Desk } from "./support/app.ts";
+import { expect, pullThePlug, say, test, type Desk } from "./support/app.ts";
 
 const SHOTS = process.env.KEYSER_SHOTS;
 const shot = async (page: import("@playwright/test").Page, name: string) => {
@@ -21,7 +21,7 @@ async function open(desk: Desk) {
   mkdirSync(desk.env.KEYSER_APP_DATA!, { recursive: true });
   if (!existsSync(join(desk.env.KEYSER_APP_DATA!, "app.json"))) writeFileSync(join(desk.env.KEYSER_APP_DATA!, "app.json"), JSON.stringify({ theme: "dark" }));
   const started = await desk.start({ args: ["--force-device-scale-factor=2"] });
-  await started.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1560, 930));
+  await started.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop())[0]!.setSize(1560, 930));
   return started;
 }
 
@@ -52,19 +52,20 @@ async function system(app: ElectronApplication, onClose: number) {
   type Seen = { asked: string[]; notes: { title: string; body: string }[]; tip: string; menu: string[]; tray: number };
   return {
     seen: () => app.evaluate(() => JSON.parse(JSON.stringify((globalThis as unknown as { seen: Seen }).seen)) as Seen),
-    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.close()),
-    visible: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible())),
+    closeWindow: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop())[0]!.close()),
+    visible: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isAlwaysOnTop()).map((w) => w.isVisible())),
     clickNote: (n: number) => app.evaluate((_, at) => (globalThis as unknown as { seen: { notes: { click: () => void }[] } }).seen.notes[at]!.click(), n),
     /** What starting Keyser a second time does. */
     startAgain: () => app.evaluate(({ app: a }) => void a.emit("second-instance", {}, [process.argv[0]!], process.cwd())),
   };
 }
 
-const sessions = (desk: Desk) => {
+const saved = (desk: Desk, ending: string) => {
   const dir = join(desk.home, "sessions");
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).flatMap((d) => readdirSync(join(dir, d)).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(dir, d, f), "utf8")) as { id: string; title: string }));
+  return readdirSync(dir).flatMap((d) => readdirSync(join(dir, d)).filter((f) => f.endsWith(ending)).map((f) => readFileSync(join(dir, d, f), "utf8")));
 };
+const sessions = (desk: Desk) => saved(desk, ".json").map((text) => JSON.parse(text) as { id: string; title: string });
 
 test("the agent carries on with the window closed, says when it is done, and everything is there afterwards", async ({ desk }) => {
   desk.file("readme.md", "# shop\n");
@@ -108,7 +109,9 @@ test("the agent carries on with the window closed, says when it is done, and eve
 test("a question asked while the window is closed waits, and a click on its notification leads to it", async ({ desk }) => {
   desk.file("readme.md", "# shop\n");
   desk.settings({ model: "lab/small", gate: "off", sandbox: "off", approvals: "ask" });
-  desk.model.when("first job", { tool: { name: "bash", input: { command: "echo hi > made.txt" } }, wait: 1500 }, { say: "Made it." });
+  // The question must come after the window is closed, however slow the machine: one asked while the person looks at
+  // the window is not announced.
+  desk.model.when("first job", { tool: { name: "bash", input: { command: "echo hi > made.txt" } }, wait: 6000 }, { say: "Made it." });
   desk.model.when("second job", { say: "Nothing to do here." });
   const { app, page } = await open(desk);
   const sys = await system(app, 0);
@@ -173,13 +176,11 @@ test("work cut off by a computer that goes off is offered again", async ({ desk 
   await say(first.page, "write the notes");
   await expect(first.page.locator(".step", { hasText: "notes.txt" })).toBeVisible();
   await expect.poll(() => sessions(desk).length).toBe(1);
+  // A step is on the screen a moment before it is in the file.
+  await expect.poll(() => saved(desk, ".steps").join()).toContain("Wrote notes.txt");
   await expect.poll(() => (existsSync(join(desk.env.KEYSER_APP_DATA!, "app.json")) ? readFileSync(join(desk.env.KEYSER_APP_DATA!, "app.json"), "utf8") : "")).toContain('"title": "write the notes"');
-  // Everything goes at once, as it does when the power is cut: on Windows that means the app's helper programs too,
-  // which otherwise live a moment longer and make the next start think Keyser is still open.
-  const gone = new Promise((resolve) => first.app.process().once("exit", resolve));
-  if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(first.app.process().pid), "/T", "/F"], { stdio: "ignore" });
-  else first.app.process().kill("SIGKILL");
-  await gone;
+  // Everything goes at once, as it does when the power is cut.
+  await pullThePlug(first.app);
 
   desk.model.will({ say: "Picked up where I was and finished." });
   // The system may need a moment to let go of what the ended app held.
@@ -194,7 +195,8 @@ test("work cut off by a computer that goes off is offered again", async ({ desk 
   const { page } = started;
   const chat = page.getByRole("main", { name: "Chat" });
   await expect(chat.getByText("This work was cut off")).toBeVisible();
-  await expect(page.getByRole("tab")).toHaveCount(1);
+  // One chat. Files that were open beside it may be there again too.
+  await expect(page.getByRole("tablist", { name: "Chats" }).getByRole("tab")).toHaveCount(1);
   await expect(chat.locator(".step", { hasText: "notes.txt" })).toBeVisible();
   await shot(page, "cut-off.png");
   await chat.getByRole("button", { name: "Carry on" }).click();

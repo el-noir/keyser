@@ -2,6 +2,142 @@
 
 ## Unreleased
 
+- Desktop app: while Settings are open, the side strip marks only Settings, and pressing Files, Terminal or another item there leaves Settings and shows that thing instead of closing it out of sight.
+- A chat of the desktop app that went back to an earlier message and was closed before the next one can be opened again.
+- Words typed into a permission question, and half an answer that a crash left while you typed more, are still there
+  when the conversation is opened again.
+- When an answer breaks off and is asked for again while you typed something, its first try no longer stays on the screen.
+  After a crash the newest try is shown, and not the one before it.
+- What you type while the agent works is on the disk at once, with the answer as far as it was on the screen then. Typed
+  in the moment in which the work ends with an error, it is no longer lost when Keyser is closed or killed after that.
+- When the engine behind a chat is lost twice in a row, its last step no longer looks as if it were still running.
+- Stop at a permission question ends the work also when the agent had more questions ready.
+- The newest Claude models (Opus and Sonnet from 5.5, Fable) say between their steps what they found and what comes next.
+  Keyser did not ask for these notes, so long work was silent. Now it shows them.
+- The replay page shows where an answer was lost and asked for again.
+- On a busy computer the desktop app could lose the last steps of a chat when its engine was killed, because one slow
+  save put off the next ones. Only long conversations are saved less often now.
+- A provider with an address of its own that refuses your key is named in the message, and not taken for Anthropic.
+- A model on your own computer that writes its tool calls into the answer as text, as Qwen 2.5 Coder often does through
+  Ollama, now gets them carried out. Before, the call was shown and nothing happened.
+- A saved conversation goes on after an update of Keyser, a change of its settings or another sign-in. Anthropic's newest
+  models and OpenAI refuse the model's earlier thoughts then, and the conversation is carried on without them.
+- A connected tool server (MCP) that ended is started again when it is next needed, one that was started anew is greeted
+  anew, and tools it adds later are found. Before, it was lost for the rest of the session.
+- Tool servers and language servers no longer stay behind when Keyser ends. Pressing stop while one starts ends the wait,
+  and the tool is then not run.
+- A language server that says nothing holds up one edit for a few seconds, no longer each of them for a minute. It also
+  hears what commands changed in files it has open, and an error that a command mended is no longer shown.
+- A sign-in server that does not answer no longer holds up the work for good, and two programs that renew the same
+  sign-in at once no longer get in each other's way.
+- In the desktop app a terminal starts at the size it keeps, so the first lines of its output are not drawn over.
+- With a model on your own computer, Keyser asks Ollama, LM Studio, llama.cpp or vLLM how much the model can read at
+  once. Ollama often starts with very little, and older versions cut a longer conversation off without a word. Now a
+  summary is written in time, and where there is too little room to work at all, Keyser says how to get more.
+- Models that think between tool calls, such as DeepSeek, gpt-oss, Kimi and GLM, get their own thoughts back, and no
+  longer begin to think anew at every step. DeepSeek's thinking models refused the second step without them.
+- The agent knows from the start which files and scripts a project has, so it gets to work in fewer steps. Names that git
+  leaves out are left out here too.
+- After a summary of a long conversation your last request is still there word for word, with what you typed while the
+  agent worked, and so is what was remembered. A second summary keeps the notes of the first.
+- An exported conversation shows what you typed, without the project's instructions in front.
+- What you typed while the agent worked is kept when you then stop it and close the conversation.
+- `keyser overnight` goes on when you close the terminal, on Linux and macOS. `keyser overnight stop` stops it.
+  Neither takes another program, or the run of another folder, for its own any more.
+- `keyser -p` and `keyser run` save their conversation, so one that was cut off can be carried on with: `keyser -c`, or
+  `keyser -p "..." -c`. `--no-save` turns that off for one task.
+- When you interrupt a command, the agent sees what it had printed so far, and what it had not started.
+- A command that never stops printing no longer fills the disk, and a full disk no longer loses a command's output.
+- A full disk no longer leaves a file empty or half written when the agent changes it.
+- The agent does not replace a file that you changed after it last read it. It reads it again first.
+- An edit works when only the spacing differs from the file, such as spaces where the file has tabs, and the file's own
+  spacing is kept. Before, the agent had to read the file again and retry.
+- Files in older kinds of text, and the two-byte files of Windows PowerShell, can be read and changed without damage.
+- Small mistakes in a model's tool calls, such as a line break inside a text or a number in quotes, no longer cost a
+  round. Arguments that cannot be read at all no longer end the task on strict servers.
+- A conversation held in private mode is carried on in private mode, also when you forget the flag.
+- A model that answers with nothing is asked up to three more times, and a task that ends that way is never called done.
+- In the desktop app, work goes on by itself when one of the programs behind the window is lost. Work that was cut off
+  is offered again in its chat.
+- A window of the desktop app that crashes or hangs comes back with its chats, tabs, unsent words and unsaved edits.
+- Stop in the desktop app works even when the agent itself hangs.
+- Thousands of steps no longer slow the desktop app's window down, and a folder with hundreds of thousands of files
+  opens without freezing it.
+- A file saved in the desktop app's editor is never left empty or half written by a full disk, and a file in an older
+  kind of text is no longer damaged by saving it.
+- Damaged settings or keys no longer keep you out of the desktop app. They are put aside, and the app says so.
+- A terminal in the desktop app no longer loses part of what a fast program prints.
+- A project opens in one window only. Opening it again brings that window to the front.
+- Undo keeps working after Keyser was stopped in the middle of recording a step.
+- A chat that had to be started again keeps its own choice of when to ask. Settings and keys are replaced in one go, so
+  two Keysers at work at once never read half of them.
+- A session in the terminal is saved when you send a message and after every step. After a closed window, a restart or a
+  crash, `keyser` says what was cut off and offers to carry on with it.
+- However Keyser ends, the commands and background jobs it started end with it, and the terminal is left as it was.
+- The same conversation open in two windows becomes two conversations, and neither loses a word.
+- A full disk, a folder that may not be written, or a damaged conversation file no longer stops the work. Keyser says so
+  once and goes on.
+- What a command prints, what is in a file and what the model writes is shown as plain text, and can no longer act on
+  your terminal.
+- Long sessions stay quick to type in, and the list of conversations opens at once, however long they are.
+- The session works in a window of any width.
+- A background job that never stops printing is stopped before it fills the disk, and the agent is told.
+- Keyser carries on when the connection drops, the provider is overloaded, or the model goes quiet in the middle of an
+  answer. The half answer is taken back and asked for again, and one line says what happened and when the next try is.
+  Close your laptop in the middle of a task, and the task carries on when you open it.
+- When a provider says how long to wait, Keyser waits that long and tells you. Stop ends the wait at once.
+- An empty answer from the model is no longer taken for finished work.
+- A file is never written from a change that arrived only in part.
+- Slow models on your own computer are no longer cut off after two minutes.
+- A long conversation can still be summarised when the first try at it failed.
+- The desktop app's small window can answer for you. When Keyser asks before a command or a site and the whole of it
+  fits in the small window, Yes and No are right there, so you need not go back to Keyser. A change to a file still
+  has to be looked at in the main window.
+- In the desktop app, work that is over can be played again. **Replay** beside the time strip walks through the steps
+  one by one in the live view, with each change written out as it was. Nothing is run a second time. Pointing at a
+  piece of the time strip lights the step it stands for.
+- With the desktop app's window closed or made small, its page could now and then stop taking in what the agent
+  sent until the window was shown again, so a question asked meanwhile could not be answered from the small window.
+  The page now stays awake while out of sight, and holds all movement still there so that nothing is drawn unseen.
+- When finished work was proved by a check that could fail, the small window says **Proved** beside what was changed.
+- Turned to another chat, the small window's words and lines slide in anew, so the change is seen and not only read.
+- When work is over, the small window says what came of it: how the answer opens, and how many files and lines were
+  changed. It used to repeat what you had asked.
+- The desktop app's search box (Ctrl+K) lists the other chats that are at work first, each with what it is doing now
+  or that it waits for your answer. Picking one goes to it.
+- In the small window, the count of other chats at work is a button. It turns the window to the next chat at work,
+  and round again, so each can be looked at without going back to Keyser. A question still comes before everything.
+- The light that runs over "Working" in the desktop app is drawn without painting the page again for it.
+- The phone page no longer sits on "Connecting" after it is opened again. A computer that answered before the page
+  had finished its first drawing was not noticed, so the page stayed as it was with the connection made.
+- With several chats at work, the small window says how many more there are beside the one it shows, and a question
+  in any of them comes up in it.
+- Words typed in the small window always go to the chat named under its box, are kept while that chat is still
+  opening, and are not sent twice. What is half typed stays when Keyser shows something else in between. The small
+  window remembers where it was left on Linux too, and closing it closes it for every Keyser window.
+- The phone page has the desktop app's new look: darker surfaces, the warm accent on what can be pressed and on
+  questions, and chats and answers that slide in.
+- The small window can be shown at any time: **Show the small window** in the search box (Ctrl+K). With nothing
+  running it has a box of its own, so the next piece of work can be asked for without going back to Keyser.
+- The small window is steadier. It comes and goes by whether Keyser's window can really be seen, not by what the
+  system last said about it, and it shows a question even when the hidden window is slow to report one.
+- The desktop app has a small window that stays above other apps and shows what Keyser is doing: the step under way,
+  the lines being written, a question that waits for you. It comes up by itself while Keyser works and its own window
+  is closed, made small or behind another app, and goes when you come back. The button on the live view opens it by
+  hand. Settings > Look turns it off.
+- On a computer that draws windows without a graphics card, the desktop app starts with movement set to Calm, because
+  movement that never ends costs processor time there. Settings > Look changes it. Calm and Off now stop every loop.
+- More of the desktop app moves: panels arrive one after another, a light runs up the chat when the work ends, and a
+  new accent or theme spreads out from where you picked it.
+- The desktop app has a new look. The chat, the panes and the files each float on a panel of their own, and one
+  accent colour marks what is alive in the window. Settings > Look has six accents, and a choice of how much moves:
+  full, calm or off.
+- The desktop app shows Keyser working as it happens. A live view under the steps says what it is doing this moment,
+  writes out a change line by line and shows what a command printed. Each kind of step has a colour of its own, and a
+  strip under "Working" shows where the time went: the model, or the steps.
+- Follow Keyser's work: the file it is reading or editing is marked in the files list, and a file it changes opens
+  beside the chat with the change marked. The "Following" button on the live view, or Settings > Look, turns it off.
+- An empty chat in the desktop app offers three things to start with.
 - The desktop app keeps working when you close its window. Closing while Keyser is busy asks whether to keep
   working or stop. If it keeps working, a Keyser icon by the clock (the menu bar on a Mac) shows what it is doing,
   opens the window again and can stop the work. You get a notification when the work is done, and when Keyser has a

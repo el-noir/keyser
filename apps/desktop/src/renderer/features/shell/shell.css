@@ -1,5 +1,5 @@
 .window { height: 100%; display: grid; grid-template-rows: 42px 1fr; }
-.title-bar { background: var(--bar); display: flex; align-items: stretch; padding-left: 14px; -webkit-app-region: drag; min-width: 0; width: 100%; }
+.title-bar { background: transparent; display: flex; align-items: stretch; padding-left: 14px; -webkit-app-region: drag; min-width: 0; width: 100%; }
 .title-bar button, .title-bar [role="tab"] { -webkit-app-region: no-drag; }
 /* The system's own window buttons sit over one end of the bar. */
 .title-bar { padding-right: calc(100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px)); }
@@ -7,18 +7,16 @@
 .title-bar > svg { align-self: center; }
 .project-name { font-weight: 600; display: flex; gap: 6px; align-items: center; padding: 0 10px; margin: 6px 8px 6px 2px; border-radius: var(--r-2); max-width: 220px; flex: none; transition: background var(--quick); }
 .project-name:hover, .project-name[aria-expanded="true"] { background: var(--hover); }
-.tabs { display: flex; align-items: flex-end; min-width: 0; overflow: hidden; }
-.chat-tab { height: 35px; display: flex; align-items: center; gap: 8px; padding: 0 9px 0 13px; color: var(--text-2); border-radius: var(--r-3) var(--r-3) 0 0; min-width: 60px; max-width: 240px; position: relative; transition: color var(--quick), background var(--quick); }
+.tabs { display: flex; align-items: flex-end; gap: 3px; min-width: 0; overflow: hidden; }
+.chat-tab { height: 30px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; padding: 0 7px 0 12px; color: var(--text-3); border-radius: var(--r-3); min-width: 60px; max-width: 240px; position: relative; transition: color var(--quick), background var(--quick); }
 .chat-tab:hover { color: var(--text); background: var(--hover); }
-.chat-tab[aria-selected="true"] { background: var(--chat); color: var(--text); flex-shrink: 0.3; }
-/* A hair of a line between two tabs that are both at rest. */
-.chat-tab + .chat-tab::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 9px; width: 1px; background: var(--line); }
-.chat-tab[aria-selected="true"]::before, .chat-tab[aria-selected="true"] + .chat-tab::before, .chat-tab:hover::before, .chat-tab:hover + .chat-tab::before { display: none; }
+.chat-tab[aria-selected="true"] { background: var(--raised); color: var(--text); flex-shrink: 0.3; box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 var(--ring); }
 .chat-tab .icon-button { width: 19px; height: 19px; visibility: hidden; }
 .chat-tab:hover .icon-button, .chat-tab[aria-selected="true"] .icon-button, .chat-tab:focus-within .icon-button { visibility: visible; }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-.dot.working { background: var(--working); animation: breathe 1.6s ease-in-out infinite; }
-.dot.waiting { background: var(--changed); }
+/* A chat at work has a small ring that turns, in the accent. */
+.dot.working { width: 11px; height: 11px; margin: 0 -2px; background: conic-gradient(from 0deg, transparent 20%, var(--accent)); -webkit-mask: radial-gradient(circle, transparent 3.2px, #000 3.7px); mask: radial-gradient(circle, transparent 3.2px, #000 3.7px); animation: spin 0.9s linear infinite; will-change: transform; }
+.dot.waiting { background: var(--changed); box-shadow: 0 0 0 3px color-mix(in srgb, var(--changed) 22%, transparent); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.35; } }
 .title-bar > .icon-button { align-self: center; margin: 0 8px; }
 .search { align-self: center; height: 27px; margin: 0 10px; padding: 0 6px 0 10px; border-radius: var(--r-2); display: flex; align-items: center; gap: 8px; color: var(--text-3); background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.8px; flex: none; transition: color var(--quick), background var(--quick); }
@@ -26,28 +24,37 @@
 .search .keys { padding-left: 16px; }
 @media (max-width: 900px) { .search span:not(.keys), .search .keys { display: none; } .search { padding: 0 8px; } }
 
-.work { display: grid; grid-template-columns: 1fr 66px; gap: 1px; min-height: 0; }
+.work { display: grid; grid-template-columns: 1fr 62px; min-height: 0; padding: 0 0 var(--gap) var(--gap); }
 .work-area { position: relative; min-width: 0; min-height: 0; }
-.rail { background: var(--bar); display: flex; flex-direction: column; align-items: center; padding: 6px 0 8px; gap: 4px; overflow-y: auto; scrollbar-width: none; }
+.rail { background: transparent; display: flex; flex-direction: column; align-items: center; padding: 6px 0 8px; gap: 4px; overflow-y: auto; scrollbar-width: none; }
 .rail button { width: 56px; height: 48px; flex: none; border-radius: var(--r-3); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 10.8px; font-weight: 500; letter-spacing: 0; color: var(--text-3); position: relative; transition: background var(--quick), color var(--quick); }
 .rail button:hover { background: var(--hover); color: var(--text); }
 .rail button:active { background: var(--pressed); }
 .rail button[aria-pressed="true"] { background: var(--pressed); color: var(--text); }
+/* What is open has a mark at the edge, which grows out of nothing when it opens. */
+.rail button::before { content: ""; position: absolute; left: -3px; top: 50%; width: 3px; height: 20px; margin-top: -10px; border-radius: 2px; background: var(--beam); transform: scaleY(0); transition: transform var(--calm) var(--spring); }
+.rail button[aria-pressed="true"]::before { transform: scaleY(1); }
+.rail button svg { transition: transform var(--calm) var(--spring); }
+.rail button:hover svg { transform: translateY(-1px) scale(1.06); }
 .rail .badge.on { min-width: 8px; width: 8px; height: 8px; padding: 0; top: 6px; left: 38px; background: var(--added); }
 .rail .badge { position: absolute; top: 3px; left: 34px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--changed); color: var(--bar); font: 600 10px/15px var(--ui); text-align: center; }
 
-.columns-seam, .pane-seam { background: var(--seam); position: relative; transition: background var(--calm) 120ms, box-shadow var(--calm) 120ms; z-index: 2; }
-.columns-seam[data-separator="hover"], .pane-seam[data-separator="hover"], .columns-seam[data-separator="active"], .pane-seam[data-separator="active"] { background: var(--line-strong); box-shadow: 0 0 0 1px var(--line-strong); }
+.columns-seam, .pane-seam { background: transparent; position: relative; z-index: 2; }
+/* The space between two panels is what is dragged. A line shows in it only while the pointer is there. */
+.columns-seam::after, .pane-seam::after { content: ""; position: absolute; inset: 0; margin: auto; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity var(--calm) 100ms; }
+.columns-seam::after, .pane-seam[aria-orientation="vertical"]::after { width: 2px; height: min(100%, 64px); }
+.pane-seam[aria-orientation="horizontal"]::after { height: 2px; width: min(100%, 64px); }
+.columns-seam[data-separator="hover"]::after, .pane-seam[data-separator="hover"]::after, .columns-seam[data-separator="active"]::after, .pane-seam[data-separator="active"]::after { opacity: 1; }
 .columns-seam:focus-visible, .pane-seam:focus-visible { background: var(--focus); outline: none; }
 .column { height: 100%; min-width: 0; }
-.dock { height: 100%; background: var(--chat); display: flex; flex-direction: column; min-width: 0; }
+.dock { height: 100%; background: var(--chat); border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
 .head { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 7px 0 14px; color: var(--text-2); white-space: nowrap; }
 .head b { color: var(--text); font-weight: 600; }
 .head .icon-button + .icon-button { margin-left: -6px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px 0 5px; border-radius: 10px; background: var(--hover); color: var(--text-2); font-size: 11.8px; min-width: 0; }
 
 /* The panes beside the chat */
-[data-tabset] { height: 100%; display: flex; flex-direction: column; background: var(--editor); }
+[data-tabset] { height: 100%; display: flex; flex-direction: column; background: var(--editor); border-radius: var(--r-4); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 [data-tabset]:has(> [data-tabset-header] .pane-tab.terminal[data-tab-selected]) { background: var(--terminal); }
 [data-tabset-header] { height: 36px; flex: none; display: flex; align-items: center; padding: 0 6px 0 5px; }
 [data-tab-list] { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
@@ -64,7 +71,7 @@
 .pane-tab:has(.unsaved):not(:hover) .icon-button { display: none; }
 .pane-tab:has(.unsaved):hover .unsaved { display: none; }
 [data-tabset-toolbar] { display: flex; align-items: center; gap: 2px; padding-left: 6px; }
-[data-drop-indicator] { background: #7fb6ea26; border: 1px solid #7fb6ea80; border-radius: var(--r-2); }
+[data-drop-indicator] { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: var(--r-2); }
 [data-drag-preview] { background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r-2); padding: 5px 11px; box-shadow: var(--shadow); }
 [data-tab-panels] { flex: 1; min-height: 0; overflow: hidden; }
 [data-tab-content] { height: 100%; }
@@ -87,8 +94,26 @@
 .finder li[aria-selected="true"] { background: var(--selected); }
 .finder li .dim { font-size: 12.6px; }
 .finder li.heading { height: 26px; padding-top: 5px; color: var(--text-3); font-size: 11.8px; font-weight: 500; }
+.finder li .at-work { --k: var(--accent); flex: none; width: 8px; height: 8px; margin: 0 3.5px; border-radius: 50%; background: var(--k); box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 24%, transparent); }
+.finder li .at-work.k-think, .finder li .at-work.k-ask { --k: var(--accent); }
 .finder li.none { color: var(--text-3); height: 44px; }
 .finder footer { display: flex; gap: 16px; align-items: center; height: 32px; padding: 0 15px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 11.8px; background: var(--hover); }
 .finder footer span { display: flex; gap: 4px; align-items: center; }
 .finder footer kbd { margin-right: 1px; }
-.rail button.update { color: var(--working); }
+.rail button.update { color: var(--accent); }
+
+/* Panels arrive one after another when the window opens, and a panel that is brought in later arrives the same way. */
+@keyframes island-in { from { opacity: 0; transform: translateY(14px); } }
+/* The chat is made again each time another chat is chosen, so the arrival is on what holds it. */
+.work-area { animation: island-in 0.55s var(--spring) both; }
+.work [data-tabset] { animation: island-in 0.55s var(--spring) 70ms both; }
+.work .dock { animation: island-in 0.5s var(--spring) 130ms both; }
+.work .rail { animation: appear 0.6s var(--ease) 160ms both; }
+.finder { animation: finder-in 0.28s var(--spring); }
+@keyframes finder-in { from { opacity: 0; transform: translateY(-10px) scale(0.97); } }
+/* A change of colour or theme spreads out from where it was picked. The script gives the circle its place and size. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 2; }
+/* A tab that opens, in the title bar or in a pane, grows into its place. */
+@keyframes tab-in { from { opacity: 0; transform: scale(0.86); max-width: 40px; } }
+.chat-tab, .pane-tab { animation: tab-in 0.3s var(--spring) both; transform-origin: left center; }

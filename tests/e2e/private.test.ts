@@ -33,6 +33,12 @@ test("a private run uses a model on this machine, offers no way out, and says wh
   for (const gone of ["web_search", "web_fetch", "browser", "tool_search", "tool_call"]) expect(tools()).not.toContain(gone);
   expect(tools()).toContain("bash");
   expect(readFileSync(join(d.project, "hello.js"), "utf8")).toContain("hi");
+
+  // One forgotten flag must not send the whole conversation out.
+  const on = await d.keyser(["-c", "-p", task("And now?", ["Still here."])]);
+  expect(on.stderr).toContain("carried on in private mode");
+  expect(on.stderr).toContain("Nothing was sent anywhere else.");
+  expect(tools()).not.toContain("web_fetch");
 }, 60_000);
 
 test("a model somewhere else is refused before anything is sent, and the switches cannot contradict each other", async () => {

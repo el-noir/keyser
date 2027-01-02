@@ -49,6 +49,8 @@ export interface Profile {
     fallbacks?: "default" | string[] | false;
     /** Stream tool inputs as they are generated. Turn off behind proxies that reject the field. */
     eagerToolStreaming?: boolean;
+    /** Models, as in `match`, that note between their steps what they found and do next, and send it only when asked to. */
+    notes?: string[];
   };
   openai?: {
     /** Name of the output-limit field: `max_tokens` or `max_completion_tokens`. */
@@ -82,7 +84,7 @@ export function loadBuiltinProfiles(dir?: string): Profile[] {
     .map((f) => parseProfile(readFileSync(join(dir, f), "utf8"), f));
 }
 
-function globMatch(pattern: string, value: string): boolean {
+export function globMatch(pattern: string, value: string): boolean {
   const re = new RegExp("^" + pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
   return re.test(value);
 }

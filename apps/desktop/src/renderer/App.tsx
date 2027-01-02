@@ -20,7 +20,9 @@ import { chatNow, useChats } from "./state/chats.ts";
 import { usePanes } from "./state/panes.ts";
 import "./features/shell/shell.css";
 
-const seam = <Separator className="columns-seam" style={{ width: 1 }} />;
+const seam = <Separator className="columns-seam" style={{ width: 6 }} />;
+/** What slides into its place reaches over the edge for a moment. With a scrollbar for that, a terminal would start too narrow and be resized while it prints. */
+const inPlace = { overflow: "hidden" } as const;
 
 export function App() {
   const { boot, project, dock, settings, setup, finder, onboarding, account, accountTrouble, phone } = useApp();
@@ -36,8 +38,8 @@ export function App() {
           <div className="work-area">
             <Group orientation="horizontal" id="columns" inert={settings}>
               <Panel id="chat" minSize="320px" defaultSize={layout ? "40%" : undefined}>{setup ? <Setup /> : <ChatView wide={!layout} />}</Panel>
-              {layout && <>{seam}<Panel id="panes" minSize="240px"><Panes key={project.root} layout={layout} /></Panel></>}
-              {dock && <>{seam}<Panel id="dock" minSize="170px" maxSize="50%" defaultSize={dock === "files" ? "230px" : "330px"} groupResizeBehavior="preserve-pixel-size" key={dock}>{dock === "files" ? <FileTree /> : <HistoryList />}</Panel></>}
+              {layout && <>{seam}<Panel id="panes" minSize="240px" style={inPlace}><Panes key={project.root} layout={layout} /></Panel></>}
+              {dock && <>{seam}<Panel id="dock" minSize="170px" maxSize="50%" defaultSize={dock === "files" ? "230px" : "330px"} groupResizeBehavior="preserve-pixel-size" key={dock} style={inPlace}>{dock === "files" ? <FileTree /> : <HistoryList />}</Panel></>}
             </Group>
             {settings && <Settings />}
           </div>

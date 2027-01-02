@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { accessToken, loadSession, login, logout, planUsageGranted } from "../../src/auth/chatgpt.ts";
+import { oneAtATime } from "../../src/auth/once.ts";
 import { ResponsesProvider } from "../../src/providers/responses.ts";
 import { ALL_TOOLS } from "../../src/tools/index.ts";
 import type { Message } from "../../src/types.ts";
@@ -206,6 +207,32 @@ describe("sign in with ChatGPT", () => {
     expect(await accessToken(fake.env)).toBe("at-3");
   });
 
+  test("a lock that a program left behind when it died does not keep anyone out, and one that is let go of is taken", async () => {
+    const file = join(tmp(), "session.json");
+    writeFileSync(`${file}.lock`, "");
+    utimesSync(`${file}.lock`, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    let [inside, most] = [0, 0];
+    const one = () => oneAtATime(file, async () => {
+      most = Math.max(most, ++inside);
+      await Bun.sleep(5);
+      inside--;
+    });
+    await Promise.all([one(), one(), one(), one()]);
+    expect(most).toBe(1);
+    expect(existsSync(`${file}.lock`)).toBe(false);
+  });
+
+  test.skipIf(process.platform === "win32")("a dead lock that cannot be moved away does not stop everything else", async () => {
+    // So long a name that there is none for the lock to be moved to.
+    const file = join(tmp(), "s".repeat(240));
+    writeFileSync(`${file}.lock`, "");
+    utimesSync(`${file}.lock`, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    const waiting = oneAtATime(file, async () => "in");
+    await Bun.sleep(150);
+    rmSync(`${file}.lock`);
+    expect(await waiting).toBe("in");
+  });
+
   test("a dead session asks for a new sign-in; a temporary failure keeps the tokens", async () => {
     fake = fakeOpenAi();
     await login({ env: fake.env, open: fake.open });
@@ -279,7 +306,7 @@ describe("responses wire on a ChatGPT plan", () => {
 
   test("a plan usage limit is explained and not retried; a stream that just ends is an error", async () => {
     fake = fakeOpenAi();
-    const p = new ResponsesProvider("gpt-x", profile({ wire: "responses" }), { baseUrl: fake.url + "/v1", token: "t", planUsage: true, backoffMs: 5 });
+    const p = new ResponsesProvider("gpt-x", profile({ wire: "responses" }), { baseUrl: fake.url + "/v1", token: "t", planUsage: true, secondMs: 5 });
     const req = { system: "S", tools, messages: [{ role: "user", text: "hi" }] as Message[] };
     fake.queue.push({ status: 429, body: JSON.stringify({ error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" } }) });
     await expect(p.complete(req, {})).rejects.toThrow("usage limit for this app is reached");
@@ -288,7 +315,7 @@ describe("responses wire on a ChatGPT plan", () => {
     fake.queue.push([data({ type: "response.failed", response: { error: { code: "subscription_sharing_user_not_eligible" } } })]);
     await expect(p.complete(req, {})).rejects.toThrow("does not allow plan usage");
     fake.queue.push([data({ type: "response.output_text.delta", delta: "partial" })]);
-    await expect(p.complete(req, {})).rejects.toThrow("ended before the response completed");
+    await expect(p.complete(req, {})).rejects.toThrow("stopped before it was finished");
     fake.queue.push([data({ type: "response.incomplete", response: { output: [], incomplete_details: { reason: "max_output_tokens" } } })]);
     expect((await p.complete(req, {})).stop).toBe("max_tokens");
   });

@@ -13,20 +13,33 @@ function shell(): string {
 
 const size = (n: number, least: number) => Math.min(1000, Math.max(least, Math.floor(n) || least));
 
+/** Letters that may be on their way to the window before the program that prints them waits, and when it goes on again. */
+const AHEAD = 1_000_000;
+const BEHIND = 200_000;
+
 export class Terminals {
   #open = new Map<string, IPty>();
+  /** Letters sent to the window and not drawn yet. Without an end to that, a flood of output is thrown away there. */
+  #ahead = new Map<string, number>();
   #count = 0;
 
   constructor(private folder: string, private onData: (id: string, data: string) => void, private onEnd: (id: string, code: number) => void) {}
 
   open(cols: number, rows: number): { id: string; shell: string; windowsBuild?: number } {
+    if (!existsSync(this.folder)) throw new Error(`the folder ${this.folder} is not there any more.`);
     const id = `terminal-${++this.#count}`;
     const program = shell();
     const args = process.platform === "win32" ? ["-NoLogo"] : process.platform === "darwin" ? ["-l"] : [];
     const pty = spawn(program, args, { name: "xterm-256color", cols: size(cols, 2), rows: size(rows, 1), cwd: this.folder, env: { ...environment(), TERM_PROGRAM: "Keyser", COLORTERM: "truecolor" } });
     this.#open.set(id, pty);
-    pty.onData((data) => this.onData(id, data));
+    pty.onData((data) => {
+      const ahead = (this.#ahead.get(id) ?? 0) + data.length;
+      this.#ahead.set(id, ahead);
+      if (ahead > AHEAD) pty.pause();
+      this.onData(id, data);
+    });
     pty.onExit(({ exitCode }) => {
+      this.#ahead.delete(id);
       if (this.#open.delete(id)) this.onEnd(id, exitCode);
     });
     return { id, shell: basename(program).replace(/\.exe$/i, ""), ...(process.platform === "win32" ? { windowsBuild: Number(release().split(".")[2]) } : {}) };
@@ -34,6 +47,13 @@ export class Terminals {
 
   write(id: string, data: string) {
     this.#open.get(id)?.write(data);
+  }
+
+  seen(id: string, letters: number) {
+    const ahead = this.#ahead.get(id);
+    if (ahead === undefined || !(letters > 0)) return;
+    this.#ahead.set(id, Math.max(0, ahead - letters));
+    if (ahead - letters < BEHIND) this.#open.get(id)?.resume();
   }
 
   resize(id: string, cols: number, rows: number) {

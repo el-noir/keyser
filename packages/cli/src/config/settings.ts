@@ -1,7 +1,8 @@
 // Settings: what the user chose once so they need not type it again. A flag wins, then an environment variable, then the
 // project's files, then the user's own file.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { writeWhole } from "@agent-harness/core/write.ts";
 import { projectRoot } from "@agent-harness/core/loop/prompt.ts";
 import { homeDir } from "@agent-harness/core/providers/registry.ts";
 import type { SandboxMode } from "@agent-harness/core/sandbox/sandbox.ts";
@@ -201,6 +202,6 @@ export function saveUserSetting(key: SettingKey, value: string | undefined, env:
   const schema = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>).$schema : undefined;
   if (typeof schema === "string") current = { $schema: schema, ...current };
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, JSON.stringify(current, null, 2) + "\n");
+  writeWhole(path, JSON.stringify(current, null, 2) + "\n");
   return path;
 }

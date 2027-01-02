@@ -1,4 +1,5 @@
 // `keyser setup`: the first-run steps. Pick a provider, sign in, pick a default model, and prove it answers.
+import { askModel } from "@agent-harness/core/loop/ask.ts";
 import { loadBuiltinProfiles } from "@agent-harness/core/model/profile.ts";
 import { createProvider } from "@agent-harness/core/providers/index.ts";
 import { tokenFor } from "../providers/auth.ts";
@@ -38,9 +39,11 @@ export async function testModel(model: string, timeoutMs = 60_000): Promise<stri
     apiKey: creds.apiKey,
     ...(token ? { token } : {}),
   });
-  const response = await provider.complete(
+  const response = await askModel(
+    provider,
     { system: "You are a connection test.", tools: [], messages: [{ role: "user", text: "Reply with the single word: ready" }] },
     { signal: AbortSignal.timeout(timeoutMs) },
+    { seconds: 15 },
   );
   return response.message.text.trim();
 }

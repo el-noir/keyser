@@ -18,7 +18,7 @@ export function desk() {
   const home = tmp("keyser-e2e-home-");
   const project = tmp("keyser-e2e-project-");
   const model = standin();
-  writeFileSync(join(home, "providers.json"), JSON.stringify({ lab: { wire: "openai", baseUrl: model.url } }));
+  writeFileSync(join(home, "providers.json"), JSON.stringify({ lab: { wire: "openai", baseUrl: model.url }, claudelab: { wire: "anthropic", baseUrl: model.url, keyEnv: "LAB_KEY" } }));
   return {
     home,
     project,

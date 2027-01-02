@@ -1,7 +1,9 @@
 // OpenAI Responses API over fetch. Used with an API key, or with a ChatGPT sign-in where the user's plan pays.
 import type { Profile } from "../model/profile.ts";
-import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage, zeroUsage } from "../types.ts";
-import { streamSse } from "./http.ts";
+import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall, type Usage } from "../types.ts";
+import { cutShort, refusalIn, trouble } from "./errors.ts";
+import { freshToken, streamSse } from "./http.ts";
+import { argsToSend, parseArgs, tokens } from "./parts.ts";
 
 type Item = Record<string, unknown>;
 
@@ -32,7 +34,7 @@ export interface ResponsesOptions {
   token: string | (() => Promise<string>) | undefined;
   /** Plan-paid calls reject an output cap and must not retry a usage limit. */
   planUsage?: boolean;
-  backoffMs?: number;
+  secondMs?: number;
 }
 
 export function buildResponsesBody(model: string, profile: Profile, req: ModelRequest, planUsage: boolean): Record<string, unknown> {
@@ -57,9 +59,8 @@ const PLAN_ERRORS: Record<string, string> = {
   subscription_sharing_invalid_user: "ChatGPT did not accept the sign-in. Run `keyser login chatgpt` again.",
 };
 
-function describe(code: string | undefined, fallback: string): string {
-  return (code ? PLAN_ERRORS[code] : undefined) ?? fallback;
-}
+/** The plan's own refusals, in words that say what to do. Waiting changes none of them. */
+const planError = (code: unknown, status?: number) => (typeof code === "string" && PLAN_ERRORS[code] ? new ProviderError(PLAN_ERRORS[code], { status }) : undefined);
 
 interface ResponseObject {
   model?: string;
@@ -74,51 +75,61 @@ export class ResponsesProvider implements Provider {
   constructor(private model: string, private profile: Profile, private opts: ResponsesOptions) {}
 
   async complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse> {
-    const token = typeof this.opts.token === "function" ? await this.opts.token() : this.opts.token;
     let final: ResponseObject | undefined;
     let kind = "";
+    // Each piece of the answer also comes by itself when it is ready. Some servers leave them out of the last event.
+    const items: Item[] = [];
+    const url = `${this.opts.baseUrl.replace(/\/$/, "")}/responses`;
+    const { token } = this.opts;
     try {
       await streamSse(
-        {
-          url: `${this.opts.baseUrl.replace(/\/$/, "")}/responses`,
-          headers: token ? { authorization: `Bearer ${token}` } : {},
-          body: buildResponsesBody(this.model, this.profile, req, this.opts.planUsage ?? false),
-          signal: opts.signal,
-          backoffMs: this.opts.backoffMs,
-          noRetry: this.opts.planUsage ? [429] : undefined,
-        },
+        { url, headers: typeof token === "function" ? async () => ({ authorization: `Bearer ${await freshToken(token)}` }) : token ? { authorization: `Bearer ${token}` } : {}, body: buildResponsesBody(this.model, this.profile, req, this.opts.planUsage ?? false) },
+        { ...opts, secondMs: this.opts.secondMs },
         (data) => {
-          const ev = data as { type?: string; delta?: string; response?: ResponseObject; code?: string; message?: string; item?: { type?: string; name?: string } };
-          if (ev.type === "response.output_text.delta" && ev.delta) opts.onText?.(ev.delta);
-          else if (ev.type === "response.output_item.added" && ev.item?.type === "reasoning") opts.onActivity?.({ kind: "thinking" });
-          else if (ev.type === "response.output_item.added" && ev.item?.type === "function_call" && ev.item.name) opts.onActivity?.({ kind: "tool", name: ev.item.name });
-          else if (ev.type === "response.completed" || ev.type === "response.incomplete" || ev.type === "response.failed") {
-            final = ev.response;
-            kind = ev.type;
-          } else if (ev.type === "error") {
-            throw new ProviderError(describe(ev.code, `Model server error: ${ev.message ?? ev.code ?? "unknown"}`));
+          const ev = data as { type?: string; delta?: string; response?: ResponseObject; code?: string; message?: string; error?: { code?: string; message?: string }; item?: Item };
+          switch (ev.type) {
+            case "response.output_text.delta":
+              if (ev.delta) opts.onText?.(ev.delta);
+              return "writing";
+            case "response.output_item.added":
+              if (ev.item?.type === "reasoning") {
+                opts.onActivity?.({ kind: "thinking" });
+                return "thinking";
+              }
+              if (ev.item?.type === "function_call" && ev.item.name) opts.onActivity?.({ kind: "tool", name: String(ev.item.name) });
+              return "writing";
+            case "response.output_item.done":
+              if (ev.item) items.push(ev.item);
+              return;
+            case "response.completed":
+            case "response.incomplete":
+            case "response.failed":
+              final = ev.response;
+              kind = ev.type;
+              return "done";
           }
+          if (ev.type === "error" || ev.error) throw planError(ev.code ?? ev.error?.code) ?? refusalIn(ev.error ?? { code: ev.code, message: ev.message }, "Model server error");
         },
       );
     } catch (err) {
-      if (err instanceof ProviderError && err.status) {
-        const code = /"code"\s*:\s*"([a-z0-9_]+)"/.exec(err.message)?.[1];
-        if (code && PLAN_ERRORS[code]) throw new ProviderError(PLAN_ERRORS[code], err.status, false);
-      }
-      throw err;
+      const plan = err instanceof ProviderError ? planError(/"code"\s*:\s*"([a-z0-9_]+)"/.exec(err.message)?.[1], err.status) : undefined;
+      // A plan has one limit, and it lifts in hours: nothing to wait for with the work standing still.
+      if (!plan && this.opts.planUsage && err instanceof ProviderError && err.trouble === "limit" && !err.waitMs) throw new ProviderError(err.message, { status: err.status });
+      throw plan ?? err;
     }
     const done = final as ResponseObject | undefined;
     // Only a completed or incomplete response counts. A stream that just ends is a failure.
-    if (!done || kind === "") throw new ProviderError("The model stream ended before the response completed", undefined, true);
-    if (kind === "response.failed") throw new ProviderError(describe(done.error?.code, `The model call failed: ${done.error?.message ?? done.error?.code ?? "unknown"}`));
+    if (!done || kind === "") throw cutShort();
+    if (kind === "response.failed") throw planError(done.error?.code) ?? refusalIn(done.error ?? { message: "no reason given" }, "The model call failed");
 
-    const output = done.output ?? [];
+    const output = done.output?.length ? done.output : items;
     const toolCalls: ToolCall[] = [];
     let text = "";
     let refused = false;
     for (const item of output) {
       if (item.type === "function_call") {
         toolCalls.push({ id: String(item.call_id), name: String(item.name), input: parseArgs(String(item.arguments ?? "")) });
+        item.arguments = argsToSend(String(item.arguments ?? ""));
       } else if (item.type === "message") {
         for (const part of (item.content as Item[] | undefined) ?? []) {
           if (part.type === "output_text") text += String(part.text ?? "");
@@ -130,23 +141,13 @@ export class ResponsesProvider implements Provider {
     if (kind === "response.incomplete") {
       if (done.incomplete_details?.reason === "max_output_tokens") stop = "max_tokens";
       else if (done.incomplete_details?.reason === "content_filter") stop = "refusal";
-      else throw new ProviderError(`The response was incomplete: ${done.incomplete_details?.reason ?? "unknown reason"}`);
+      else throw trouble("damaged", `The response was incomplete: ${done.incomplete_details?.reason ?? "unknown reason"}`, { why: "The provider broke off the answer." });
     } else if (refused && !toolCalls.length) {
       stop = "refusal";
     }
     const u = done.usage;
-    const cached = u?.input_tokens_details?.cached_tokens ?? 0;
-    const usage: Usage = u ? { input: (u.input_tokens ?? 0) - cached, output: u.output_tokens ?? 0, cacheRead: cached, cacheWrite: 0 } : zeroUsage();
+    const cached = tokens(u?.input_tokens_details?.cached_tokens);
+    const usage: Usage = { input: tokens(tokens(u?.input_tokens) - cached), output: tokens(u?.output_tokens), cacheRead: cached, cacheWrite: 0 };
     return { message: { role: "assistant", text, toolCalls, raw: { wire: "responses", content: output } }, stop, usage, model: done.model ?? this.model };
-  }
-}
-
-function parseArgs(args: string): Record<string, unknown> {
-  if (!args.trim()) return {};
-  try {
-    const v = JSON.parse(args) as unknown;
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : { __invalid_json: args };
-  } catch {
-    return { __invalid_json: args };
   }
 }

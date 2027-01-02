@@ -43,3 +43,17 @@ test("finished work leaves no question and no plan behind, and an unknown event 
   expect(snapshot(fold(emptyMirror(), { type: "failed", message: "no model" }))).toEqual([{ type: "failed", message: "no model" }]);
   expect(snapshot(emptyMirror())).toEqual([]);
 });
+
+test("an answer lost on the way is taken back, whole or down to what stood before it, and is not there twice", () => {
+  const m = all([{ type: "ready", state, items: [] }, { type: "working", since: 5 }, { type: "delta", text: "First.\n\n" }, { type: "delta", text: "Half an ans" }, { type: "delta", text: "", back: 11 }]);
+  expect(m.items).toEqual([{ kind: "text", text: "First.\n\n" }]);
+  expect(fold(m, { type: "delta", text: "Half an answer." }).items).toEqual([{ kind: "text", text: "First.\n\nHalf an answer." }]);
+  const gone = fold(all([{ type: "ready", state, items: [] }, { type: "working", since: 5 }, { type: "delta", text: "Ha" }]), { type: "delta", text: "", back: 2 });
+  expect(gone).toMatchObject({ items: [], writing: false });
+  // What the person typed while it was written stays, and the answer goes on both sides of it.
+  const typed = all([{ type: "ready", state, items: [] }, { type: "working", since: 5 }, { type: "delta", text: "First.\n\nHalf " }, { type: "item", item: { kind: "user", text: "and b" } }, { type: "delta", text: "an ans" }, { type: "delta", text: "", back: 11 }]);
+  expect(typed.items).toEqual([{ kind: "text", text: "First.\n\n" }, { kind: "user", text: "and b", waiting: true }]);
+  expect(typed.writing).toBe(false);
+  // With nothing there, there is nothing to take back.
+  expect(fold(gone, { type: "delta", text: "", back: 9 }).items).toEqual([]);
+});

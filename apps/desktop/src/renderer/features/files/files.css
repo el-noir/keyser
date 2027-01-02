@@ -13,3 +13,8 @@
 .tree-row.naming:hover { background: none; }
 .tree-row input { flex: 1; min-width: 0; height: 22px; padding: 0 5px; border: 1px solid var(--focus); border-radius: var(--r-1); background: var(--editor); user-select: text; }
 .tree-row input:focus { outline: none; }
+/* The file Keyser is in right now. */
+.tree-row.live { --k: var(--k-read); color: var(--text); background: linear-gradient(90deg, color-mix(in srgb, var(--k) 20%, transparent), color-mix(in srgb, var(--k) 6%, transparent)); box-shadow: inset 2px 0 var(--k); animation: appear var(--calm); }
+.tree-row.live.edit { --k: var(--k-edit); }
+.tree-row .doing { margin-left: auto; font-size: 11px; color: var(--k); padding: 0 6px; height: 17px; line-height: 17px; border-radius: 9px; background: color-mix(in srgb, var(--k) 16%, transparent); animation: breathe 1.3s ease-in-out infinite; }
+.tree-row .doing + .mark { margin-left: 0; }

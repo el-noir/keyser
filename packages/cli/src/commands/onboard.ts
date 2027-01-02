@@ -42,7 +42,7 @@ export function explain(err: unknown, provider: string, model?: string): { what:
   if (/HTTP 429\b/.test(message)) return { what: `${provider} is limiting requests right now.${tail}`, fix: "Wait a moment and try again." };
   if (/HTTP 5\d\d\b/.test(message)) return { what: `${provider} had a problem on its side.${tail}`, fix: "Try again in a moment. Nothing is wrong with your setup." };
   if (/timed? ?out|TimeoutError|aborted/i.test(message)) return { what: `${provider} did not answer in time.`, fix: "Check your connection, then try again." };
-  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|Unable to connect|network|certificate/i.test(message)) return { what: `keyser could not reach ${provider}.`, fix: "Check your connection, VPN or proxy, then try again." };
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|Unable to connect|No connection to|connection to \S+ dropped|network|certificate/i.test(message)) return { what: `keyser could not reach ${provider}.`, fix: "Check your connection, VPN or proxy, then try again." };
   return { what: `${provider} answered with an error: ${message.replace(/\s+/g, " ").slice(0, 200)}`, fix: "Try again, or pick another model." };
 }
 

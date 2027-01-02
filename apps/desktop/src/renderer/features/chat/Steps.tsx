@@ -1,21 +1,16 @@
 // What the agent did, one line per step, in the order it happened.
 import { BookmarkSimple, Browsers, CaretRight, Code, FilePlus, FileText, GitFork, Globe, Lightning, ListChecks, MagnifyingGlass, PencilSimple, Question, TerminalWindow, Wrench, X, type Icon } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { Step } from "@protocol/messages.ts";
 import { Counts, DiffLines } from "@/components/DiffLines.tsx";
 import { count, printed } from "@/lib/words.ts";
-import { useApp } from "@/state/app.ts";
+import { inProject } from "@/state/live.ts";
 import { usePanes } from "@/state/panes.ts";
-import { rows, type StepRow } from "@/state/transcript.ts";
+import { kindOf, rows, type StepRow } from "@/state/transcript.ts";
 import { CopyButton } from "./CopyButton.tsx";
+import "./far.css";
 
-/** A path as the tree names it, when it is inside the project. */
-export function inProject(path: string): string | undefined {
-  const root = useApp.getState().project?.root.replaceAll("\\", "/") ?? "";
-  const p = path.replaceAll("\\", "/").replace(/^\.\//, "");
-  if (p.startsWith(`${root}/`)) return p.slice(root.length + 1);
-  return /^(\/|[a-z]:|\.\.(\/|$))/i.test(p) ? undefined : p;
-}
+export { inProject } from "@/state/live.ts";
 
 export const lines = (step: Step) => ({ added: step.diff?.filter((d) => d.sign === "+").length ?? 0, removed: step.diff?.filter((d) => d.sign === "-").length ?? 0 });
 
@@ -25,22 +20,29 @@ const ICONS: Record<string, Icon> = {
 };
 /** Lines of what a command printed that are shown before the person asks for all of them. */
 const OUTPUT = 12;
+/** Lines that are kept together, so that the browser can leave out those far from the screen all at once. */
+const TOGETHER = 50;
 
-/** `live` while the work is going on: then what went wrong is shown without asking. */
-export const Steps = ({ steps, live }: { steps: Step[]; live?: boolean }) => <div className="steps">{useMemo(() => rows(steps), [steps]).map((row) => <Row key={row.steps[0]!.n} row={row} live={live} />)}</div>;
+/** `live` while the work is going on. What a step printed is shown when asked for: the live view has it meanwhile. */
+export function Steps({ steps, live }: { steps: Step[]; live?: boolean }) {
+  const all = useMemo(() => rows(steps), [steps]);
+  const some = (from: number) => all.slice(from, from + TOGETHER).map((row) => <Row key={row.steps[0]!.n} row={row} live={live} />);
+  return <div className="steps">{Array.from({ length: Math.ceil(all.length / TOGETHER) }, (_, i) => <div key={i} className={(i + 2) * TOGETHER < all.length ? "far" : undefined}>{some(i * TOGETHER)}</div>)}</div>;
+}
 
-function Row({ row: { verb, steps }, live }: { row: StepRow; live?: boolean }) {
+/** Drawn again only when one of its own steps changed: long work has thousands of these, and something in it changes all the time. */
+const Row = memo(function Row({ row: { verb, steps }, live }: { row: StepRow; live?: boolean }) {
   const step = steps[0]!;
   const failed = step.state === "failed";
   const more = steps.length === 1 && Boolean(step.diff?.length || step.output?.trim());
   const [chosen, setOpen] = useState<boolean>();
-  const open = more && (chosen ?? (failed && Boolean(live)));
+  const open = more && (chosen ?? false);
   const Mark = failed ? X : ICONS[step.tool] ?? Wrench;
   const command = step.tool === "bash";
   return (
-    <div className={`step-item${open ? " open" : ""}`}>
-      <div className={`step ${step.state}${more ? " more" : ""}`} title={failed ? "This did not work" : undefined} onClick={() => more && setOpen(!open)}>
-        <span className="mark">{step.state === "running" ? <span className="spinner" role="img" aria-label="Running" /> : <Mark size={14} />}</span>
+    <div className={`step-item${open ? " open" : ""}`} data-step={step.n}>
+      <div className={`step ${step.state} k-${kindOf(step.tool)}${more ? " more" : ""}`} title={failed ? "This did not work" : undefined} onClick={() => more && setOpen(!open)}>
+        <span className="mark">{step.state === "running" ? <span className="spinner" role="img" aria-label="Running" /> : <Mark size={13} weight={failed ? "bold" : "regular"} />}</span>
         <button className="verb" disabled={!more} aria-expanded={more ? open : undefined} onClick={(e) => {
           e.stopPropagation();
           setOpen(!open);
@@ -60,7 +62,7 @@ function Row({ row: { verb, steps }, live }: { row: StepRow; live?: boolean }) {
       {open && <More step={step} />}
     </div>
   );
-}
+}, (a, b) => a.live === b.live && a.row.steps.length === b.row.steps.length && a.row.steps.every((s, i) => s === b.row.steps[i]));
 
 function More({ step }: { step: Step }) {
   const [all, setAll] = useState(false);

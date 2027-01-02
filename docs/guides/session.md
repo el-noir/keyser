@@ -13,7 +13,7 @@ two lines under it show the model, how often the agent asks, the sandbox, the fo
 | Shift+Tab | Change when the agent asks before acting |
 | `/` | Complete a command |
 | `@` | Complete a file name |
-| Ctrl+C | Clear what you typed. Twice on an empty line quits |
+| Ctrl+C | Clear what you typed. Twice on an empty line quits, also while the agent works |
 
 You can type while the agent works. A message sent then reaches it before its next step, without stopping it.
 
@@ -103,11 +103,56 @@ turns it off until you set it back to `on`.
 
 A model can only read so much at once. When a conversation nears that limit, `keyser` has the model write notes on the work
 so far (what you asked, what was done, what was learned, what is next) and carries on from the notes in place of the full
-history. A line in the session says when this happens, and `keyser run` does the same. Your project's `AGENTS.md` is kept
-word for word. `/compact` does it on request, which also makes each later step cheaper.
+history. A line in the session says when this happens, and `keyser run` does the same. Your project's `AGENTS.md`, what
+was remembered and your last request are kept word for word. `/compact` does it on request, which also makes each later step cheaper.
 
 The limit comes from the model's profile (`contextWindow`). For a model whose limit `keyser` does not know, the notes are
 written the first time the provider refuses a request as too long, and the request is sent again.
+
+## When the connection drops
+
+An answer that is cut off is thrown away and asked for again, and the work carries on from there. Nothing of the
+half answer stays in the conversation, and a file is never written from a change that arrived only in part. One
+line says what happened and when the next try is due:
+
+```
+↻ The connection dropped. Trying again in 4 seconds.
+```
+
+The waits grow from a second to a minute. Keyser keeps trying for 6 hours in a session you have open, and for
+15 minutes in `keyser run`. Only time the computer is awake counts, so you can close a laptop in the middle of a
+task and carry on later. Press Esc, or Stop in the app, to stop waiting.
+
+The same happens when the provider is overloaded, sends an error in the middle of an answer, or goes quiet. When it
+says how long to wait, Keyser waits that long. A wrong key, an unknown model or an empty account ends the task at
+once, because waiting does not fix those.
+
+A model on your own computer is given longer before Keyser takes it for stuck: an hour to start its answer, and
+15 minutes between two words.
+
+## When it ends, or is cut off
+
+The conversation is saved when you send a message and again after every step, so closing the window, a restart or a
+crash loses nothing that was said or done. However `keyser` ends, it stops the commands and background jobs it
+started, and puts the terminal back as it was.
+
+When the last work in a folder was cut off in the middle, the next `keyser` there says so and offers to carry on. To
+do something else, just start typing. `/resume` marks such conversations as "cut off".
+
+- **Two windows.** When the same conversation is carried on in two windows, the second one to save continues as a
+  conversation of its own, with "(copy)" in its name, and says so. Nothing either of them wrote is lost.
+- **A full disk, or a folder that may not be written.** The work goes on. The session says once that the conversation
+  is not being saved and why, keeps trying, and says when it is saved again.
+- **A damaged file.** Of each conversation the save before the last is kept too. When the file itself cannot be read,
+  that one is opened, and a line says from when it is.
+- **A single task.** `keyser -p` and `keyser run` save their conversation too. `keyser -c` carries on with it in a
+  session, and `keyser -p "and now the tests" -c` with one more task. `--no-save` leaves nothing to carry on with.
+- **A fault in keyser itself.** The conversation is saved, and the details are written to a file under
+  `~/.keyser/logs`. They say what went wrong inside the program. Nothing is sent anywhere.
+
+What a command prints, what is in a file and what the model writes are shown as plain text: codes in them that would
+clear the screen, rename the window or fill the clipboard are taken out. In a question they are written out, such as
+`\x1b`, so you see exactly what you agree to.
 
 ## Undo
 

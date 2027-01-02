@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { loadBuiltinProfiles, resolveProfile } from "../../src/model/profile.ts";
 import { AnthropicProvider } from "../../src/providers/anthropic.ts";
 import { GoogleProvider } from "../../src/providers/google.ts";
+import { argsToSend, parseArgs } from "../../src/providers/parts.ts";
 import { OpenAiProvider } from "../../src/providers/openai.ts";
 import { ALL_TOOLS } from "../../src/tools/index.ts";
 import type { Message, ModelRequest } from "../../src/types.ts";
@@ -52,15 +53,6 @@ describe("openai wire", () => {
     expect(sent[4]).toEqual({ role: "tool", tool_call_id: "call_b", content: "ERROR: boom" });
   });
 
-  test("retries a 429 and a 500, and does not retry a 400", async () => {
-    const ok = [data({ choices: [{ delta: { content: "fine" }, finish_reason: "stop" }] })];
-    server = sseServer([{ status: 429, body: "slow down", headers: { "retry-after": "0" } }, { status: 500, body: "oops" }, ok, { status: 400, body: "bad model" }]);
-    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url, backoffMs: 5 });
-    expect((await p.complete(request([{ role: "user", text: "hi" }]), {})).message.text).toBe("fine");
-    expect(server.bodies).toHaveLength(3);
-    await expect(p.complete(request([{ role: "user", text: "hi" }]), {})).rejects.toThrow("HTTP 400");
-  });
-
   test("bad tool JSON and a length stop are surfaced, not hidden", async () => {
     server = sseServer([[
       data({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "read", arguments: '{"path": "a' } }] } }] }),
@@ -69,6 +61,117 @@ describe("openai wire", () => {
     const r = await new OpenAiProvider("m", profile(), { baseUrl: server.url }).complete(request([{ role: "user", text: "hi" }]), {});
     expect(r.stop).toBe("max_tokens");
     expect(r.message.toolCalls[0]!.input).toEqual({ __invalid_json: '{"path": "a' });
+    // Strict servers refuse a conversation that holds it, so it does not go back to them.
+    expect((r.message.raw!.content as { tool_calls: { function: { arguments: string } }[] }).tool_calls[0]!.function.arguments).toBe("{}");
+  });
+
+  test("what a model thought before a tool call goes back to it, and to no other model", async () => {
+    const look: Message = { role: "tool", results: [{ id: "c", name: "read", output: "x", isError: false }] };
+    const calls = (delta: Record<string, unknown>[]) => [...delta.map((d) => data({ choices: [{ delta: d }] })), data({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "read", arguments: '{"path":"a"}' } }] }, finish_reason: "tool_calls" }] })];
+    for (const [deltas, back] of [
+      [[{ reasoning_content: "First " }, { reasoning_content: "a." }], { reasoning_content: "First a." }],
+      [[{ reasoning: "First " }, { reasoning: "a." }], { reasoning: "First a." }],
+      [
+        [{ reasoning: "Fi", reasoning_details: [{ type: "reasoning.text", index: 0, text: "Fi", signature: null }] }, { reasoning: "rst", reasoning_details: [{ type: "reasoning.text", index: 0, text: "rst", signature: "S" }] }, { reasoning_details: [{ type: "reasoning.encrypted", index: 1, data: "E" }] }],
+        { reasoning_details: [{ type: "reasoning.text", index: 0, text: "First", signature: "S" }, { type: "reasoning.encrypted", index: 1, data: "E" }] },
+      ],
+    ] as const) {
+      const ok = [data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })];
+      server = sseServer([calls(deltas as unknown as Record<string, unknown>[]), ok, ok]);
+      const p = new OpenAiProvider("m", profile(), { baseUrl: server.url });
+      const first = await p.complete(request([{ role: "user", text: "hi" }]), {});
+      const history = [{ role: "user", text: "hi" } as const, first.message, look];
+      await p.complete(request(history), {});
+      const sent = (n: number) => (server!.bodies[n]!.messages as Record<string, unknown>[])[2]!;
+      expect(sent(1)).toEqual({ role: "assistant", content: null, tool_calls: [{ id: "c", type: "function", function: { name: "read", arguments: '{"path":"a"}' } }], ...back });
+      await new OpenAiProvider("other", profile(), { baseUrl: server.url }).complete(request(history), {});
+      expect(Object.keys(sent(2))).toEqual(["role", "content", "tool_calls"]);
+      server.stop();
+    }
+  });
+
+  test("a server that wants thoughts with every message gets them, and one that takes none gets none", async () => {
+    const ok = [data({ choices: [{ delta: { reasoning_content: "Hm." } }] }), data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })];
+    const refuses = (message: string) => ({ status: 400, body: JSON.stringify({ error: { message } }) });
+    const own = (content: string, more = {}) => ({ role: "assistant", content, ...more });
+    const sent = (n: number) => (server!.bodies[n]!.messages as Record<string, unknown>[]).filter((m) => m.role === "assistant");
+
+    const wanted = refuses("The `reasoning_content` in the thinking mode must be passed back to the API.");
+    server = sseServer([wanted, wanted, ok]);
+    const elsewhere: Message = { role: "assistant", text: "from another model", toolCalls: [] };
+    await new OpenAiProvider("m", profile(), { baseUrl: server.url }).complete(request([{ role: "user", text: "a" }, elsewhere, { role: "user", text: "b" }]), {});
+    expect(sent(2)).toEqual([own("from another model", { reasoning_content: "" })]);
+    server.stop();
+
+    server = sseServer([ok, refuses("property 'reasoning_content' is unsupported"), ok, ok, refuses("reasoning_effort is not supported")]);
+    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url });
+    const first = (await p.complete(request([{ role: "user", text: "a" }]), {})).message;
+    await p.complete(request([{ role: "user", text: "a" }, first, { role: "user", text: "b" }]), {});
+    expect(sent(1)).toEqual([own("ok", { reasoning_content: "Hm." })]);
+    expect(sent(2)).toEqual([own("ok")]);
+    await p.complete(request([{ role: "user", text: "a" }, first, { role: "user", text: "c" }]), {});
+    expect(sent(3)).toEqual([own("ok")]);
+    await expect(p.complete(request([{ role: "user", text: "d" }]), {})).rejects.toThrow("reasoning_effort");
+    expect(server.bodies).toHaveLength(5);
+  });
+
+  test("however a server words its refusal of thoughts, and whoever is behind it the next time, the turn goes on", async () => {
+    const ok = [data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })];
+    const refuses = (status: number, message: string) => ({ status, body: JSON.stringify({ error: { message } }) });
+    const thought = { role: "assistant", text: "hi", toolCalls: [] } as const;
+    server = sseServer([
+      // It quotes the thought, which has words in it that a demand would have.
+      refuses(422, 'extra_forbidden: reasoning_content: Extra inputs are not permitted, input: "I must read it, that is required"'), ok,
+      // Another server behind the same address wants them.
+      refuses(400, "reasoning_content is missing"), ok,
+      // And one sends its refusal as an answer.
+      [data({ error: { code: 400, message: "Provider returned error", metadata: { raw: "`reasoning_content` is not allowed" } } })], ok,
+      refuses(400, "too many reasoning tokens"), refuses(400, "too many reasoning tokens"), refuses(400, "too many reasoning tokens"), ok,
+    ]);
+    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url });
+    const from = `${server.url} m`;
+    const history: Message[] = [{ role: "user", text: "a" }, { ...thought, toolCalls: [], raw: { wire: "openai", content: { role: "assistant", content: "hi" }, thoughts: { from, fields: { reasoning_content: "I must read it" } } } }, { role: "user", text: "b" }];
+    const ways = () => server!.bodies.map((b) => (b.messages as Record<string, unknown>[])[2]!.reasoning_content);
+    for (let i = 0; i < 3; i++) expect((await p.complete(request(history), {})).message.text).toBe("ok");
+    expect(ways()).toEqual(["I must read it", undefined, undefined, "I must read it", "I must read it", undefined]);
+    // What is no refusal of thoughts changes nothing.
+    await expect(p.complete(request(history), {})).rejects.toThrow("too many reasoning tokens");
+    await p.complete(request(history), {});
+    expect(ways().at(-1)).toBeUndefined();
+  });
+
+  test("signed thoughts stay apart, and the plain text is kept for a server that wants it", async () => {
+    const part = (id: string, d: string) => ({ type: "reasoning.encrypted", id, data: d, index: 0 });
+    const wanted = { status: 400, body: JSON.stringify({ error: { message: "reasoning_content must be passed back" } }) };
+    const ok = [data({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })];
+    server = sseServer([[data({ choices: [{ delta: { reasoning_content: "Hm.", reasoning_details: [part("a", "AA=="), part("b", "BB==")] } }] }), data({ choices: [{ delta: { content: "ok", reasoning_details: [] }, finish_reason: "stop" }] })], wanted, wanted, ok]);
+    const p = new OpenAiProvider("m", profile(), { baseUrl: server.url });
+    const first = (await p.complete(request([{ role: "user", text: "a" }]), {})).message;
+    await p.complete(request([{ role: "user", text: "a" }, first, { role: "user", text: "b" }]), {});
+    const sent = (n: number) => (server!.bodies[n]!.messages as Record<string, unknown>[])[2]!;
+    expect(sent(1)).toEqual({ role: "assistant", content: "ok", reasoning_details: [part("a", "AA=="), part("b", "BB==")] });
+    expect(sent(3)).toMatchObject({ reasoning_content: "Hm." });
+  });
+
+  test("arguments with a small mistake inside a text are read as they were meant, and go back mended", () => {
+    const sent = '{"command": "grep \\d\\$ a\n\tb \\"c\\" \\\\n it\\\'s", "n": 1}';
+    expect(() => JSON.parse(sent)).toThrow();
+    const meant = { command: "grep \\d\\$ a\n\tb \"c\" \\n it's", n: 1 };
+    expect(parseArgs(sent)).toEqual(meant);
+    expect(JSON.parse(argsToSend(sent))).toEqual(meant);
+    for (const broken of ['{"a": "b', '{"a": 1,, }', "[1]", "7"]) expect(parseArgs(broken)).toEqual({ __invalid_json: broken });
+    expect(argsToSend("")).toBe("{}");
+  });
+
+  test("a model that forgot to write its backslashes twice means a backslash, and is asked again where that is not sure", () => {
+    for (const [sent, meant] of [
+      [String.raw`{"pattern":"\bfoo\d+\b"}`, { pattern: String.raw`\bfoo\d+\b` }],
+      [String.raw`{"path":"C:\dir\new\users\test.txt"}`, { path: String.raw`C:\dir\new\users\test.txt` }],
+      [String.raw`{"command":"grep -P '\bfoo\d' a"}`, { command: String.raw`grep -P '\bfoo\d' a` }],
+      [String.raw`{"command":"echo \$HOME\nls"}`, { command: "echo \\$HOME\nls" }],
+      [String.raw`{"path":"a.js","content":"const re = /\d+/;\nfoo();\n"}`, { path: "a.js", content: "const re = /\\d+/;\nfoo();\n" }],
+    ] as const) expect(parseArgs(sent)).toEqual(meant);
+    for (const unsure of [String.raw`{"command":"del build\new\*.log"}`, String.raw`{"path":"a.ini","content":"dir=C:\data\new"}`]) expect(parseArgs(unsure)).toEqual({ __invalid_json: unsure });
   });
 });
 
@@ -142,9 +245,10 @@ describe("anthropic wire", () => {
     const body = server.bodies[0]!;
     expect(body).toMatchObject({
       model: "claude-opus-5-6", max_tokens: 64000, stream: true, system: "SYS", cache_control: { type: "ephemeral" },
-      thinking: { type: "adaptive" }, fallbacks: "default",
+      thinking: { type: "adaptive", display: "updates" }, fallbacks: "default",
     });
     expect(server.headers[0]!.get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
+    expect(server.headers[0]!.get("anthropic-beta")).toContain("thinking-display-updates-2026-08-18");
     expect(body.tools).toEqual(tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema, eager_input_streaming: true })));
 
     history.push(r.message, { role: "tool", results: [{ id: "toolu_1", name: "read", output: "A", isError: false }] }, { role: "user", text: "steer" });
@@ -154,6 +258,43 @@ describe("anthropic wire", () => {
     expect(sent[1]!.content[0]).toMatchObject({ type: "thinking", signature: "SIG" });
     expect(sent[1]!.content.map((b) => b.type)).toEqual(["thinking", "text", "tool_use"]);
     expect(sent[2]!.content).toEqual([{ type: "tool_result", tool_use_id: "toolu_1", content: "A", is_error: false }, { type: "text", text: "steer" }]);
+  });
+
+  test("the notes a model writes between its steps are shown and kept as what it said, and no other thought is", async () => {
+    const thinks = (text: string) => [{ type: "thinking", thinking: "", signature: "" }, ...(text ? [{ type: "thinking_delta", thinking: text.slice(0, 9) }, { type: "thinking_delta", thinking: text.slice(9) }] : []), { type: "signature_delta", signature: "S" }];
+    const call = (id: string) => [{ type: "tool_use", id, name: "read", input: {} }, { type: "input_json_delta", partial_json: '{"path":"a.txt"}' }];
+    const turn = stream([thinks(""), [{ type: "text", text: "" }, { type: "text_delta", text: "I look." }], thinks("The test reads the clock."), call("t1"), thinks("Next, its helper."), call("t2")], "tool_use");
+    server = sseServer([turn, turn]);
+    let heard = "";
+    const ask = async (model: string) => {
+      heard = "";
+      const r = await new AnthropicProvider(model, opus, { baseUrl: server!.url, apiKey: "sk-test" }).complete(request([{ role: "user", text: "hi" }]), { onText: (text) => (heard += text) });
+      return r.message;
+    };
+    const message = await ask("claude-opus-5-6");
+    expect(heard).toBe("I look.\n\nThe test reads the clock.\n\nNext, its helper.");
+    expect(message.text).toBe(heard);
+    expect((message.raw!.content as { thinking?: string }[])[2]!.thinking).toBe("The test reads the clock.");
+    // An older model is not asked for them, and what it sends as a thought is one.
+    expect((await ask("claude-opus-4-6")).text).toBe("I look.");
+    expect(heard).toBe("I look.");
+    expect(server.bodies[1]!.thinking).toEqual({ type: "adaptive" });
+  });
+
+  test("a note with nothing after it is no answer, and one that is taken back leaves no trace", async () => {
+    const note = [{ type: "thinking", thinking: "", signature: "" }, { type: "thinking_delta", thinking: "Next I change the file." }];
+    const signed = [...note, { type: "signature_delta", signature: "S" }];
+    const words = (text: string) => [{ type: "text", text: "" }, { type: "text_delta", text }];
+    const taken = stream([signed, words("The cau"), words("The cause is X.")], "end_turn");
+    const ended = taken.findIndex((e) => e.includes("The cau\"")) + 1;
+    server = sseServer([stream([signed], "end_turn"), stream([words("Half."), note], "max_tokens"), taken.map((e, i) => (i === ended ? e.replace('"index":1', '"index":1,"incomplete":true') : i > ended ? e.replace('"index":2', '"index":1') : e))]);
+    const ask = async () => (await new AnthropicProvider("claude-opus-5-6", { ...opus, anthropic: { ...opus.anthropic, fallbacks: false } }, { baseUrl: server!.url, apiKey: "sk-test" }).complete(request([{ role: "user", text: "hi" }]), {})).message;
+    expect((await ask()).text).toBe("");
+    // Asked for with its own header also where nothing else needs one.
+    expect(server.headers[0]!.get("anthropic-beta")).toBe("thinking-display-updates-2026-08-18");
+    expect(server.bodies[0]!.fallbacks).toBeUndefined();
+    expect((await ask()).raw!.content).toEqual([{ type: "text", text: "Half." }]);
+    expect((await ask()).text).toBe("Next I change the file.\n\nThe cause is X.");
   });
 
   test("a profile without the extras sends a plain request", async () => {

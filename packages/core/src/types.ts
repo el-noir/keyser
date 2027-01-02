@@ -28,6 +28,12 @@ export interface ToolResult {
 export interface UserMessage {
   role: "user";
   text: string;
+  /** What the person wrote, where `text` holds more than that. Notes the agent's own program writes for the model have none. */
+  typed?: string;
+  /** Set when it was typed while the agent was at work, so it belongs to the message before it. */
+  during?: boolean;
+  /** The start of `text` that holds for the whole conversation: the project's instructions and what was remembered. */
+  rules?: string;
 }
 
 export interface AssistantMessage {
@@ -35,7 +41,12 @@ export interface AssistantMessage {
   text: string;
   toolCalls: ToolCall[];
   /** The provider's own content for this turn, replayed unchanged to the same wire (thinking blocks, signatures). */
-  raw?: { wire: Wire; content: unknown };
+  raw?: {
+    wire: Wire;
+    content: unknown;
+    /** What the model thought before this message, under the names its server uses, and the server and model it is for. Another one may refuse it. */
+    thoughts?: { from: string; fields: Record<string, unknown> };
+  };
 }
 
 export interface ToolMessage {
@@ -57,14 +68,7 @@ export interface Usage {
 
 export const zeroUsage = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
-export function addUsage(a: Usage, b: Usage): Usage {
-  return {
-    input: a.input + b.input,
-    output: a.output + b.output,
-    cacheRead: a.cacheRead + b.cacheRead,
-    cacheWrite: a.cacheWrite + b.cacheWrite,
-  };
-}
+export const addUsage = (a: Usage, b: Usage): Usage => ({ input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite });
 
 export interface JsonSchema {
   type: "object";
@@ -93,6 +97,8 @@ export interface ModelResponse {
   model: string;
   /** Provider detail worth keeping in the trace, such as a refusal category. */
   detail?: string;
+  /** How many tokens the server lets the model read at once, where the server was asked. */
+  window?: number;
 }
 
 /** What the model is doing before there is anything to show: reasoning, or writing a tool call that has not arrived yet. */
@@ -103,16 +109,46 @@ export interface CompleteOptions {
   onText?: (delta: string) => void;
   /** Called as the reply takes shape, so a screen need not sit silent through a long thought or a large file. */
   onActivity?: (activity: Activity) => void;
+  /** Use a new connection. Set when the last try failed: the old one may be dead without either end knowing. */
+  fresh?: boolean;
+  /** How many times the usual silence to put up with. Raised after a silence, in case the model was slow and not gone. */
+  slack?: number;
 }
 
+/** One call is one request. Asking again when it fails is the loop's business; see loop/ask.ts. */
 export interface Provider {
   complete(req: ModelRequest, opts: CompleteOptions): Promise<ModelResponse>;
 }
 
-/** A provider failure that will not get better by retrying the same request. */
+/**
+ * What went wrong with a request that is worth sending again:
+ *   network      no connection, or one that dropped
+ *   certificate  something other than the provider answered, as on a Wi-Fi that wants a sign-in first
+ *   silent       the connection is there and nothing comes over it
+ *   busy         the provider says it is overloaded or down
+ *   limit        the provider says to slow down
+ *   server       the provider failed on this request, which may be the request's own fault
+ *   damaged      the answer came and could not be read
+ */
+export type Trouble = "network" | "certificate" | "silent" | "busy" | "limit" | "server" | "damaged";
+
+/** A provider failure. Without `trouble` it will not get better by sending the same request again. */
 export class ProviderError extends Error {
-  constructor(message: string, readonly status?: number, readonly retryable = false) {
+  readonly status?: number;
+  readonly trouble?: Trouble;
+  /** What happened in one plain sentence, for the person who waits. */
+  readonly why: string;
+  /** How long the provider asked to wait. */
+  readonly waitMs?: number;
+  /** What the lost answer used, where the provider had said so before it was lost. */
+  usage?: Usage;
+
+  constructor(message: string, more: { status?: number; trouble?: Trouble; why?: string; waitMs?: number } = {}) {
     super(message);
     this.name = "ProviderError";
+    this.status = more.status;
+    this.trouble = more.trouble;
+    this.why = more.why ?? "The model call failed.";
+    this.waitMs = more.waitMs;
   }
 }

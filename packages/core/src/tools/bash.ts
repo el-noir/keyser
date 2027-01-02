@@ -1,11 +1,11 @@
 // bash: every command has a timeout, no stdin, and bounded output. A hung command cannot hang the run.
 // On Windows the same tool runs Git Bash or PowerShell; see shell.ts.
 import { spawn } from "node:child_process";
-import { closeSync, openSync, writeSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { wrapCommand, type Sandbox } from "../sandbox/sandbox.ts";
 import { defaultShell, shellArgv, type Shell } from "../sandbox/shell.ts";
-import { ToolError, type Tool } from "./types.ts";
-import { spillPath } from "./output.ts";
+import { Interrupted, ToolError, type Tool } from "./types.ts";
+import { Output } from "./output.ts";
 
 export interface ExecResult {
   output: string;
@@ -52,9 +52,10 @@ export function exec(command: string, opts: ExecOptions): Promise<ExecResult> {
   return execArgv(commandArgv(command, opts.sandbox, opts.shell), opts);
 }
 
-/** Runs a program directly, with no shell in between. */
+/** Runs a program directly, with no shell in between. Stopped by the signal, it fails with `Interrupted`, which holds what was printed so far. */
 export function execArgv(argv: string[], opts: ExecOptions): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) return reject(new Interrupted(""));
     const started = Date.now();
     const child = spawn(argv[0]!, argv.slice(1), {
       cwd: opts.cwd,
@@ -66,33 +67,9 @@ export function execArgv(argv: string[], opts: ExecOptions): Promise<ExecResult>
       env: commandEnv(),
     });
 
-    const half = Math.floor(opts.cap / 2);
-    let head = "";
-    let tail = "";
-    let total = 0;
-    // Synchronous writes, so the file is complete the moment the result names it.
-    let spill: number | undefined;
-    let spillFile: string | undefined;
-    const onChunk = (chunk: Buffer) => {
-      const text = chunk.toString("utf8");
-      total += text.length;
-      if (spill === undefined && opts.spillDir && total > opts.cap) {
-        spillFile = spillPath(opts.spillDir, "bash");
-        spill = openSync(spillFile, "w");
-        writeSync(spill, head + tail);
-      }
-      if (spill !== undefined) writeSync(spill, text);
-      if (head.length < half) {
-        const take = text.slice(0, half - head.length);
-        head += take;
-        tail += text.slice(take.length);
-      } else {
-        tail += text;
-      }
-      if (tail.length > half * 2) tail = tail.slice(-half);
-    };
-    child.stdout.on("data", onChunk);
-    child.stderr.on("data", onChunk);
+    const printed = new Output(opts.cap, opts.spillDir);
+    child.stdout.on("data", printed.from());
+    child.stderr.on("data", printed.from());
 
     let timedOut = false;
     let settled = false;
@@ -120,20 +97,15 @@ export function execArgv(argv: string[], opts: ExecOptions): Promise<ExecResult>
       opts.signal?.removeEventListener("abort", onAbort);
       child.stdout.destroy();
       child.stderr.destroy();
-      if (spill !== undefined) closeSync(spill);
-      if (opts.signal?.aborted) return reject(opts.signal.reason ?? new Error("aborted"));
-      if (tail.length > half) tail = tail.slice(-half);
-      const omitted = total - head.length - tail.length;
-      const output = omitted > 0
-        ? `${head}\n\n[... ${omitted} characters omitted.${spillFile ? ` Full output: ${spillFile} (use read with offset, or search)` : ""} ...]\n${tail}`
-        : head + tail;
+      const output = printed.end();
+      if (opts.signal?.aborted) return reject(new Interrupted(output));
       resolve({ output, exitCode, signal, timedOut, ms: Date.now() - started });
     };
 
     child.on("error", (err) => {
       clearTimeout(timer);
       settled = true;
-      reject(new ToolError(`Could not start the command: ${err.message}`));
+      reject(new ToolError(existsSync(opts.cwd) ? `Could not start the command: ${err.message}` : `The working directory ${opts.cwd} no longer exists, so no command can run in it. Tell the user, or create it again with write.`));
     });
     // Resolve on process exit, not on pipe close: a background child that keeps the pipes open must not hold the turn.
     child.on("exit", (code, sig) => setTimeout(() => finish(code, sig), PIPE_GRACE_MS));

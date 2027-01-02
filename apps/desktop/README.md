@@ -9,6 +9,7 @@ node node_modules/electron/install.js    # fetches Electron itself
 bun run dev                              # the app, reloading as you edit
 bun run check                            # types, unit tests, build
 bun run test:app                         # drives the built app; under xvfb-run on Linux without a screen
+bun run soak                             # a long day's work in a minute or two, measured (see below)
 bun run dist                             # an installer for this system, in dist/
 ```
 
@@ -25,6 +26,30 @@ bun run dist                             # an installer for this system, in dist
 | `test/unit/` | Rules that need no window |
 | `test/app/` | The real app, a real engine and a stand-in model |
 | `build/`, `scripts/` | The icon, and the step that compiles the engine into the installer |
+
+## When something goes wrong
+
+Every program behind the window can be lost or hang, and the work must still be there. Who sees to what:
+
+| What is lost | What happens | Where |
+| --- | --- | --- |
+| A chat's program | The hub starts it again from what was saved, once a minute at most, and the chat offers to carry on | `packages/cli/src/serve/hub.ts` |
+| The hub | The app starts another and opens every chat in it again. Windows keep the names they know their chats by | `src/main/hub.ts` |
+| A program that hangs | It is asked for a sign of life while it owes an answer, and ended when it gives none. Stop always stops | `packages/protocol/src/calls.ts` |
+| The page | It is loaded again and told what is going on. The work never was in it | `src/main/window.ts`, `Project.begin` |
+| Everything at once | Chats are saved with every step, and the open tabs, panes and unsent words in `layouts.json` | `packages/cli/src/serve/beside.ts`, `src/main/layouts.ts` |
+| A file | The app's own files have a spare one version older. Damaged settings and keys are put aside | `src/main/keep.ts`, `packages/cli/src/serve/damaged.ts` |
+
+What went wrong is written to `log.txt` in the app's data folder (`~/.config/Keyser` on Linux,
+`~/Library/Application Support/Keyser` on macOS, `%APPDATA%\Keyser` on Windows).
+
+## The long soak
+
+`bun run soak [steps] [chats]` drives the built app through one chat of 2,000 steps, a tenth of them with 200 KB of
+output, and two more chats beside it. Every ten seconds it prints the memory of each program and the longest time the
+window did not draw, then how long a message takes in the long chat, and how long that chat takes to open after a
+restart. Run `bun run build` first, and on Linux without a screen put `xvfb-run -a` in front. Look for numbers that go
+up with the steps: after the work is folded away, the window should be back near 220 MB, and no chat should pass 150 MB.
 
 ## Rules
 

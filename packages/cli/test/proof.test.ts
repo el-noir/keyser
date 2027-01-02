@@ -75,6 +75,12 @@ test("the replay page holds every step, hides what looks like a secret, and cann
   expect(redact("PASSWORD=hunter2hunter2 next")).toBe("PASSWORD=[hidden] next");
 });
 
+test("the replay says where an answer was lost and asked for again", () => {
+  const run = fixRun();
+  run.splice(2, 0, ev("retry", { trouble: "network", attempt: 1, wait_ms: 2100, error: "socket closed" }), ev("retry", { trouble: "empty", attempt: 1, wait_ms: 0 }));
+  expect(replaySteps(run).slice(1, 3)).toMatchObject([{ kind: "note", title: "No whole answer came. Asked again after 2 s", body: "socket closed" }, { kind: "note", title: "The model answered with nothing. Asked again" }]);
+});
+
 test("undo steps back through what commands changed, redo returns it, and rewind restores a message's moment", () => {
   const cwd = tmp();
   const store = SnapshotStore.open(join(tmp(), "s"), cwd)!;

@@ -53,6 +53,16 @@ describe("completion gate", () => {
     expect(t.userTexts()).toHaveLength(1);
   });
 
+  test("a command the user stopped has not failed, so the next message is not about it", async () => {
+    const t = make([{ calls: [edit, { name: "bash", input: { command: "test -f a.txt" } }, { name: "bash", input: { command: "sleep 20" } }, { name: "bash", input: { command: "npm publish" } }] }, { text: "It is a script." }]);
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 700);
+    expect((await t.agent.run("go", abort.signal)).status).toBe("aborted");
+    const r = await t.agent.run("stop, never mind. What is this?");
+    expect(r.status).toBe("done");
+    expect(t.provider.requests).toHaveLength(2);
+  });
+
   test("a failing last command is called out", async () => {
     const t = make([{ calls: [{ name: "bash", input: { command: "exit 7" } }] }, { text: "done" }, { text: "it does not matter because of X" }]);
     await t.agent.run("go");

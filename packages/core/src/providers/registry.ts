@@ -1,8 +1,9 @@
 // Which providers exist, and where each one's key comes from. Providers are data: the built-in list in providers.json,
 // plus the user's own in ~/.keyser/providers.json. Saved keys live in ~/.keyser/auth.json.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { writeWhole } from "../write.ts";
 import { resolveProfile, type Profile } from "../model/profile.ts";
 import { WIRES, type Wire } from "../types.ts";
 // Imported, not read from disk, so the list travels inside a compiled one-file program.
@@ -57,8 +58,7 @@ export function saveKey(provider: string, key: string | undefined, env: Env = pr
   else keys[provider] = key;
   const path = authFile(env);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, JSON.stringify(keys, null, 2) + "\n", { mode: 0o600 });
-  chmodSync(path, 0o600);
+  writeWhole(path, JSON.stringify(keys, null, 2) + "\n", 0o600);
   return path;
 }
 

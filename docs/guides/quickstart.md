@@ -117,6 +117,10 @@ The agent reads these before the first message, in this order, so the nearest fi
 1. `~/.keyser/AGENTS.md`, your own instructions for every project.
 2. `AGENTS.md`, or else `CLAUDE.md`, in each folder from the repository root down to where you started `keyser`.
 
+It also gets the names of the files and folders at the top of the project and one level below, and the scripts in
+`package.json`, so it need not look around first. Names that git leaves out are left out, and nothing is listed in a
+folder that is no project, such as your home folder.
+
 ## What keeps it safe
 
 Commands run in a sandbox by default: the agent can read your files, write only inside the project folder, and has

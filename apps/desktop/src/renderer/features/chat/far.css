@@ -1,0 +1,5 @@
+/* Long work has thousands of lines. The browser lays out and paints only those near the screen, and nothing looks
+   different for it. Without this, every word that arrives under two thousand steps makes the window stick. */
+.work-list > :nth-last-child(n + 40) { content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.steps > .far { content-visibility: auto; contain-intrinsic-size: auto 1300px; }
+.talk > div > :nth-last-child(n + 8) { content-visibility: auto; contain-intrinsic-size: auto 200px; }

@@ -23,7 +23,9 @@ async function real(path: string): Promise<string> {
 /** The full path of something in the project. Refuses paths, and links, that lead out of it. */
 export async function inside(root: string, path: string): Promise<string> {
   const full = resolve(root, path);
-  if (path.includes("\0") || !within(root, full) || !within(await realpath(root), await real(full))) throw new Error(`${path} is outside this project.`);
+  const top = await realpath(root).catch(() => undefined);
+  if (top === undefined) throw new Error(`The folder ${root} is not there any more. It was moved, renamed or removed.`);
+  if (path.includes("\0") || !within(root, full) || !within(top, await real(full))) throw new Error(`${path} is outside this project.`);
   return full;
 }
 

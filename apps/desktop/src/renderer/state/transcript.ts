@@ -1,5 +1,5 @@
 // Turns what the engine reports into what the chat shows. No React and no Electron here, so it is easy to test.
-import type { AskView, ChatEvent, ChatState, Item, ReceiptView, Step } from "@protocol/messages.ts";
+import { withDelta, type AskView, type ChatEvent, type ChatState, type Item, type ReceiptView, type Step } from "@protocol/messages.ts";
 
 export type Block =
   | { kind: "text"; text: string }
@@ -15,6 +15,10 @@ export interface Turn {
   blocks: Block[];
   receipt?: ReceiptView;
   seconds?: number;
+  /** When the work on it began and ended, and when each step did, by the step's number. Known only for work that was watched. */
+  began?: number;
+  ended?: number;
+  times?: Record<number, [start: number, end?: number]>;
 }
 
 export interface Talk {
@@ -40,22 +44,19 @@ function onTurn(turns: Turn[], change: (turn: Turn) => Turn): Turn[] {
 
 const addBlock = (turns: Turn[], block: Block) => onTurn(turns, (t) => ({ ...t, blocks: [...t.blocks, block] }));
 
-function addText(turns: Turn[], text: string): Turn[] {
-  const end = last(last(turns)?.blocks ?? []);
-  if (end?.kind !== "text") return addBlock(turns, { kind: "text", text });
-  return onTurn(turns, (t) => ({ ...t, blocks: [...t.blocks.slice(0, -1), { kind: "text", text: end.text + text }] }));
-}
+const addText = (turns: Turn[], delta: { text: string; back?: number }): Turn[] => onTurn(turns, (t) => ({ ...t, blocks: withDelta(t.blocks, delta) }));
 
-function addItem(turns: Turn[], item: Item, working: boolean): Turn[] {
+function addItem(turns: Turn[], item: Item, working: boolean, now?: number): Turn[] {
   switch (item.kind) {
     case "user":
-      return item.waiting || working ? addBlock(turns, { kind: "said", text: item.text }) : [...turns, { id: (last(turns)?.id ?? 0) + 1, asked: item.text, blocks: [] }];
+      return item.waiting || working ? addBlock(turns, { kind: "said", text: item.text }) : [...turns, { id: (last(turns)?.id ?? 0) + 1, asked: item.text, blocks: [], ...(now === undefined ? {} : { began: now }) }];
     case "text":
       return addBlock(turns, { kind: "text", text: item.text });
     case "step": {
       const end = last(last(turns)?.blocks ?? []);
-      if (end?.kind !== "steps") return addBlock(turns, { kind: "steps", steps: [item.step] });
-      return onTurn(turns, (t) => ({ ...t, blocks: [...t.blocks.slice(0, -1), { kind: "steps", steps: [...end.steps, item.step] }] }));
+      const timed = (t: Turn): Turn => (now === undefined ? t : { ...t, times: { ...t.times, [item.step.n]: item.step.state === "running" ? [now] : [now, now] } });
+      if (end?.kind !== "steps") return onTurn(addBlock(turns, { kind: "steps", steps: [item.step] }), timed);
+      return onTurn(turns, (t) => timed({ ...t, blocks: [...t.blocks.slice(0, -1), { kind: "steps", steps: [...end.steps, item.step] }] }));
     }
     case "note":
       return addBlock(turns, { kind: "note", text: item.text, tone: item.tone });
@@ -64,8 +65,8 @@ function addItem(turns: Turn[], item: Item, working: boolean): Turn[] {
   }
 }
 
-const updateStep = (turns: Turn[], step: Step) =>
-  onTurn(turns, (t) => ({ ...t, blocks: t.blocks.map((b) => (b.kind === "steps" && b.steps.some((s) => s.n === step.n) ? { ...b, steps: b.steps.map((s) => (s.n === step.n ? step : s)) } : b)) }));
+const updateStep = (turns: Turn[], step: Step, now: number) =>
+  onTurn(turns, (t) => ({ ...t, ...(t.times?.[step.n] && step.state !== "running" && t.times[step.n]![1] === undefined ? { times: { ...t.times, [step.n]: [t.times[step.n]![0], now] } } : {}), blocks: t.blocks.map((b) => (b.kind === "steps" && b.steps.some((s) => s.n === step.n) ? { ...b, steps: b.steps.map((s) => (s.n === step.n ? step : s)) } : b)) }));
 
 export function apply(talk: Talk, event: ChatEvent, now = Date.now()): Talk {
   switch (event.type) {
@@ -74,11 +75,11 @@ export function apply(talk: Talk, event: ChatEvent, now = Date.now()): Talk {
     case "state":
       return { ...talk, state: event.state };
     case "item":
-      return { ...talk, turns: addItem(talk.turns, event.item, talk.since !== null), activity: "" };
+      return { ...talk, turns: addItem(talk.turns, event.item, talk.since !== null, now), activity: "" };
     case "delta":
-      return { ...talk, turns: addText(talk.turns, event.text), activity: "" };
+      return { ...talk, turns: addText(talk.turns, event), activity: "" };
     case "step":
-      return { ...talk, turns: updateStep(talk.turns, event.step) };
+      return { ...talk, turns: updateStep(talk.turns, event.step, now) };
     case "plan":
       return { ...talk, plan: event.steps };
     case "activity":
@@ -90,7 +91,7 @@ export function apply(talk: Talk, event: ChatEvent, now = Date.now()): Talk {
     case "working":
       return { ...talk, since: event.since, activity: "", plan: [] };
     case "idle":
-      return { ...talk, since: null, activity: "", plan: [], asks: [], turns: talk.since === null ? talk.turns : onTurn(talk.turns, (t) => ({ ...t, seconds: (now - talk.since!) / 1000 })) };
+      return { ...talk, since: null, activity: "", plan: [], asks: [], turns: talk.since === null ? talk.turns : onTurn(talk.turns, (t) => ({ ...t, seconds: (now - talk.since!) / 1000, ...(t.began === undefined ? {} : { ended: now }) })) };
     case "page":
       // For the main process, which passes it to the Browser panel.
       return talk;
@@ -139,4 +140,45 @@ export function summary(steps: Step[]): string {
     other && `${other} ${plural(other, "other step")}`,
   ].filter(Boolean);
   return parts.join(", ");
+}
+
+/** What a step is, for its colour: reading, changing, running, looking something up, or something else. */
+export type StepKind = "read" | "edit" | "run" | "web" | "other";
+const KINDS: Record<string, StepKind> = { read: "read", search: "read", lsp: "read", edit: "edit", write: "edit", bash: "run", job: "run", web_search: "web", web_fetch: "web", browser: "web" };
+export const kindOf = (tool: string): StepKind => KINDS[tool] ?? "other";
+
+export interface TapePart {
+  /** `think` is the time between steps, which is the model's. */
+  kind: StepKind | "think";
+  /** Where it starts and how long it is, as parts of the whole from 0 to 1. */
+  at: number;
+  size: number;
+  seconds: number;
+  step?: Step;
+}
+
+/** Where the time of a turn went, in order: each step, and the model's time between them. Empty when it was not watched. */
+export function tape(turn: Turn, now: number): { parts: TapePart[]; model: number; tools: number } {
+  const none = { parts: [], model: 0, tools: 0 };
+  if (turn.began === undefined) return none;
+  const end = Math.max(turn.ended ?? now, turn.began + 1);
+  const whole = end - turn.began;
+  const steps = turn.blocks.flatMap((b) => (b.kind === "steps" ? b.steps : [])).filter((s) => turn.times?.[s.n]);
+  const parts: TapePart[] = [];
+  let at = turn.began;
+  let tools = 0;
+  const add = (kind: TapePart["kind"], from: number, to: number, step?: Step) => {
+    if (to - from < 1 && !step) return;
+    parts.push({ kind, at: (from - turn.began!) / whole, size: Math.max(0, to - from) / whole, seconds: (to - from) / 1000, ...(step ? { step } : {}) });
+  };
+  for (const step of steps) {
+    const [start, finish] = turn.times![step.n]!;
+    const [from, to] = [Math.max(at, Math.min(start, end)), Math.max(at, Math.min(finish ?? end, end))];
+    add("think", at, from);
+    add(kindOf(step.tool), from, to, step);
+    tools += to - from;
+    at = to;
+  }
+  add("think", at, end);
+  return { parts, model: (whole - tools) / 1000, tools: tools / 1000 };
 }

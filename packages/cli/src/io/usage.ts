@@ -13,6 +13,7 @@ Start working:
   keyser fix "the bug"            Fix a bug test-first: a test must fail before the change and pass after it
   keyser best "the task" -n 3     Try it several ways side by side and keep the attempt that proves itself
   keyser overnight tasks.md       Work through a list of tasks with nobody watching, and leave a report with proof
+  keyser overnight status|stop    Show how far it is, or stop it. Run it again to carry on
 
 Proof and history:
   keyser receipt [--md|--json]    The proof receipt of the last task here: what changed and what shows it works
@@ -73,6 +74,7 @@ Options:
   --no-scope                  Ignore this folder's security engagement for this run
   --private                   Nothing leaves this machine: a local model only, no web, commands kept off the network
   --no-memory                 Do not read or save notes from earlier sessions in this run
+  --no-save                   Do not keep the conversation of keyser run or keyser -p, so keyser -c cannot carry on with it
   --no-web                    Keep the agent off the web for this run (no web search, no page reading)
   --approvals <mode>          When a session asks first: ask, auto-edit (default) or full-auto
   --plain                     Line-by-line session without the full-screen interface

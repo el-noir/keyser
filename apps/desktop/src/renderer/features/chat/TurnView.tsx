@@ -13,7 +13,9 @@ import { split, summary, type Block, type Turn } from "@/state/transcript.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Pictures, picturesOf } from "./Pictures.tsx";
+import { Stage } from "./Stage.tsx";
 import { Steps, inProject, lines } from "./Steps.tsx";
+import { Tape } from "./Tape.tsx";
 
 /** Most lines of one changed file shown under an answer. The Changes pane has the rest. */
 const LINES = 14;
@@ -29,11 +31,26 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
   const [open, setOpen] = useState<boolean>();
   const shown = open ?? (working || (last && steps.length <= 8));
   const sum = summary(steps);
+  // Work that is over can be played again: each step in turn is shown as it was, in the live view.
+  const [replay, setReplay] = useState<number | null>(null);
+  const playing = replay === null || working ? undefined : steps[replay];
+  const turnBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!playing) return;
+    const row = turnBox.current?.querySelector(`[data-step="${playing.n}"]`);
+    row?.classList.add("pointed");
+    row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const timer = setTimeout(() => setReplay((at) => (at === null || at + 1 >= steps.length ? null : at + 1)), playing.diff?.length ? 1900 : 1300);
+    return () => {
+      clearTimeout(timer);
+      row?.classList.remove("pointed");
+    };
+  }, [playing?.n]);
   const pictures = useMemo(() => picturesOf(steps), [turn.blocks]);
   return (
     <>
       {turn.asked && <Said text={turn.asked} />}
-      <div className="turn">
+      <div className="turn" ref={turnBox}>
         {(work.length > 0 || working) && (
           <button className={`fold${working ? " working" : ""}`} aria-expanded={shown} onClick={() => setOpen(!shown)}>
             <CaretRight size={11} className="caret" />
@@ -41,15 +58,18 @@ export const TurnView = memo(({ turn, chat, last, since, activity }: { turn: Tur
             {sum && (working || turn.seconds !== undefined) && <span className="sum cut">{sum}</span>}
           </button>
         )}
-        {shown && work.length > 0 && <div className="work-list">{work.map((b, i) => <BlockView key={i} block={b} quiet live={working} />)}</div>}
+        <Tape turn={turn} live={working} replaying={playing?.n} onReplay={!working && steps.length > 1 ? () => setReplay(replay === null ? 0 : null) : undefined} />
+        {playing && <Stage key="replay" step={playing} activity="" answering={false} replay />}
+        {shown && work.length > 0 && <div className="work-list">{work.map((b, i) => <BlockView key={i} block={b} quiet live={working && (b.kind !== "text" || (i === work.length - 1 && !answer.length))} />)}</div>}
         <Pictures pictures={pictures} />
         {answer.map((b, i) => <BlockView key={i} block={b} live={working && i === answer.length - 1} />)}
-        {working && activity && <div className="now-doing"><span className="shine">{activity}</span></div>}
+        {working && !chat.talk.asks.length && <Stage step={answer.length ? undefined : steps.at(-1)} activity={activity} answering={answer.some((b) => b.kind === "text")} />}
         {!working && <Result turn={turn} steps={steps} chat={chat} last={last} />}
       </div>
     </>
   );
-});
+  // The chat is a new one with every word that arrives. Only the newest message has a use for that.
+}, (a, b) => a.turn === b.turn && a.last === b.last && a.since === b.since && a.activity === b.activity && (a.chat === b.chat || (!b.last && a.chat.engine === b.chat.engine)));
 
 /** What the person wrote. */
 export function Said({ text, added }: { text: string; added?: boolean }) {
@@ -74,12 +94,12 @@ function Clock({ since }: { since: number }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <><span className="spinner" aria-hidden /><span>{`Working, ${duration((now - since) / 1000)}`}</span></>;
+  return <span>{`Working, ${duration((now - since) / 1000)}`}</span>;
 }
 
 const TONES = { quiet: Info, warning: Warning, error: WarningCircle };
 
-function BlockView({ block, quiet, live }: { block: Block; quiet?: boolean; live?: boolean }) {
+const BlockView = memo(function BlockView({ block, quiet, live }: { block: Block; quiet?: boolean; live?: boolean }) {
   switch (block.kind) {
     case "text": return <Markdown text={block.text} quiet={quiet} live={live} />;
     case "steps": return <Steps steps={block.steps} live={live} />;
@@ -89,7 +109,7 @@ function BlockView({ block, quiet, live }: { block: Block; quiet?: boolean; live
       return <div className={`note ${block.tone}`}><Mark size={14} /><span>{block.text}</span></div>;
     }
   }
-}
+});
 
 function Result({ turn, steps, chat, last }: { turn: Turn; steps: Step[]; chat: Chat; last: boolean }) {
   const [undone, setUndone] = useState<{ title: string; lines: string[] } | null>(null);

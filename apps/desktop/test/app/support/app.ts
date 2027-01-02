@@ -26,7 +26,7 @@ export interface Desk {
   /** The home folder the app and the keyser program see. */
   home: string;
   /** Opens the app on the project, or with nothing open. */
-  start: (options?: { empty?: boolean; args?: string[] }) => Promise<{ app: ElectronApplication; page: Page }>;
+  start: (options?: { empty?: boolean; args?: string[]; /** A folder that gets a video of the window. */ record?: string }) => Promise<{ app: ElectronApplication; page: Page }>;
 }
 
 export const test = base.extend<{ desk: Desk }>({
@@ -57,9 +57,9 @@ export const test = base.extend<{ desk: Desk }>({
         git("add", "-A");
         git("commit", "-q", "-m", "start");
       },
-      start: async ({ empty, args = [] } = {}) => {
+      start: async ({ empty, args = [], record } = {}) => {
         // An installed app starts as a person would start it. The bare Electron on a build machine has no sandbox set up.
-        const app = await _electron.launch({ args: [...args, ...(process.getuid?.() === 0 || (process.env.CI && !PACKAGED) ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}) });
+        const app = await _electron.launch({ args: [...args, ...(process.getuid?.() === 0 || (process.env.CI && !PACKAGED) ? ["--no-sandbox"] : []), ...(PACKAGED ? [] : [APP]), ...(empty ? [] : [root])], cwd: APP, env, ...(PACKAGED ? { executablePath: PACKAGED } : {}), ...(record ? { recordVideo: { dir: record, size: { width: 1560, height: 930 } } } : {}) });
         apps.push(app);
         const page = await app.firstWindow();
         // An answer can be on the screen a moment before its turn is over. A person who closes the window in that
@@ -87,6 +87,24 @@ export const test = base.extend<{ desk: Desk }>({
 });
 
 export { expect };
+
+/**
+ * Ends the app and everything it started at once, as a power cut does. On Windows the program a test starts is the
+ * command prompt that starts Keyser, so ending only that one would leave Keyser open.
+ */
+export async function pullThePlug(app: ElectronApplication) {
+  const child = app.process();
+  const gone = new Promise((resolve) => child.once("exit", resolve));
+  if (process.platform === "win32") {
+    // It reports a failure when one of the programs has ended by the time it gets there. The app going is what counts.
+    try {
+      execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {
+      child.kill();
+    }
+  } else child.kill("SIGKILL");
+  await gone;
+}
 
 export async function say(page: Page, text: string) {
   // By its role: a chat's tab is named after its first message, which may hold the word "message" too.

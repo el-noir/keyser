@@ -2,6 +2,7 @@
 // dropping the connection, a task that hangs, the program being killed half-way, and a budget running out.
 // Waits that are minutes in real use are milliseconds here (KEYSER_OVERNIGHT_UNIT_MS).
 import { afterEach, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import profile from "../../profiles/models/openai-compatible.json" with { type: "json" };
@@ -45,9 +46,9 @@ test("a night with failures: tasks are retried, waited for or given up on, and t
   const failed = { second: 0, third: 0, fifth: 0 };
   d.model.control.fault = (request) => {
     // The provider goes down in the middle of the second task, for longer than one run keeps trying.
-    if (about(request, "SECOND") && results(request) === 1 && failed.second < 5) return failed.second++, { status: 503 };
+    if (about(request, "SECOND") && results(request) === 1 && state().tasks[1]!.tries < 2) return failed.second++, { status: 503 };
     // It refuses the third task for lack of quota, again for longer than one run waits.
-    if (about(request, "THIRD") && failed.third < 5) return failed.third++, { status: 429, body: "rate limit reached for this hour" };
+    if (about(request, "THIRD") && state().tasks[2]!.tries < 2) return failed.third++, { status: 429, body: "rate limit reached for this hour" };
     // The connection drops once at the start of the fifth.
     if (about(request, "FIFTH") && failed.fifth < 1) return failed.fifth++, "drop";
     return undefined;
@@ -64,7 +65,10 @@ test("a night with failures: tasks are retried, waited for or given up on, and t
   ]);
   // Not everything finished, and the exit code says so.
   expect(run.code).toBe(1);
-  expect(failed).toEqual({ second: 5, third: 5, fifth: 1 });
+  // Each run asked many times over before it gave up, and one drop cost the fifth task nothing.
+  expect(failed.second).toBeGreaterThan(8);
+  expect(failed.third).toBeGreaterThan(8);
+  expect(failed.fifth).toBe(1);
   expect(run.stderr).toContain("Its changes were put back. Trying again in 15s.");
   expect(run.stderr).toContain("The provider says not now");
   expect(run.stderr).toContain("Waiting 5m");
@@ -166,4 +170,53 @@ test("the budget for the night is kept: a task that would pass it is stopped and
   expect(blind.code).toBe(1);
   expect(state().tasks.map((t) => t.outcome)).toEqual(["done", "not started"]);
   expect(blind.stderr).toContain("the price of this model is not known, so the budget cannot be kept");
+}, 60_000);
+
+test.skipIf(process.platform === "win32")("closing the terminal does not end the night, and it can be stopped from another one", async () => {
+  await start();
+  d.file("wait.js", `require("fs").writeFileSync("waiting.txt", "");\nawait Bun.sleep(600000);\n`);
+  d.file("tasks.md", item("ONE write slowly", [{ name: "write", input: { path: "half.txt", content: "half\n" } }, { name: "bash", input: { command: "bun wait.js" } }, "Done."]) + item("TWO write b", [{ name: "write", input: { path: "b.txt", content: "b\n" } }, "Done."]));
+  expect((await d.keyser(["overnight", "stop"])).stderr).toContain("No overnight run is going on in this folder.");
+  const night = d.spawn(["overnight", "tasks.md", ...RUN_COMMANDS], FAST);
+  for (let i = 0; i < 600 && !existsSync(join(d.project, "waiting.txt")); i++) await Bun.sleep(50);
+  night.kill("SIGHUP");
+  await Bun.sleep(500);
+  expect(night.exitCode).toBeNull();
+
+  const stop = await d.keyser(["overnight", "stop"]);
+  expect(stop.stderr).toContain("Stopped. Run `keyser overnight` here to carry on with the rest.");
+  expect(stop.code).toBe(0);
+  await night.exited;
+  expect(state().ended).toBeUndefined();
+  expect(state().tasks.map((t) => t.outcome)).toEqual(["pending", "pending"]);
+  expect(existsSync(join(d.project, "half.txt"))).toBe(false);
+}, 120_000);
+
+test.skipIf(process.platform === "win32")("stopping ends what a killed list had started, and never another program that was given its number", async () => {
+  await start();
+  d.file("tasks.md", item("ONE takes long", [{ name: "write", input: { path: "half.txt", content: "half\n" } }, SLEEP, "Done."]));
+  const first = d.spawn(["overnight", "tasks.md", ...RUN_COMMANDS], FAST);
+  for (let i = 0; i < 600 && !existsSync(join(d.project, "half.txt")); i++) await Bun.sleep(50);
+  const again = await d.keyser(["overnight", "--new", "-t", "two"], undefined, FAST);
+  expect(again.stderr).toContain("already working in this folder");
+  first.kill("SIGKILL");
+  await first.exited;
+  const child = state().tasks[0]!.pid!;
+  expect(() => process.kill(child, 0)).not.toThrow();
+  expect((await d.keyser(["overnight", "status"])).stdout).toContain("It was cut off. What it has changed so far is in the folder");
+  const stop = await d.keyser(["overnight", "stop"]);
+  expect(stop.stderr).toContain("Stopped. What the task had changed so far is still in the folder");
+  await expect(async () => { for (;;) { process.kill(child, 0); await Bun.sleep(20); } }).toThrow();
+
+  // The number now belongs to something else.
+  const other = spawn("sleep", ["60"], { stdio: "ignore" });
+  const file = join(nights(d.project, d.home)[0]!.dir, "state.json");
+  const night = state();
+  writeFileSync(file, JSON.stringify({ ...night, pid: other.pid, tasks: night.tasks.map((t) => ({ ...t, pid: other.pid })) }));
+  expect((await d.keyser(["overnight", "stop"])).stderr).toContain("No overnight run is going on");
+  expect(other.exitCode ?? other.signalCode).toBeNull();
+  // A night of a folder whose path comes to the same name is not this folder's.
+  writeFileSync(file, JSON.stringify({ ...night, cwd: `${d.project}-other` }));
+  expect(nights(d.project, d.home)).toHaveLength(0);
+  other.kill();
 }, 60_000);

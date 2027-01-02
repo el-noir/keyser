@@ -11,6 +11,7 @@ const SHOW_MS = 12_000;
 /** What a page reports by itself that the agent's browser tool listens for. */
 const HEARD = new Set(["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded", "Page.javascriptDialogOpening", "Page.loadEventFired"]);
 
+const CRASHED = "The page crashed while this was done, and was loaded again. Use action \"read\" to see it as it is now.";
 const CLOSED = 'The page in the Browser panel was closed. Action "open" opens it again.';
 
 type Tell = <K extends keyof Events>(event: K, value: Events[K]) => void;
@@ -19,6 +20,9 @@ type Call = (chat: string, method: keyof ChatMethods, params: unknown) => void;
 export class Pages {
   #pages = new Map<string, WebContents>();
   #waiting = new Map<string, { done: (error?: string) => void; timer: ReturnType<typeof setTimeout> }>();
+
+  /** Commands a page has not answered yet, and how to answer for it. */
+  #inHand = new Set<{ page: WebContents; fail: (why: string) => void }>();
 
   /** `call` reaches the program behind a chat. */
   constructor(private tell: Tell, private call: Call) {}
@@ -46,9 +50,11 @@ export class Pages {
     } else if (!page) {
       answer(undefined, CLOSED);
     } else {
-      const failed = (e: unknown) => answer(undefined, page.isDestroyed() || !page.debugger.isAttached() ? CLOSED : e instanceof Error ? e.message : String(e));
+      const one = { page, fail: (why: string) => void (this.#inHand.delete(one) && answer(undefined, why)) };
+      const failed = (e: unknown) => one.fail(page.isDestroyed() || !page.debugger.isAttached() ? CLOSED : e instanceof Error ? e.message : String(e));
+      this.#inHand.add(one);
       try {
-        page.debugger.sendCommand(request.method, request.params).then((result) => answer(result as Record<string, unknown>), failed);
+        page.debugger.sendCommand(request.method, request.params).then((result) => this.#inHand.delete(one) && answer(result as Record<string, unknown>), failed);
       } catch (e) {
         failed(e);
       }
@@ -78,6 +84,10 @@ export class Pages {
     page.debugger.on("message", (_, method: string, params: Record<string, unknown>) => {
       if (this.#pages.get(chat) === page && HEARD.has(method)) this.call(chat, "pageEvent", { method, params });
     });
+    // Nothing else says so, and what was asked of it would be waited for until the agent gives up.
+    const crashed = () => this.#inHand.forEach((one) => one.page === page && one.fail(CRASHED));
+    page.on("render-process-gone", crashed);
+    page.debugger.once("detach", () => page.off("render-process-gone", crashed));
     page.debugger.once("detach", gone);
     page.once("destroyed", gone);
     this.#waiting.get(chat)?.done();

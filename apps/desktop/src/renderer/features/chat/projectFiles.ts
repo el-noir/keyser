@@ -1,5 +1,6 @@
 // The names of the project's files, so that one named in an answer can be opened with a click.
 import { create } from "zustand";
+import { oneAtATime } from "@/lib/turns.ts";
 
 interface Known {
   root: string;
@@ -7,15 +8,10 @@ interface Known {
   load: (root: string) => void;
 }
 
-let asked = 0;
-
-export const useProjectFiles = create<Known>((set) => ({
-  root: "", files: new Set(),
-  load: (root) => {
-    const mine = ++asked;
-    void window.keyser.call("allFiles").then((all) => mine === asked && set({ root, files: new Set(all) }), () => {});
-  },
-}));
+export const useProjectFiles = create<Known>((set) => {
+  const look = oneAtATime(async (root: string) => set({ root, files: new Set(await window.keyser.call("allFiles")) }));
+  return { root: "", files: new Set(), load: (root) => void look(root) };
+});
 
 /** The file a piece of text names, if the project has it: "src/cart.ts", "cart.ts:12" or "./src/cart.ts". */
 export function fileNamed(text: string, files: Set<string>): string | undefined {

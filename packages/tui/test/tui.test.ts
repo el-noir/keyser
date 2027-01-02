@@ -8,7 +8,8 @@ import { setMotion } from "../src/style/motion.ts";
 import type { Terminal } from "@earendil-works/pi-tui";
 import type { TuiHost } from "../src/session/host.ts";
 import { COMMANDS, parseCommand } from "../src/session/slash.ts";
-import { ToolCard, describeCall, diffLines } from "../src/components/toolcard.ts";
+import { clean, spelled } from "../src/style/harmless.ts";
+import { ToolCard, describeCall, diffLines, setDiffStyle } from "../src/components/toolcard.ts";
 
 const plain = (rows: string[]) => rows.map((r) => r.replace(/\x1b\[[0-9;]*m/g, ""));
 
@@ -117,21 +118,27 @@ test("the recap of a continued conversation drops the instructions in front of t
 });
 
 /** A terminal that keeps what was drawn and lets the test press keys. */
-function fakeTerminal() {
+function fakeTerminal(columns = 100) {
   let input: (data: string) => void = () => {};
+  let resized: () => void = () => {};
   const out: string[] = [];
-  const terminal: Terminal = {
-    start: (onInput) => { input = onInput; },
+  const terminal: Terminal & { columns: number } = {
+    start: (onInput, onResize) => { input = onInput; resized = onResize; },
     stop: () => {},
     drainInput: async () => {},
     write: (data) => { out.push(data); },
-    columns: 100,
+    columns,
     rows: 30,
     kittyProtocolActive: false,
     moveBy: () => {}, hideCursor: () => {}, showCursor: () => {}, clearLine: () => {}, clearFromCursor: () => {}, clearScreen: () => {},
     setTitle: () => {}, setProgress: () => {}, setProgramStatus: () => {},
   };
-  return { terminal, type: (keys: string) => input(keys), drawn: () => out.join("").replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "") };
+  /** One column more or less, which draws the whole screen afresh. */
+  const resize = () => {
+    terminal.columns = terminal.columns === columns ? columns - 1 : columns;
+    resized();
+  };
+  return { terminal, resize, type: (keys: string) => input(keys), raw: () => out.join(""), drawn: () => out.join("").replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "") };
 }
 
 function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
@@ -140,7 +147,7 @@ function fakeHost(over: Partial<TuiHost> = {}): TuiHost {
       agent: { messages: [], run: async () => { throw new Error("no model in this test"); }, steer: () => {}, undo: () => undefined } as unknown as TuiHost["session"]["agent"],
       ownRules: undefined, model: "test/model-a", cwd: process.cwd(), sandboxNote: "", commandsSandboxed: false, check: undefined, approvals: "auto-edit", effort: "medium", efforts: { levels: ["low", "medium", "high"], default: "medium" }, effortNote: undefined,
       ui: { onText: () => {}, onToolCall: () => {}, onToolResult: () => {} },
-      withInstructions: (task) => task,
+      front: () => undefined,
     },
     version: "0.0.0", save: () => {}, newSession: async () => {}, sessions: () => [], resume: async () => "", models: async () => [{ id: "test/model-a" }, { id: "test/model-b", note: "newest" }, { id: "other/big-one" }],
     setModel: async () => {}, setEffort: async () => {}, settings: () => [{ key: "effort", label: "Effort", value: "medium" }, { key: "web", label: "Web", value: "on", choices: [{ value: "on", description: "" }, { value: "off", description: "stay off the web" }], nextSession: true }], saveSetting: () => "/tmp/config.json", status: async () => ["model      test/model-a"], exportTo: () => "/tmp/out.md", diff: async () => "", saveMode: () => "", allowed: () => [], setAllowed: () => {}, allowedSites: () => [], setAllowedSites: () => {}, gateLine: () => "", unverifiedLine: () => "", initPrompt: "",
@@ -818,4 +825,203 @@ test("with asking off no command is asked about after web content, and what is a
   expect(questionFor(note, ctx({ always: new Set(["remember"]) }))).toMatchObject({ kind: "note", canStopAsking: false });
   expect(questionFor(command, ctx({ privateUnheld: true, always: new Set(["bash"]), allowed: ["cd", "npm test"] }))).toMatchObject({ canStopAsking: false });
   expect(questionFor(command, ctx({ privateUnheld: true }))?.remember).toBeUndefined();
+});
+
+test("an answer lost on the way leaves the screen, and one line says so until it comes again", async () => {
+  const term = fakeTerminal();
+  const host = fakeHost();
+  const ui = host.session.ui;
+  const lose = (takeBack: number, seconds: number) => ui.onRetry!({ line: `The connection dropped. Trying again in ${seconds} seconds.`, why: "The connection dropped.", attempt: 1, waitMs: 1, takeBack });
+  let go: () => void = () => {};
+  const held = () => new Promise<void>((done) => (go = done));
+  host.session.agent.run = (async () => {
+    ui.onText("The total is wr");
+    await held();
+    lose(15, 4);
+    await held();
+    lose(0, 8);
+    await held();
+    ui.onText("The total is right.");
+    await held();
+    lose(19, 2);
+    return { status: "aborted", text: "", summary: { input_tokens: 1, output_tokens: 1, cost_usd: null } };
+  }) as never;
+  void runTui(host, term.terminal);
+  await settle();
+  // A full redraw shows what is on the screen now, and not what was there before.
+  const screen = async () => {
+    await settle();
+    const before = term.drawn().length;
+    term.resize();
+    await settle();
+    return term.drawn().slice(before);
+  };
+  term.type("fix it");
+  term.type("\r");
+  expect(await screen()).toContain("The total is wr");
+  go();
+  const lost = await screen();
+  expect(lost).not.toContain("The total is wr");
+  expect(lost).toContain("The connection dropped. Trying again in 4 seconds.");
+  go();
+  const again = await screen();
+  expect(again).toContain("Trying again in 8 seconds.");
+  expect(again).not.toContain("Trying again in 4 seconds.");
+  go();
+  const back = await screen();
+  expect(back.split("The total is").length).toBe(2);
+  expect(back).toContain("The connection dropped. Asked again, and carried on.");
+  // Stopped while it waits: nothing claims that another try is on its way.
+  go();
+  const stopped = await screen();
+  expect(stopped).not.toContain("Trying again");
+  expect(stopped).toContain("Interrupted.");
+});
+
+test("a lost answer leaves the screen also above what was typed while it was written", async () => {
+  const term = fakeTerminal();
+  const host = fakeHost();
+  const ui = host.session.ui;
+  let go: () => void = () => {};
+  host.session.agent.run = (async () => {
+    ui.onText("The total is ");
+    await new Promise<void>((done) => (go = done));
+    ui.onText("wrong");
+    ui.onRetry!({ line: "Trying again.", why: "The connection dropped.", attempt: 1, waitMs: 1, takeBack: 18 });
+    ui.onText("The sum is right.");
+    return { status: "done", text: "", summary: { input_tokens: 1, output_tokens: 1, cost_usd: null } };
+  }) as never;
+  void runTui(host, term.terminal);
+  await settle();
+  term.type("fix it");
+  term.type("\r");
+  await settle();
+  term.type("and the tests");
+  term.type("\r");
+  await settle();
+  go();
+  await settle();
+  const before = term.drawn().length;
+  term.resize();
+  await settle();
+  const now = term.drawn().slice(before);
+  expect(now).not.toContain("The total is");
+  expect(now).not.toContain("wrong");
+  expect(now).toContain("and the tests");
+  expect(now).toContain("The sum is right.");
+});
+
+test("what is finished is drawn once, however long the conversation, and again in a new look", async () => {
+  const card = new ToolCard("edit", { path: "a.ts", old: "one", new: "two" });
+  card.finish({ id: "1", name: "edit", output: "ok", isError: false });
+  // The very same rows, which is how the screen knows that nothing above the typing box moved.
+  expect(card.render(120)).toBe(card.render(120));
+  expect(card.render(40)).not.toBe(card.render(120));
+  // A call that is still going on moves only its mark, and shows its end when that comes.
+  const going = new ToolCard("write", { path: "b.ts", content: "one\ntwo" });
+  expect(plain(going.render(60)).slice(1)).toEqual(plain(going.render(60)).slice(1));
+  going.finish({ id: "2", name: "write", output: "No room.", isError: true });
+  expect(plain(going.render(60)).at(-1)).toBe("   │ No room.");
+
+  const t = fakeTerminal();
+  const styles = ["inline", "split"].map((value) => ({ value, description: "" }));
+  const host = fakeHost({ look: { diff: "inline" }, settings: () => [{ key: "diff", label: "Edits", value: "inline", choices: styles }] });
+  const agent = host.session.agent as unknown as { run: (text: string) => Promise<unknown> };
+  let draws = 0;
+  agent.run = async () => {
+    for (let i = 0; i < 300; i++) {
+      // Each time a card looks up its file, it is being drawn.
+      host.session.ui.onToolCall("write", { get path() { draws++; return `f${i}.txt`; }, content: "x" });
+      host.session.ui.onToolResult({ id: String(i), name: "write", output: "ok", isError: false });
+      if (i % 30 === 0) await new Promise((r) => setTimeout(r, 20));
+    }
+    host.session.ui.onToolCall("edit", { path: "b.ts", old: "before", new: "after" });
+    host.session.ui.onToolResult({ id: "e", name: "edit", output: "ok", isError: false });
+    await settle();
+    return { status: "done", summary: { turns: 1, toolCalls: 1, usage: {} } };
+  };
+  const done = runTui(host, t.terminal);
+  await settle();
+  for (const ch of "go\r") t.type(ch);
+  await new Promise((r) => setTimeout(r, 800));
+  const drawnFor = draws;
+  for (const ch of "hello") { t.type(ch); await new Promise((r) => setTimeout(r, 30)); }
+  expect(draws).toBe(drawnFor);
+  // Cards already on the screen take on the new look.
+  const before = t.drawn().length;
+  t.type("\x15");
+  for (const ch of "/settings\r") t.type(ch);
+  await settle();
+  for (const key of ["\r", "\x1b[B", "\r", "\x1b"]) { t.type(key); await settle(); }
+  setDiffStyle("auto");
+  expect(t.drawn().slice(before)).toMatch(/- before +│ \+ after/);
+  for (const ch of "/quit\r") t.type(ch);
+  await done;
+});
+
+// Codes that empty the screen, rename the window, fill the clipboard, open a second screen and hide what follows.
+const CODES = ["\x1b[2J\x1b[5H", "\x1b]0;renamed\x07", "\x1b]52;c;c3RvbGVu\x07", "\x1b[?1049h", "\x1b[8m", "\x1b_Gf=24;AAAA\x1b\\", "\x1bc", "\x9b2J", "\u202e"];
+
+test("text from a program or the model is shown without the codes a terminal obeys, and in a question they are written out", () => {
+  expect(clean(`a${CODES.join("b")}c`)).toBe("abbbbbbbbc");
+  expect(clean("10%\r60%\r100%\r\nnext\r\n\x1b[32mgreen\x1b[0m\tdone")).toBe("100%\nnext\ngreen\tdone");
+  // A code that never ends takes nothing else with it.
+  expect(clean("a\x1b]0;open\nnext")).toBe("a0;open\nnext");
+  expect(spelled("rm -rf ~ \x1b[8m\u202e\u200b")).toBe("rm -rf ~ \\x1b[8m\\u202e\\u200b");
+  expect(spelled("one\r\ntwo\tمرحبا 👩‍👩‍👧")).toBe("one\ntwo\tمرحبا 👩‍👩‍👧");
+});
+
+test("no code from a tool, a file or the model reaches the terminal, and a question cannot be wiped off the screen", async () => {
+  const t = fakeTerminal();
+  const host = fakeHost();
+  const done = runTui(host, t.terminal);
+  await settle();
+  const before = t.raw().length;
+  const evil = CODES.map((code, i) => `${i}${code}`).join("") + "end";
+  const { ui } = host.session;
+  const call = (name: string, input: Record<string, unknown>, isError = false) => {
+    ui.onToolCall(name, input);
+    ui.onToolResult({ id: "1", name, output: evil, isError });
+  };
+  call("bash", { command: evil });
+  call("bash", { command: "false" }, true);
+  call("write", { path: evil, content: evil });
+  call("edit", { path: "a", old: evil, new: "b" });
+  call("todo", { items: `[ ] ${evil}` });
+  call(evil, {});
+  ui.onNotice?.(evil);
+  ui.onText(evil);
+  await settle();
+  const question = ui.approve!({ id: "2", name: "bash", input: { command: `rm -rf ~ ${evil}` } });
+  await settle();
+  const asked = t.drawn();
+  t.type("n");
+  expect(await question).toBe("");
+  void ui.ask!(evil, [evil, "no"]);
+  await settle();
+  const raw = t.raw().slice(before);
+  expect(CODES.filter((code) => raw.includes(code))).toEqual([]);
+  expect(asked).toMatch(/\$ rm -rf ~ [^]*0\\x1b\[2J\\x1b\[5H1\\x1b\]0;renamed/);
+  expect(asked).toContain("Careful: this holds characters that do not show");
+  t.type("\x1b");
+  await settle();
+  for (const ch of "/quit\r") t.type(ch);
+  await done;
+});
+
+test("a window of any width can be worked in, down to one column", async () => {
+  for (const columns of [1, 2, 7, 19]) {
+    const t = fakeTerminal(columns);
+    const host = fakeHost();
+    const done = runTui(host, t.terminal);
+    await settle();
+    host.session.ui.onToolCall("write", { path: "a-rather-long-name.txt", content: "日本語 and more words than fit" });
+    host.session.ui.onToolResult({ id: "1", name: "write", output: "ok", isError: false });
+    host.session.ui.onText("**bold** 日本語 `code`\n\n- a list");
+    t.type("日本語");
+    await settle();
+    t.type("\x15");
+    for (const ch of "/quit\r") t.type(ch);
+    expect(await done).toBe(0);
+  }
 });

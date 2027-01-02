@@ -13,18 +13,20 @@ import type { Message } from "@agent-harness/core/types.ts";
 import type { SettingRow, TuiHost } from "@agent-harness/tui/session/host.ts";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { show } from "../io/show.ts";
 import { UsageError } from "../io/usage.ts";
 import { ask, readLine } from "../io/input.ts";
+import { cutShort, leave, leaving, onLeaving } from "../io/leaving.ts";
 import { checkModelName, effortsFor, listModels } from "../providers/models.ts";
 import { EFFORT_HELP } from "@agent-harness/tui/session/slash.ts";
 import { compactLine, gateLine, unverifiedLine, withSession, type Session } from "../session/open.ts";
-import { listSessions, newSessionId, saveSession, titleOf, type SavedSession } from "../session/store.ts";
+import { Keeper, Saver } from "../session/keep.ts";
+import { listSessions, newSessionId, readSession, settleSession, type SessionHead } from "../session/store.ts";
 import { INIT_PROMPT } from "./init.ts";
 import { receiptMarkdown, receiptRows, receiptText } from "../proof/receipt.ts";
 import { addNote } from "@agent-harness/tools/memory.ts";
 import { memoryText } from "./memory.ts";
 import { writeReplay } from "./proof.ts";
-import { typedBefore } from "../serve/transcript.ts";
 
 const HELP = `Type a message and press Enter. Commands:
   /model <provider>/<model>   Switch model and keep the conversation
@@ -41,14 +43,17 @@ const HELP = `Type a message and press Enter. Commands:
 The full interface, with lists and more commands, opens when keyser runs in a terminal without --plain.
 `;
 
-async function pick(sessions: SavedSession[]): Promise<SavedSession | undefined> {
+/** How a saved conversation stands, for a list of them. */
+const standing = (s: SessionHead) => (s.working?.live ? " · being worked on in another window" : s.working ? " · cut off" : "");
+
+async function pick(sessions: SessionHead[]): Promise<SessionHead | undefined> {
   if (!sessions.length) return undefined;
   if (process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY) {
-    const id = await pickOne("Resume", "Continue which conversation?", sessions.slice(0, 100).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: when(s.updated) })));
+    const id = await pickOne("Resume", "Continue which conversation?", sessions.slice(0, 100).map((s) => ({ value: s.id, label: s.title || "(untitled)", description: when(s.updated) + standing(s) })));
     return sessions.find((s) => s.id === id);
   }
   const shown = sessions.slice(0, 20);
-  shown.forEach((s, i) => process.stderr.write(`${String(i + 1).padStart(3)}  ${when(s.updated)}  ${s.title}\n`));
+  shown.forEach((s, i) => process.stderr.write(`${String(i + 1).padStart(3)}  ${when(s.updated)}  ${s.title}${standing(s)}\n`));
   const answer = await ask(`Session to resume [1-${shown.length}]: `);
   return answer ? shown[Number(answer) - 1] : undefined;
 }
@@ -61,7 +66,7 @@ export function chat(args: string[], version = ""): Promise<number> {
 export function conversationMarkdown(title: string, model: string, messages: Message[]): string {
   const parts = [`# ${title}`, `Model: ${model}`];
   for (const m of messages) {
-    if (m.role === "user") parts.push(`## You\n\n${m.text}`);
+    if (m.role === "user") parts.push(`## You\n\n${m.typed && m.text.endsWith(m.typed) ? m.typed : m.text.slice(m.rules?.length ?? 0).trim()}`);
     else if (m.role === "assistant") {
       const used = m.toolCalls.map((c) => `- used \`${c.name}\`${typeof c.input.path === "string" ? ` on ${c.input.path}` : typeof c.input.command === "string" ? `: \`${c.input.command.split("\n")[0]}\`` : ""}`);
       if (m.text.trim() || used.length) parts.push(`## keyser\n\n${[m.text.trim(), used.join("\n")].filter(Boolean).join("\n\n")}`);
@@ -115,7 +120,15 @@ export function changes(cwd: string): string {
   return [state.stdout.trimEnd(), git("diff", "--no-ext-diff", "--no-textconv", "--stat").stdout.trimEnd()].filter(Boolean).join("\n\n");
 }
 
-const full = (session: Session, version: string): Promise<number> => runTui(hostFor(session, version));
+function full(session: Session, version: string): Promise<number> {
+  const host = hostFor(session, version);
+  // The last conversation here may have stopped in the middle of work. One that another window is working on has not.
+  const last = session.resumed ? undefined : host.sessions()[0];
+  if (last?.working && !last.working.live) host.cutOff = last;
+  // The terminal can be gone without a signal to say so, as when a connection drops.
+  for (const end of ["end", "close", "error"]) process.stdin.once(end, () => void leave(129));
+  return runTui({ ...host, onLeaving });
+}
 
 /** What an interface needs to know about the conversation it shows, beyond what the terminal does. */
 export interface ConversationHost extends TuiHost {
@@ -128,19 +141,14 @@ export interface ConversationHost extends TuiHost {
   heard: (text: string) => void;
 }
 
-/** What the person has typed so far in a saved conversation, also where it was saved without a record of that. */
-const recorded = (saved?: Pick<SavedSession, "said" | "messages" | "title">): string[] => (saved ? [...(saved.said ?? typedBefore(saved.messages, saved.title))] : []);
-
 /** Everything an interface can do with a session. The terminal and the desktop app are both built on this. */
 export function hostFor(session: Session, version: string): ConversationHost {
-  let id = session.id;
-  let title = session.resumed?.title ?? "";
-  let said = recorded(session.resumed);
+  const kept = new Keeper(session);
   return {
-    id: () => id,
-    title: () => title,
-    said: () => said,
-    heard: (text) => void said.push(text),
+    id: () => kept.id,
+    title: () => kept.title,
+    said: () => kept.said,
+    heard: (text) => void kept.said.push(text),
     session,
     version,
     animations: loadSettings(session.cwd).values.animations !== "off",
@@ -151,34 +159,29 @@ export function hostFor(session: Session, version: string): ConversationHost {
     gateLine,
     unverifiedLine,
     compactLine,
-    save: (text) => {
-      title ||= titleOf(text === INIT_PROMPT ? "Write AGENTS.md" : text);
-      if (!said.includes(text)) said.push(text);
-      saveSession({ id, cwd: session.cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages, said });
-    },
+    ...(session.resumed?.working && !session.resumed.working.live ? { resumedCutOff: true } : {}),
+    save: (text, working) => kept.save(text, working),
     newSession: async () => {
       const next = newSessionId();
       await session.start({ checkpointsFor: next });
-      id = next;
-      title = "";
-      said = [];
+      kept.turnTo(next);
     },
-    sessions: () => listSessions(session.cwd).filter((s) => s.id !== id),
+    sessions: () => listSessions(session.cwd).filter((s) => s.id !== kept.id),
+    settle: (id) => settleSession(session.cwd, id || kept.id),
     resume: async (wanted) => {
-      const saved = listSessions(session.cwd).find((s) => s.id === wanted);
-      if (!saved) throw new Error("That conversation is no longer saved.");
+      const saved = readSession(session.cwd, wanted);
+      if (!saved) throw new Error("That conversation is no longer saved, or its file is damaged.");
+      if (saved.private && !session.private) throw new Error(`That conversation was held in private mode, and this session is not. Open it with: keyser --session ${saved.id}`);
       await session.start({ model: saved.model, messages: saved.messages, checkpointsFor: saved.id });
-      id = saved.id;
-      title = saved.title;
-      said = recorded(saved);
+      kept.turnTo(saved.id, saved);
       return saved.title;
     },
     models: () => usableModels(session.model.split("/")[0]!),
     // The conversation moves to the new model, and file changes made so far can still be undone.
-    setModel: (model) => session.start({ model, messages: session.agent.messages, checkpointsFor: id }),
+    setModel: (model) => session.start({ model, messages: session.agent.messages, checkpointsFor: kept.id }),
     // The conversation carries on with the new level, and later sessions start with it.
     setEffort: async (level) => {
-      await session.start({ effort: level, messages: session.agent.messages, checkpointsFor: id });
+      await session.start({ effort: level, messages: session.agent.messages, checkpointsFor: kept.id });
       saveUserSetting("effort", level ?? undefined);
     },
     settings: () => settingRows(session),
@@ -196,13 +199,13 @@ export function hostFor(session: Session, version: string): ConversationHost {
         `safety     ${session.ownRules ?? session.sandboxNote}`,
         ...(session.private ? session.private.lines().map((line) => `private    ${line}`) : []),
         `check      ${session.check ?? (session.gateOn ? "on: changed files need something run after them" : "off")}`,
-        `session    ${id}`,
+        `session    ${kept.id}`,
         `trace      ${session.traceDir}`,
       ];
     },
     exportTo: (path) => {
-      const file = resolve(session.cwd, path || `keyser-conversation-${id.slice(0, 8)}.md`);
-      writeFileSync(file, conversationMarkdown(title || "Conversation", session.model, session.agent.messages));
+      const file = resolve(session.cwd, path || `keyser-conversation-${kept.id.slice(0, 8)}.md`);
+      writeFileSync(file, conversationMarkdown(kept.title || "Conversation", session.model, session.agent.messages));
       return file;
     },
     diff: async () => changes(session.cwd),
@@ -211,13 +214,7 @@ export function hostFor(session: Session, version: string): ConversationHost {
     rewindPoints: session.rewindPoints,
     rewind: async (point) => {
       const back = session.rewind(point);
-      if (back.conversation) {
-        // The line that was left stays saved under its own id; what follows is a new conversation that shares its start.
-        const next = newSessionId();
-        session.moveHistory(id, next);
-        id = next;
-        title = "";
-      }
+      if (back.conversation) kept.turnBack();
       return back;
     },
     historyNote: session.snapshotNote,
@@ -232,7 +229,7 @@ export function hostFor(session: Session, version: string): ConversationHost {
       const receipt = session.receipt();
       return receipt && { proved: receipt.result !== "unverified", testFirst: receipt.result === "fail-first", rows: receiptRows(receipt, session.words === "plain"), markdown: receiptMarkdown(receipt) };
     },
-    replay: (path) => writeReplay(session.traceDir, resolve(session.cwd, path || `replay-${id.slice(0, 15)}.html`)),
+    replay: (path) => writeReplay(session.traceDir, resolve(session.cwd, path || `replay-${kept.id.slice(0, 15)}.html`)),
     saveMode: (mode) => saveUserSetting("approvals", mode),
     allowed: loadAllowed,
     setAllowed: saveAllowed,
@@ -317,30 +314,44 @@ export async function effort(args: string[]): Promise<number> {
 }
 
 async function plain(session: Session): Promise<number> {
-  const { id, cwd, task, resumed, quiet, err, endLine, withInstructions } = session;
-  let title = resumed?.title ?? "";
-  // Kept with the conversation, so an interface that shows it later can tell the person's words from keyser's notes.
-  const said = recorded(resumed);
+  const { cwd, resumed, quiet, err, endLine } = session;
+  const saver = new Saver(session);
+  const { kept } = saver;
+  let running: Promise<unknown> | undefined;
   err(`keyser · ${session.model}${session.effort ? ` · effort ${session.effort}` : ""} · ${session.sandboxNote}\n${cwd}\n`);
   if (resumed) err(`Continuing "${resumed.title}" (${resumed.messages.filter((m) => m.role === "user").length} messages so far).\n`);
   else err("Type /help for commands.\n");
+  const last = resumed ?? listSessions(cwd)[0];
+  if (last?.working && !last.working.live) err(resumed ? 'Its work was cut off in the middle. To carry on with it, type: continue\n' : `The last conversation here, "${last.title}", was cut off in the middle of its work. To carry on with it: keyser -c\n`);
 
   let first = !resumed;
-  const send = async (text: string): Promise<boolean> => {
-    title ||= titleOf(text);
-    if (!said.includes(text)) said.push(text);
-    // The agent is read from the session each time: /model and /effort replace it.
-    const result = await session.agent.run(first ? withInstructions(text) : text);
-    first = false;
-    endLine();
-    saveSession({ id, cwd, model: session.model, updated: new Date().toISOString(), title, messages: session.agent.messages, said });
-    if (quiet && result.text) process.stdout.write(result.text.trimEnd() + "\n");
-    if (result.error) process.stderr.write(`keyser: ${result.status}: ${result.error}\n`);
-    if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
-    const receipt = session.receipt();
-    if (receipt) err(`\n${receiptText(receipt, session.words === "plain")}\n`);
-    return result.status !== "aborted";
+  const send = (text: string) => {
+    const work = async () => {
+      saver.task = text;
+      // The agent is read from the session each time: /model and /effort replace it.
+      const run = session.agent.run(text, undefined, first ? session.front() : undefined);
+      saver.save(true);
+      const result = await run;
+      first = false;
+      endLine();
+      saver.save(cutShort());
+      if (quiet && result.text) show(process.stdout, result.text.trimEnd() + "\n");
+      if (result.error) show(process.stderr, `keyser: ${result.status}: ${result.error}\n`);
+      if (result.unverified) process.stderr.write(`keyser: ${unverifiedLine(result.unverified)}\n`);
+      const receipt = session.receipt();
+      if (receipt) err(`\n${receiptText(receipt, session.words === "plain")}\n`);
+      return result.status !== "aborted";
+    };
+    const done = work();
+    running = done.catch(() => {});
+    return done;
   };
+  const ended = () => (saver.unsaved ? `This conversation could not be saved: ${saver.unsaved}.` : kept.title ? "This conversation is saved. To carry on with it: keyser -c" : undefined);
+  onLeaving(async () => {
+    await running;
+    if (saver.unsaved) saver.save(cutShort());
+    return ended();
+  });
   const say = (text: string) => process.stderr.write(text + "\n");
   /** The few commands that need no list. Each says what it did, or why it could not. */
   const command = async (line: string) => {
@@ -350,13 +361,13 @@ async function plain(session: Session): Promise<number> {
       else if (name === "/status") say(`model   ${session.model}\neffort  ${session.effort ?? "this model has no effort setting"}\nsafety  ${session.ownRules ?? session.sandboxNote}\nfolder  ${cwd}`);
       else if (name === "/model") {
         if (!arg.includes("/")) return say(`Now on ${session.model}. To switch: /model <provider>/<model>. \`keyser models\` lists them.`);
-        await session.start({ model: arg, messages: session.agent.messages, checkpointsFor: id });
+        await session.start({ model: arg, messages: session.agent.messages, checkpointsFor: kept.id });
         say(`Now using ${arg}.${session.effortNote ? ` ${session.effortNote}` : ""}`);
       } else if (name === "/effort") {
         const { levels } = session.efforts;
         if (!levels.length) return say(`${session.model} has no effort setting.`);
         if (!levels.includes(arg)) return say(`Effort is ${session.effort ?? "the model's default"}. ${session.model} takes: ${levels.join(", ")}. To change: /effort <level>`);
-        await session.start({ effort: arg, messages: session.agent.messages, checkpointsFor: id });
+        await session.start({ effort: arg, messages: session.agent.messages, checkpointsFor: kept.id });
         say(`Effort is now ${arg}, for this session.`);
       } else if (name === "/undo" || name === "/redo") {
         const back = name === "/undo" ? session.undo() : session.redo();
@@ -383,14 +394,16 @@ async function plain(session: Session): Promise<number> {
         session.setWords(arg);
         say(arg === "plain" ? "Plain words from here on, for this session." : "Technical words from here on, for this session.");
       } else if (name === "/replay") {
-        say(`Saved the replay to ${writeReplay(session.traceDir, resolve(cwd, arg || `replay-${id.slice(0, 15)}.html`))}`);
+        say(`Saved the replay to ${writeReplay(session.traceDir, resolve(cwd, arg || `replay-${kept.id.slice(0, 15)}.html`))}`);
       } else say(`Unknown command ${name}. Type /help.`);
     } catch (e) {
       say(`keyser: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
-  if (task?.trim() && !(await send(task))) return 130;
+  // A signal stops the work and is already taking the program to its end, which says the last word.
+  const over = () => new Promise<never>(() => {});
+  if (session.task?.trim() && !(await send(session.task))) return leaving() ? over() : 130;
   for (;;) {
     process.stderr.write("\n› ");
     const raw = await readLine();
@@ -400,6 +413,9 @@ async function plain(session: Session): Promise<number> {
     if (line.startsWith("/")) await command(line);
     else if (line && !(await send(line))) break;
   }
-  if (title) err("\nSaved. Continue with: keyser -c\n");
+  if (leaving()) return over();
+  if (saver.unsaved) saver.save(false);
+  if (saver.unsaved) say(`\nkeyser: ${ended()}`);
+  else if (kept.title) err("\nSaved. Continue with: keyser -c\n");
   return 0;
 }

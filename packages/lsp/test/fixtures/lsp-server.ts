@@ -1,7 +1,8 @@
 // A tiny language server for the tests. A line containing BUG is an error, one containing WARN a warning, and
 // `def name` declares a symbol. With --pull it answers "what is wrong" on request; otherwise it reports in two
-// rounds as real servers do, an empty one first.
-const pull = process.argv.includes("--pull");
+// rounds as real servers do, an empty one first. With --slow there is one round, after a while, and with --mute none.
+// A text with CRASH in it ends the server.
+const [pull, slow, mute] = ["--pull", "--slow", "--mute"].map((word) => process.argv.includes(word));
 const docs = new Map<string, string>();
 const send = (message: object) => {
   const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...message }));
@@ -29,9 +30,10 @@ const find = (pattern: (word: string) => RegExp, word: string) =>
     return m ? [{ uri, range: { start: { line: i, character: at }, end: { line: i, character: at + word.length } } }] : [];
   }));
 const report = (uri: string) => {
-  if (pull) return;
-  send({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics: [] } });
-  setTimeout(() => send({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics: problems(docs.get(uri) ?? "") } }), 120);
+  if (docs.get(uri)?.includes("CRASH")) process.exit(4);
+  if (pull || mute) return;
+  if (!slow) send({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics: [] } });
+  setTimeout(() => send({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics: problems(docs.get(uri) ?? "") } }), slow ? 400 : 120);
 };
 
 let buffer = Buffer.alloc(0);
@@ -51,6 +53,7 @@ process.stdin.on("data", (chunk: Buffer) => {
     else if (method === "initialized") send({ id: "cfg1", method: "workspace/configuration", params: { items: [{ section: "fake" }] } });
     else if (method === "textDocument/didOpen") { docs.set(params.textDocument.uri, params.textDocument.text); report(params.textDocument.uri); }
     else if (method === "textDocument/didChange") { docs.set(params.textDocument.uri, params.contentChanges[0].text); report(params.textDocument.uri); }
+    else if (method === "textDocument/didClose") docs.delete(params.textDocument.uri);
     else if (method === "textDocument/diagnostic") reply({ kind: "full", items: problems(docs.get(params.textDocument.uri) ?? "") });
     else if (method === "textDocument/definition") reply(find((w) => new RegExp(`\\bdef ${w}\\b`), wordAt(params.textDocument.uri, params.position)));
     else if (method === "textDocument/references") reply(find((w) => new RegExp(`\\b${w}\\b`), wordAt(params.textDocument.uri, params.position)));

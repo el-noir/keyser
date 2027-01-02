@@ -1,6 +1,6 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; }
 html, body, #root { height: 100%; overflow: hidden; }
-body { background: var(--seam); color: var(--text); font: 13.5px/1.45 var(--ui); letter-spacing: -0.006em; user-select: none; -webkit-font-smoothing: antialiased; cursor: default; }
+body { background: var(--canvas); color: var(--text); font: 13.5px/1.45 var(--ui); letter-spacing: -0.006em; user-select: none; -webkit-font-smoothing: antialiased; cursor: default; }
 button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { background: none; border: 0; padding: 0; text-align: left; cursor: default; }
 svg, img { display: block; flex: none; }
@@ -8,7 +8,7 @@ b, strong { font-weight: 600; }
 a { color: var(--link); }
 kbd { font: 11.5px var(--ui); opacity: 0.62; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-::selection { background: #5b86b566; }
+::selection { background: color-mix(in srgb, var(--accent) 34%, transparent); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: transparent; border-radius: 5px; border: 3px solid transparent; background-clip: padding-box; }
 /* Scrollbars stay out of sight until the pointer is over what they scroll. */
@@ -24,4 +24,14 @@ kbd { font: 11.5px var(--ui); opacity: 0.62; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px) scale(0.985); } }
 @keyframes drop { from { opacity: 0; transform: translateY(-4px) scale(0.985); } }
 @keyframes appear { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@keyframes badge-in { from { opacity: 0; transform: translateY(10px) scale(0.7) rotate(-8deg); } }
+@keyframes pop { from { opacity: 0; transform: scale(0.5); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* Movement can be switched off in the settings, and is off when the computer asks for less of it. Calm keeps what
+   explains a change and stops what only loops. */
+/* With the window out of sight all movement is held where it is, so nothing is drawn that nobody can see. */
+:root[data-unseen] *, :root[data-unseen] *::before, :root[data-unseen] *::after { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition: none !important; }
+:root[data-motion="calm"] .ambient, :root[data-motion="calm"] .ambient *, :root[data-motion="calm"] .ambient::before, :root[data-motion="calm"] .ambient::after, :root[data-motion="calm"] .ambient *::before, :root[data-motion="calm"] .ambient *::after { animation: none !important; }
+:root[data-motion="calm"] .composer.busy::before { animation: none !important; opacity: 0; }

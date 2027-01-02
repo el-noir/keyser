@@ -22,7 +22,7 @@ export class Panel implements Component {
     const c = this.colour;
     const title = this.title ? ` ${this.title} ` : "";
     const top = c("╭─") + title + c("─".repeat(Math.max(0, outer - 3 - visibleWidth(title))) + "╮");
-    const body = this.rows(inner).flatMap((row) => (visibleWidth(row) > inner ? wrapTextWithAnsi(row, inner) : [row]));
+    const body = this.rows(inner).flatMap((row) => (row.includes("\n") || visibleWidth(row) > inner ? wrapTextWithAnsi(row, inner) : [row]));
     return [` ${top}`, ...body.map((row) => ` ${c("│")} ${pad(row, inner)} ${c("│")}`), ` ${c("╰" + "─".repeat(outer - 2) + "╯")}`];
   }
 }

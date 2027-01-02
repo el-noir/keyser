@@ -8,7 +8,9 @@ import { agentPage } from "@/features/browser/agent.ts";
 import { send, useChats } from "./chats.ts";
 import { useFiles } from "./files.ts";
 import { usePanes } from "./panes.ts";
-import { restore, watchLayout } from "./layout.ts";
+import { restore, saveLayout, watchLayout } from "./layout.ts";
+import { easeInto, spread } from "./look.ts";
+import { watchMini } from "./mini.ts";
 
 export type Dock = "files" | "history" | null;
 
@@ -85,6 +87,7 @@ export async function refreshAccount() {
     const state = await account("state");
     const { setup, onboarding } = useApp.getState();
     set({ account: state, accountTrouble: "", onboarding: onboarding || (!state.model && !setup) });
+    if (state.trouble) say(state.trouble);
   } catch (e) {
     set({ accountTrouble: errorText(e) });
     // With a project open there is a window to say it in. Without one, the trouble is the whole screen.
@@ -172,17 +175,32 @@ export function finishOnboarding(task = "") {
   if (task && chats[active]) void send(chats[active], task);
 }
 
+/** The theme the window should have. A change that is still spreading shows whatever this is when it lands. */
+let wanted: boolean | undefined;
+
 function show(dark: boolean) {
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  set({ dark });
+  const root = document.documentElement;
+  const first = wanted === undefined;
+  const same = wanted === dark;
+  wanted = dark;
+  const change = () => {
+    root.dataset.theme = wanted ? "dark" : "light";
+    set({ dark: !!wanted });
+  };
+  // The first time there is nothing to change from.
+  if (first || same) change();
+  else spread(change);
 }
 
-function enter(project: ProjectInfo) {
+async function enter(project: ProjectInfo) {
+  // The project that is left: the person was asked about what is not saved there.
+  saveLayout(true);
+  const { saved, running } = await window.keyser.call("layout").catch(() => ({ saved: null, running: [] }));
   set({ project, setup: false, settings: false, dock: "files", cutOff: [] });
   useChats.getState().reset();
   usePanes.getState().reset();
   useFiles.getState().reset();
-  restore(project.root);
+  restore(project.root, saved, running);
   void offerCutOff(project.root, useApp.getState().boot?.cutOff ?? []);
   void refreshAccount().then(() => checkUpdate());
 }
@@ -197,14 +215,14 @@ function leaving(go: () => void) {
 
 const pick = async () => {
   const project = await attempt(window.keyser.call("pickFolder"));
-  if (project) enter(project);
+  if (project) await enter(project);
 };
 
 export const pickFolder = () => leaving(() => void pick());
 
 export const openFolder = (root: string) => leaving(async () => {
   const project = await attempt(window.keyser.call("openFolder", { root }));
-  if (project) enter(project);
+  if (project) await enter(project);
 });
 
 export async function forgetFolder(root: string) {
@@ -224,7 +242,10 @@ export async function start() {
   show(boot.dark);
   set({ boot, theme: boot.theme, recent: boot.recent, onClose: boot.onClose });
   document.documentElement.dataset.platform = boot.platform;
+  easeInto(boot.accelerated);
   window.keyser.on("dark", ({ dark }) => show(dark));
+  window.keyser.on("sight", ({ seen }) => void document.documentElement.toggleAttribute("data-unseen", !seen));
+  watchMini();
   window.keyser.on("chat", ({ chat, event }) => useChats.getState().receive(chat, event));
   window.keyser.on("show", ({ chat }) => {
     const found = Object.values(useChats.getState().chats).find((c) => c.engine === chat);
@@ -245,6 +266,6 @@ export async function start() {
   window.addEventListener("focus", () => useFiles.getState().refresh());
   watchLayout();
   setInterval(() => void checkUpdate(), 6 * 60 * 60 * 1000);
-  if (boot.project) enter(boot.project);
+  if (boot.project) await enter(boot.project);
   else void refreshAccount().then(() => checkUpdate());
 }
