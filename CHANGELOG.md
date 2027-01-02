@@ -10,6 +10,7 @@
   After a crash the newest try is shown, and not the one before it.
 - What you type while the agent works is on the disk at once, with the answer as far as it was on the screen then. Typed
   in the moment in which the work ends with an error, it is no longer lost when Keyser is closed or killed after that.
+- When the engine behind a chat is lost twice in a row, its last step no longer looks as if it were still running.
 - Stop at a permission question ends the work also when the agent had more questions ready.
 - The newest Claude models (Opus and Sonnet from 5.5, Fable) say between their steps what they found and what comes next.
   Keyser did not ask for these notes, so long work was silent. Now it shows them.
