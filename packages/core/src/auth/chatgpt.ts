@@ -2,9 +2,10 @@
 // https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 // A loopback redirect with PKCE, a client id issued on first sign-in, and rotating refresh tokens.
 import { createHash, createPublicKey, randomBytes, randomUUID, verify, type JsonWebKeyInput } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { homeDir } from "../providers/registry.ts";
+import { oneAtATime, SIGN_IN_MS, writePrivate } from "./once.ts";
 
 const SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const PLAN_SCOPE = "chatgpt.tokens.use.direct";
@@ -37,18 +38,12 @@ export function loadSession(env: Env = process.env): Session {
   return { hostId: `urn:uuid:${randomUUID()}` };
 }
 
-function saveSession(session: Session, env: Env): void {
-  const path = sessionFile(env);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(session, null, 2) + "\n", { mode: 0o600 });
-  renameSync(tmp, path);
-}
+const saveSession = (session: Session, env: Env) => writePrivate(sessionFile(env), session);
 
 const b64url = (buf: Buffer | Uint8Array) => Buffer.from(buf).toString("base64url");
 
 async function postForm(url: string, fields: Record<string, string>): Promise<{ status: number; body: Record<string, unknown>; requestId: string }> {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams(fields).toString() });
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams(fields).toString(), signal: AbortSignal.timeout(SIGN_IN_MS) });
   const requestId = res.headers.get("x-request-id") ?? res.headers.get("cf-ray") ?? "";
   const text = await res.text();
   let body: Record<string, unknown> = {};
@@ -86,7 +81,7 @@ const errorDetail = (body: Record<string, unknown>) => {
 };
 
 async function discovery(env: Env): Promise<{ issuer: string; jwks_uri: string; revocation_endpoint?: string }> {
-  const res = await fetch(`${issuer(env)}/.well-known/openid-configuration`);
+  const res = await fetch(`${issuer(env)}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(SIGN_IN_MS) });
   if (!res.ok) throw new Error(`Could not read OpenAI's sign-in configuration (HTTP ${res.status}).`);
   return (await res.json()) as { issuer: string; jwks_uri: string; revocation_endpoint?: string };
 }
@@ -101,7 +96,7 @@ export async function verifyIdToken(idToken: string, clientId: string, nonce: st
   const claims = JSON.parse(Buffer.from(p, "base64url").toString()) as { iss?: string; aud?: string | string[]; exp?: number; nonce?: string; sub?: string; email?: string };
   if (!ALGS.includes(header.alg)) throw new Error(`The ID token uses an unsupported algorithm (${header.alg}).`);
   const config = await discovery(env);
-  const jwks = (await (await fetch(config.jwks_uri)).json()) as { keys: (JsonWebKeyInput["key"] & { kid?: string })[] };
+  const jwks = (await (await fetch(config.jwks_uri, { signal: AbortSignal.timeout(SIGN_IN_MS) })).json()) as { keys: (JsonWebKeyInput["key"] & { kid?: string })[] };
   const jwk = jwks.keys.find((k) => k.kid === header.kid) ?? (header.kid ? undefined : jwks.keys[0]);
   if (!jwk) throw new Error("The ID token was signed with a key OpenAI does not publish.");
   const key = createPublicKey({ key: jwk, format: "jwk" });
@@ -249,27 +244,6 @@ function tokensFrom(body: Record<string, unknown>, identity: { sub: string; emai
 
 export const planUsageGranted = (session: Session) => (session.tokens?.scope ?? "").split(/\s+/).includes(PLAN_SCOPE);
 
-/** One refresh at a time across processes, so two runs never race a rotating token. */
-async function withLock<T>(env: Env, fn: () => Promise<T>): Promise<T> {
-  const lock = sessionFile(env) + ".lock";
-  for (let waited = 0; ; waited += 100) {
-    try {
-      closeSync(openSync(lock, "wx"));
-      break;
-    } catch {
-      // A lock older than 30 seconds belongs to a process that died.
-      if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 30_000) rmSync(lock, { force: true });
-      else if (waited > 20_000) throw new Error("Another process is holding the ChatGPT sign-in lock.");
-      else await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  try {
-    return await fn();
-  } finally {
-    rmSync(lock, { force: true });
-  }
-}
-
 /** A valid access token for the signed-in account, refreshed when it is close to expiry. */
 export async function accessToken(env: Env = process.env): Promise<string> {
   let session = loadSession(env);
@@ -277,7 +251,7 @@ export async function accessToken(env: Env = process.env): Promise<string> {
   if (!session.tokens || !session.clientId) throw new Error(`Not signed in to ChatGPT. ${signIn}`);
   if (!planUsageGranted(session)) throw new Error(`This ChatGPT sign-in did not approve plan usage. ${signIn} and allow it, or use an API key.`);
   if (session.tokens.expiresAt - Date.now() > REFRESH_MARGIN_MS) return session.tokens.access;
-  return withLock(env, async () => {
+  return oneAtATime(sessionFile(env), async () => {
     // Another process may have refreshed while this one waited for the lock.
     session = loadSession(env);
     const tokens = session.tokens;

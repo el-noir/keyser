@@ -2,6 +2,12 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { Bridge } from "@shared/api.ts";
 
+/** What the page does on each event. The main process is listened to once, however many parts of the page want to know. */
+const uses = new Map<string, Set<(value: unknown) => void>>();
+ipcRenderer.on("event", (_, name: string, value: unknown) => {
+  for (const use of [...(uses.get(name) ?? [])]) use(value);
+});
+
 const bridge = {
   call: async (method: string, params?: unknown) => {
     const answer = (await ipcRenderer.invoke("call", method, params)) as { result: unknown } | { error: string };
@@ -9,11 +15,9 @@ const bridge = {
     return answer.result;
   },
   on: (event: string, use: (value: unknown) => void) => {
-    const listen = (_: unknown, name: string, value: unknown) => {
-      if (name === event) use(value);
-    };
-    ipcRenderer.on("event", listen);
-    return () => void ipcRenderer.off("event", listen);
+    const all = uses.get(event) ?? new Set();
+    uses.set(event, all.add(use));
+    return () => void all.delete(use);
   },
 };
 

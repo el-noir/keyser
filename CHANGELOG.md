@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- The newest Claude models (Opus and Sonnet from 5.5, Fable) say between their steps what they found and what comes next.
+  Keyser did not ask for these notes, so long work was silent. Now it shows them.
+- The replay page shows where an answer was lost and asked for again.
+- On a busy computer the desktop app could lose the last steps of a chat when its engine was killed, because one slow
+  save put off the next ones. Only long conversations are saved less often now.
+- A provider with an address of its own that refuses your key is named in the message, and not taken for Anthropic.
+- A model on your own computer that writes its tool calls into the answer as text, as Qwen 2.5 Coder often does through
+  Ollama, now gets them carried out. Before, the call was shown and nothing happened.
+- A saved conversation goes on after an update of Keyser, a change of its settings or another sign-in. Anthropic's newest
+  models and OpenAI refuse the model's earlier thoughts then, and the conversation is carried on without them.
+- A connected tool server (MCP) that ended is started again when it is next needed, one that was started anew is greeted
+  anew, and tools it adds later are found. Before, it was lost for the rest of the session.
+- Tool servers and language servers no longer stay behind when Keyser ends. Pressing stop while one starts ends the wait,
+  and the tool is then not run.
+- A language server that says nothing holds up one edit for a few seconds, no longer each of them for a minute. It also
+  hears what commands changed in files it has open, and an error that a command mended is no longer shown.
+- A sign-in server that does not answer no longer holds up the work for good, and two programs that renew the same
+  sign-in at once no longer get in each other's way.
+- In the desktop app a terminal starts at the size it keeps, so the first lines of its output are not drawn over.
 - With a model on your own computer, Keyser asks Ollama, LM Studio, llama.cpp or vLLM how much the model can read at
   once. Ollama often starts with very little, and older versions cut a longer conversation off without a word. Now a
   summary is written in time, and where there is too little room to work at all, Keyser says how to get more.

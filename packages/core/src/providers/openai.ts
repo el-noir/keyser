@@ -5,6 +5,7 @@ import { cutShort, refusalIn, trouble } from "./errors.ts";
 import { isLocal, streamSse } from "./http.ts";
 import { argsToSend, parseArgs, tokens } from "./parts.ts";
 import { NoRoom, type Room, roomOn } from "./room.ts";
+import { Written } from "./written.ts";
 
 type WireMessage = Record<string, unknown>;
 
@@ -181,6 +182,14 @@ export class OpenAiProvider implements Provider {
     let model = this.model;
     let usage: Usage = zeroUsage();
     const calls: { index?: number; id: string; name: string; args: string }[] = [];
+    const written = isLocal(new URL(this.opts.baseUrl).hostname) && req.tools.length ? new Written(req.tools.map((t) => t.name), (call) => req.messages.some((m) => (m.role === "user" ? m.text.includes(call) : m.role === "tool" && m.results.some((r) => r.output.includes(call))))) : undefined;
+    let found: ReturnType<Written["calls"]>;
+    let shown = 0;
+    const show = (upTo: number) => {
+      if (upTo > shown) opts.onText?.(text.slice(shown, upTo));
+      else if (upTo < text.length) opts.onActivity?.({ kind: "tool", name: "" });
+      shown = Math.max(shown, upTo);
+    };
     const body = buildOpenAiBody(this.model, this.profile, req, from, way);
     const sizes = await this.fit(body, opts.signal);
     const done = await streamSse(
@@ -208,7 +217,7 @@ export class OpenAiProvider implements Provider {
         const said = textIn(choice.delta?.content);
         if (said) {
           text += said;
-          opts.onText?.(said);
+          show(written?.sayable(text, shown) ?? text.length);
         } else if (choice.delta?.reasoning_content || choice.delta?.reasoning) opts.onActivity?.({ kind: "thinking" });
         for (const tc of choice.delta?.tool_calls ?? []) {
           // A piece belongs to the call with its index. Some servers leave the index out, or give every call the same
@@ -227,10 +236,15 @@ export class OpenAiProvider implements Provider {
         }
         return said || calls.length ? "writing" : undefined;
       },
-    );
+    ).finally(() => {
+      if (!calls.length && (STOP[finish ?? "stop"] ?? "end") === "end") found = written?.calls(text);
+      show(found?.text.length ?? text.length);
+    });
     // A few servers end with their last word and no reason.
     if (!finish && !(done && (text || calls.length))) throw cutShort();
     let stop = STOP[finish ?? "stop"] ?? "end";
+    text = found?.text ?? text;
+    calls.push(...(found?.calls ?? []).map((call) => ({ id: "", ...call })));
     // Some servers report "stop" even when the turn carries tool calls.
     if (stop === "end" && calls.length) stop = "tool_use";
     const ids = new Set<string>();

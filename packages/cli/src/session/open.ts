@@ -306,7 +306,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
   for (const note of mcpConfig.notes) process.stderr.write(`keyser: ${note}\n`);
   // An MCP server is another program, or another machine, that keyser cannot keep off the network.
   if (privateOn && Object.keys(mcpConfig.servers).length) process.stderr.write("keyser: private mode: the MCP servers are not started in this session.\n");
-  const mcp = !privateOn && Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers) : undefined;
+  const mcp = !privateOn && Object.keys(mcpConfig.servers).length ? new McpHub(mcpConfig.servers, { watch: guard }) : undefined;
   if (mcp) process.on("exit", () => mcp.close());
   const skills = loadSkills(skillDirs(cwd));
   // A security engagement set for this folder holds the whole session to its targets: commands and the browser
@@ -482,7 +482,7 @@ export async function withSession(args: string[], use: (session: Session) => Pro
       const lspUsable = privateOn ? confined : confined || settings.values.lsp === "on" || canAsk || lspTrusted(cwd);
       if (settings.values.lsp !== "off" && lspUsable && target.profile.tools.includes("lsp")) {
         const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
-        lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")) } : { allow: allowLsp });
+        lsp ??= new LspHub(cwd, confined ? { wrap: (argv) => wrapCommand(sandbox, argv.map(quote).join(" ")), watch: guard } : { allow: allowLsp, watch: guard });
       }
       const system = buildSystemPrompt(target.profile, cwd, describeSandbox(sandbox), undefined, opts.served ? "in the Keyser desktop app" : "") + (opts.served ? `\n\n${APP_NOTE}` : "") + (engagement ? `\n\n${scopePrompt(engagement, confined, Boolean(callbacks))}` : "") + (words === "plain" ? `\n\n${PLAIN_WORDS_NOTE}` : "");
       const shared = {

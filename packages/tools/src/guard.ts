@@ -7,13 +7,21 @@ import { readdirSync, readFileSync } from "node:fs";
 
 const SCRIPT = `trap '' HUP INT TERM
 all=' '
+soft=' '
 while read -r what group; do
   case $what in
     +) all="$all$group " ;;
-    -) case $all in *" $group "*) all="\${all%% $group *} \${all#* $group }" ;; esac ;;
+    '~') soft="$soft$group " ;;
+    -)
+      case $all in *" $group "*) all="\${all%% $group *} \${all#* $group }" ;; esac
+      case $soft in *" $group "*) soft="\${soft%% $group *} \${soft#* $group }" ;; esac ;;
   esac
 done
-for group in $all; do kill -9 "-$group" 2>/dev/null; done`;
+for group in $all; do kill -9 "-$group" 2>/dev/null; done
+[ "$soft" = ' ' ] && exit
+for group in $soft; do kill -TERM "-$group" 2>/dev/null; done
+sleep 2
+for group in $soft; do kill -9 "-$group" 2>/dev/null; done`;
 
 /** The programs this one has started that are still running. */
 function children(then: (pids: number[]) => void): void {
@@ -44,8 +52,8 @@ export class Guard {
 
   constructor(private firstLookMs = 300) {}
 
-  /** From here on the process group that `pid` leads does not outlive this program. */
-  add(pid: number): void {
+  /** From here on the process group that `pid` leads does not outlive this program. `gently` gives it a moment to end by itself first. */
+  add(pid: number, gently = false): void {
     if (process.platform === "win32" || this.watched.has(pid)) return;
     this.watched.add(pid);
     if (!this.shell) {
@@ -56,7 +64,7 @@ export class Guard {
       this.shell.stdin?.on("error", () => {});
       this.shell.unref();
     }
-    this.shell.stdin?.write(`+ ${pid}\n`);
+    this.shell.stdin?.write(`${gently ? "~" : "+"} ${pid}\n`);
   }
 
   /** It ended by itself. Its number may belong to another program later. */

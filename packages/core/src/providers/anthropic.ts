@@ -1,7 +1,7 @@
 // Anthropic Messages API. The official SDK builds and signs the request, with all its ways of finding credentials. The
 // answer is read here, by the same reader as every other wire, so a stream that breaks is treated the same way.
 import Anthropic from "@anthropic-ai/sdk";
-import type { Profile } from "../model/profile.ts";
+import { globMatch, type Profile } from "../model/profile.ts";
 import { ProviderError, type CompleteOptions, type Message, type ModelRequest, type ModelResponse, type Provider, type StopReason, type ToolCall } from "../types.ts";
 import { cutShort, refusal, refusalIn, trouble } from "./errors.ts";
 import { freshToken, readStream, sending } from "./http.ts";
@@ -11,6 +11,7 @@ type Block = Record<string, unknown> & { type: string };
 type WireMessage = { role: "user" | "assistant"; content: Block[] };
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+const NOTES_BETA = "thinking-display-updates-2026-08-18";
 /** Sent with OAuth-token authentication. */
 const OAUTH_BETA = "oauth-2025-04-20";
 /**
@@ -30,9 +31,8 @@ export function toAnthropicMessages(messages: Message[]): WireMessage[] {
     else out.push({ role: "user", content: blocks });
   };
   for (const m of messages) {
-    if (m.role === "user") {
-      pushUser([{ type: "text", text: m.text }]);
-    } else if (m.role === "tool") {
+    if (m.role === "user") pushUser([{ type: "text", text: m.text }]);
+    else if (m.role === "tool") {
       pushUser(m.results.map((r) => ({
         type: "tool_result",
         tool_use_id: r.id,
@@ -40,11 +40,10 @@ export function toAnthropicMessages(messages: Message[]): WireMessage[] {
         is_error: r.isError,
       })));
     } else {
-      let blocks = m.raw?.wire === "anthropic" ? (m.raw.content as Block[]) : undefined;
-      if (!blocks) {
-        blocks = m.text.trim() ? [{ type: "text", text: m.text }] : [];
-        for (const c of m.toolCalls) blocks.push({ type: "tool_use", id: c.id, name: c.name, input: c.input });
-      }
+      const blocks = m.raw?.wire === "anthropic" ? (m.raw.content as Block[]) : [
+        ...(m.text.trim() ? [{ type: "text", text: m.text }] : []),
+        ...m.toolCalls.map((c) => ({ type: "tool_use", id: c.id, name: c.name, input: c.input })),
+      ];
       // A turn with nothing in it is refused, and it would be on every later call too.
       if (blocks.length) out.push({ role: "assistant", content: blocks });
     }
@@ -53,8 +52,7 @@ export function toAnthropicMessages(messages: Message[]): WireMessage[] {
 }
 
 const STOP: Record<string, StopReason> = {
-  end_turn: "end",
-  stop_sequence: "end",
+  end_turn: "end", stop_sequence: "end",
   tool_use: "tool_use",
   max_tokens: "max_tokens",
   pause_turn: "pause",
@@ -78,12 +76,11 @@ export function buildAnthropicBody(model: string, profile: Profile, req: ModelRe
     // Caches the whole prefix up to the newest block. The prefix never changes, so every later call reads it.
     cache_control: { type: "ephemeral" },
   };
-  if (a.adaptiveThinking) body.thinking = { type: "adaptive" };
+  const notes = a.adaptiveThinking && a.notes?.some((pattern) => globMatch(pattern, model));
+  if (a.adaptiveThinking) body.thinking = { type: "adaptive", ...(notes ? { display: "updates" } : {}) };
   if (profile.effort) body.output_config = { effort: profile.effort };
-  if (a.fallbacks) {
-    body.betas = [FALLBACK_BETA];
-    body.fallbacks = a.fallbacks === "default" ? "default" : a.fallbacks.map((m) => ({ model: m }));
-  }
+  if (a.fallbacks) body.fallbacks = a.fallbacks === "default" ? "default" : a.fallbacks.map((m) => ({ model: m }));
+  if (a.fallbacks || notes) body.betas = [...(a.fallbacks ? [FALLBACK_BETA] : []), ...(notes ? [NOTES_BETA] : [])];
   return body;
 }
 
@@ -115,6 +112,23 @@ class Assembly {
   /** The arguments of each tool call as they were sent. They are read when the call is complete, and half a call never passes for a whole one. */
   private json = new Map<Block, string>();
 
+  /** What the model has said so far, the block it spoke in last, and both as they were before that block. */
+  private said = "";
+  private told: Block | undefined;
+  private before: [string, Block | undefined] = ["", undefined];
+
+  constructor(private notes: boolean, private onText?: (text: string) => void) {}
+
+  /** A note between two steps comes as a thought, and is a paragraph of its own. */
+  private say(block: Block, words = ""): void {
+    if (!words || (block.type === "thinking" && !this.notes)) return;
+    const fresh = block !== this.told;
+    if (fresh && this.said && [block, this.told].some((b) => b?.type === "thinking")) words = `\n\n${words}`;
+    if (fresh) [this.before, this.told] = [[this.said, this.told], block];
+    this.said += words;
+    this.onText?.(words);
+  }
+
   take(ev: StreamEvent): void {
     const block = ev.index === undefined ? undefined : this.content[ev.index];
     const d = ev.delta;
@@ -126,16 +140,22 @@ class Assembly {
       this.stop = d.stop_reason;
       this.category = d.stop_details?.category ?? undefined;
     } else if (ev.type === "content_block_start" && ev.content_block) {
-      this.content[ev.index ?? this.content.length] = { ...ev.content_block };
+      const begun = (this.content[ev.index ?? this.content.length] = { ...ev.content_block });
+      // A few servers send the first words, or all of them, with the start.
+      this.say(begun, (begun.text ?? begun.thinking) as string | undefined);
       // Names the model that took over the answer.
       if (ev.content_block.type === "fallback") this.model = (ev.content_block.to as { model?: string } | undefined)?.model ?? this.model;
     } else if (ev.type === "content_block_delta" && block && d) {
+      this.say(block, d.text ?? d.thinking);
       if (d.type === "text_delta") block.text = String(block.text ?? "") + (d.text ?? "");
       else if (d.type === "input_json_delta") this.json.set(block, (this.json.get(block) ?? "") + (d.partial_json ?? ""));
       else if (d.type === "thinking_delta") block.thinking = String(block.thinking ?? "") + (d.thinking ?? "");
       else if (d.type === "signature_delta") block.signature = d.signature;
       else if (d.type === "citations_delta") block.citations = [...((block.citations as unknown[] | undefined) ?? []), d.citation];
-    } else if (ev.type === "content_block_stop" && ev.incomplete && block) this.content.splice(ev.index!, 1);
+    } else if (ev.type === "content_block_stop" && ev.incomplete && block) {
+      this.content.splice(ev.index!, 1);
+      if (this.told === block) [this.said, this.told] = this.before;
+    }
   }
 
   usage() {
@@ -147,10 +167,11 @@ class Assembly {
     const stop = STOP[this.stop!];
     if (!stop) throw new ProviderError(`The model stopped with "${this.stop}"`);
     for (const [block, json] of this.json) block.input = parseArgs(json);
-    // An empty piece of text is refused when it is sent back.
-    const content = this.content.filter((b) => b && !(b.type === "text" && !String(b.text ?? "").trim()));
+    // An empty piece of text is refused when it is sent back, and so is a thought that was cut off before its signature.
+    const content = this.content.filter((b) => b && !(b.type === "text" && !String(b.text ?? "").trim()) && !(b.type === "thinking" && !b.signature && stop === "max_tokens"));
+    // A note says what comes next. With nothing after it, it is no answer.
+    const text = content.some((b) => b.type === "text" || b.type === "tool_use") ? this.said : "";
     const toolCalls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: String(b.name), input: (b.input ?? {}) as Record<string, unknown> }));
-    const text = content.filter((b) => b.type === "text").map((b) => String(b.text)).join("");
     return { message: { role: "assistant", text, toolCalls, raw: { wire: "anthropic", content } }, stop, model: this.model ?? asked, usage: this.usage(), ...(this.category ? { detail: `refusal category: ${this.category}` } : {}) };
   }
 }
@@ -180,7 +201,7 @@ export class AnthropicProvider implements Provider {
       const own = typeof body.system === "string" && body.system ? [{ type: "text", text: body.system }] : [];
       body.system = [{ type: "text", text: CLAUDE_CODE_IDENTITY }, ...own];
     }
-    const answer = new Assembly();
+    const answer = new Assembly((body.betas as string[] | undefined)?.includes(NOTES_BETA) ?? false, opts.onText);
     let pings = false;
     try {
       await readStream(this.client.baseURL, { ...opts, secondMs: this.opts.secondMs }, async (signal) => {
@@ -194,9 +215,8 @@ export class AnthropicProvider implements Provider {
         if (ev.type === "error" || ev.error) throw refusalIn(ev.error ?? ev, "Anthropic API error");
         answer.take(ev);
         const kind = ev.content_block?.type;
-        if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta" && ev.delta.text) opts.onText?.(ev.delta.text);
         // A block is announced when it starts, long before a thought ends or a file's contents have all arrived.
-        else if (ev.type === "content_block_start" && kind === "thinking") opts.onActivity?.({ kind: "thinking" });
+        if (ev.type === "content_block_start" && kind === "thinking") opts.onActivity?.({ kind: "thinking" });
         else if (ev.type === "content_block_start" && kind === "tool_use") opts.onActivity?.({ kind: "tool", name: String(ev.content_block!.name) });
         if (ev.type === "message_stop") return "done";
         if (answer.stop) return "complete";
@@ -219,11 +239,12 @@ export class AnthropicProvider implements Provider {
     // The SDK's own words when it was given no key and found none in its other sources.
     if (err instanceof Error && err.message.includes("Could not resolve authentication method")) return new ProviderError("No Anthropic API key was found. Save one with `keyser login anthropic`, or set ANTHROPIC_API_KEY.", { status: 401 });
     if (!(err instanceof Anthropic.APIError) || err.status === undefined) return err;
+    const { host } = new URL(this.client.baseURL);
     if (err.status === 401) {
       // Another program that shares the sign-in may have renewed it, and then the next request carries the new token.
       if (this.opts.token && (await this.opts.token().catch(() => this.sent)) !== this.sent) return trouble("busy", "Anthropic no longer takes this sign-in's old token", { status: 401, why: "The sign-in was renewed meanwhile." });
-      return new ProviderError(this.isOAuth ? "Anthropic rejected the sign-in. Sign in again." : "Anthropic rejected the API key. Save a working one with `keyser login anthropic`, or set ANTHROPIC_API_KEY.", { status: 401 });
+      return new ProviderError(this.isOAuth ? "Anthropic rejected the sign-in. Sign in again." : this.opts.baseUrl ? `${host} rejected the API key. Save a working one with \`keyser login\` and the provider's name.` : "Anthropic rejected the API key. Save a working one with `keyser login anthropic`, or set ANTHROPIC_API_KEY.", { status: 401 });
     }
-    return refusal(`HTTP ${err.status} from ${new URL(this.client.baseURL).host}: ${err.message}`, { status: err.status, text: JSON.stringify(err.error) ?? err.message, headers: err.headers as Headers });
+    return refusal(`HTTP ${err.status} from ${host}: ${err.message}`, { status: err.status, text: JSON.stringify(err.error) ?? err.message, headers: err.headers as Headers });
   }
 }

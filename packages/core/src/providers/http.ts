@@ -214,7 +214,7 @@ export async function freshToken(token: () => Promise<string>): Promise<string> 
   try {
     return await token();
   } catch (err) {
-    if (err instanceof Error && /^Could not refresh|lock\.$/.test(err.message)) throw trouble("busy", err.message, { why: "The sign-in could not be renewed just now." });
+    if (err instanceof Error && /^Could not refresh|timed out/.test(err.message)) throw trouble("busy", err.message, { why: "The sign-in could not be renewed just now." });
     throw err;
   }
 }

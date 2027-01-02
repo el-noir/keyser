@@ -61,7 +61,11 @@
   "anthropic": {
     "adaptiveThinking": true,
     "fallbacks": "default",
-    "eagerToolStreaming": true
+    "eagerToolStreaming": true,
+    "notes": [
+      "claude-sonnet-5-5*",
+      "claude-sonnet-5-6*"
+    ]
   },
   "contextWindow": 200000,
   "maxOutputTokens": 64000,

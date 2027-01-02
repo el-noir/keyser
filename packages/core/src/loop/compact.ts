@@ -64,9 +64,16 @@ export function renderTranscript(messages: Message[], budget: number): string {
   return `${all.slice(0, Math.floor(budget * 0.25))}\n\n[... the middle of the transcript was left out for length ...]\n\n${all.slice(-Math.floor(budget * 0.75))}`;
 }
 
-/** True when a provider's error says the request was longer than the model can read. */
-export function isOverflow(err: unknown): boolean {
-  if (err instanceof NoRoom) return false;
-  const message = err instanceof Error ? err.message : String(err);
-  return /prompt is too long|context[ _-]?(length|window|size)|maximum context|too many tokens|exceeds? the (model'?s? )?(maximum|max|limit)|input is too long|request too large|context_length_exceeded|reduce the length/i.test(message);
+/**
+ * Thoughts are signed for one account, and for one conversation with the instructions and tools it had. After an
+ * update, or with another sign-in, a saved conversation is refused for them. Takes them out, and says if there were any.
+ */
+export function forgetThoughts(err: unknown, messages: Message[]): boolean {
+  if (!/invalid .?signature.? in .?thinking|encrypted.content/i.test(String(err))) return false;
+  const signed = messages.filter((m) => m.role === "assistant" && m.raw);
+  for (const m of signed) if (m.role === "assistant") delete m.raw;
+  return signed.length > 0;
 }
+
+/** True when a provider's error says the request was longer than the model can read. */
+export const isOverflow = (err: unknown): boolean => !(err instanceof NoRoom) && /prompt is too long|context[ _-]?(length|window|size)|maximum context|too many tokens|exceeds? the (model'?s? )?(maximum|max|limit)|input is too long|request too large|context_length_exceeded|reduce the length/i.test(String(err));

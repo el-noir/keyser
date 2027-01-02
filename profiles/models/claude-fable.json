@@ -29,7 +29,10 @@
   "anthropic": {
     "adaptiveThinking": true,
     "fallbacks": "default",
-    "eagerToolStreaming": true
+    "eagerToolStreaming": true,
+    "notes": [
+      "*"
+    ]
   },
   "contextWindow": 200000,
   "maxOutputTokens": 64000,

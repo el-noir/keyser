@@ -22,9 +22,7 @@ export interface Summary {
 
 export function summarize(model: string, stop: RunStatus, turns: number, usage: Usage, cost: number | undefined, durationMs: number, error?: string): Summary {
   return {
-    model,
-    stop,
-    turns,
+    model, stop, turns,
     input_tokens: usage.input + usage.cacheRead + usage.cacheWrite,
     output_tokens: usage.output,
     cache_read_tokens: usage.cacheRead,
