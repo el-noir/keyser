@@ -342,7 +342,10 @@ function start(session: Session, version: string): Promise<number> {
       if (turn) {
         session.agent.steer(text);
         host.heard(text);
+        // What a person types is never put off, and with it goes what they saw when they typed it.
+        saved = 0;
         keep();
+        if (writing && textAt === session.agent.messages.length) keepWriting(session.cwd, host.id(), textAt, writing);
         item({ kind: "user", text, waiting: true });
       } else running = run(text);
       return null;

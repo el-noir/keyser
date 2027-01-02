@@ -483,7 +483,7 @@ export class Agent {
       if (opts.signal?.aborted) return end("aborted");
       return end("error", err instanceof Error ? err.message : String(err));
     } finally {
-      await recorded;
+      await recorded.then(() => this.drainSteering()); // Typed while the record was still being finished.
     }
   }
 
