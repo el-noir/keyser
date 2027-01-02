@@ -142,9 +142,12 @@ test("a folder that is open already comes to the front instead of opening twice"
   const { app, page } = await desk.start();
   await say(page, "one thing");
   await expect(page.getByText("First answer.")).toBeVisible();
-  const next = app.waitForEvent("window");
   await page.evaluate(() => (window as unknown as { keyser: { call: (method: string) => Promise<unknown> } }).keyser.call("newWindow"));
-  const other = await next;
+  // The first window loses the keys to the new one, and its small window may come up for the answer just given.
+  // That one is not the window meant here: it is told apart by its address.
+  const isNew = (w: Page) => w !== page && !!w.url() && w.url() !== "about:blank" && !w.url().endsWith("#mini");
+  await expect.poll(() => app.windows().some(isNew)).toBe(true);
+  const other = app.windows().find(isNew)!;
   await other.getByRole("button", { name: /shop/ }).first().click();
   await expect(other.getByText("already open in another window")).toBeVisible();
   // Started once more on the same folder, the way a second copy of the app hands over what it was given.
